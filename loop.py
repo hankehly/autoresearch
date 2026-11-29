@@ -22,7 +22,9 @@ Each turn:
 
 The data comes from the data store (store.py). `uv run scripts/make_data.py` builds it.
 The periods (training, practice, validation, holdout) are counted back from the as-of date,
-the one month in as_of.txt. The judge works them out: see periods() in judge.py.
+the one month in as_of.txt. The judge works them out (periods() in judge.py), but it never
+reads that file: each command here reads the as-of date once and tells the judge with every
+question.
 """
 
 import json
@@ -42,9 +44,9 @@ import store
 ROOT = Path(__file__).parent.resolve()
 LAB, JUDGE, HISTORY = ROOT / "lab", ROOT / "judge", ROOT / "history"
 
-# The as-of date: one line holding one month, the last month the research may use. The judge
-# reads the same file. Only advance() and reset() write it. TOY_AS_OF names a different
-# file; the tests use it to work on a temporary one.
+# The as-of date: one line holding one month, the last month the research may use. Nothing
+# but this file reads it (read_as_of()); the judge is told the date. Only advance() and
+# reset() write it. TOY_AS_OF names a different file; the tests use it to work on a temporary one.
 AS_OF = Path(os.environ.get("TOY_AS_OF") or ROOT / "as_of.txt")
 
 # Two ledgers (ledger.py). The full one holds every score and is never copied into the
@@ -186,8 +188,11 @@ def start_proxy() -> None:
     raise RuntimeError(f"the proxy didn't start; see: docker logs {PROXY}")
 
 
-def as_of() -> str:
+def read_as_of() -> str:
     """Read the as-of date.
+
+    start(), turn(), advance() and holdout() each read it once and hand it to every function
+    they call, so all of a turn is measured under one as-of date.
 
     Returns
     -------
@@ -197,8 +202,14 @@ def as_of() -> str:
     return AS_OF.read_text().strip()
 
 
-def periods() -> dict:
-    """Ask the judge for the periods, which it counts back from the as-of date.
+def periods(as_of) -> dict:
+    """Ask the judge for the periods, which it counts back from an as-of date.
+
+    Parameters
+    ----------
+    as_of : str
+        The as-of date, written as year-month. It need not be the one in as_of.txt:
+        advance() asks about the date it is about to move to.
 
     Returns
     -------
@@ -212,14 +223,19 @@ def periods() -> dict:
         If the judge can't work them out: the store doesn't reach the as-of date, or has no
         month before the practice period.
     """
-    found = judge("periods")
+    found = judge("periods", "--as-of", as_of)
     if "error" in found:
         sys.exit(found["error"])
     return found
 
 
-def agent_months() -> list[str]:
+def agent_months(as_of) -> list[str]:
     """List the months of the data store the agent has.
+
+    Parameters
+    ----------
+    as_of : str
+        The as-of date, written as year-month.
 
     Returns
     -------
@@ -228,15 +244,20 @@ def agent_months() -> list[str]:
         practice period, oldest first. A month that arrived after the as-of date is not
         among them, and no sandbox gets it.
     """
-    found = periods()
+    found = periods(as_of)
     return found["training"] + found["practice"]
 
 
-def brief() -> str:
+def brief(as_of) -> str:
     """Fill the dates into the brief.
 
     lab/program.md is a template: it names no date itself, so it stays right when the as-of
     date advances.
+
+    Parameters
+    ----------
+    as_of : str
+        The as-of date, written as year-month.
 
     Returns
     -------
@@ -245,7 +266,7 @@ def brief() -> str:
         the agent's data and of the practice period, and the lengths of the practice and
         validation periods in months.
     """
-    found = periods()
+    found = periods(as_of)
     months = found["training"] + found["practice"]  # the agent's months
     return (
         (LAB / "program.md")
@@ -261,11 +282,23 @@ def brief() -> str:
     )
 
 
-def agent_sandbox(work) -> list[str]:
+def agent_sandbox(work, as_of) -> list[str]:
     """The docker command that starts the agent sandbox, up to the image name.
 
     The sandbox sees only the turn's workspace and the agent's months of the data store, and
     its only way out is the proxy.
+
+    Parameters
+    ----------
+    work : Path
+        The turn's workspace.
+    as_of : str
+        The as-of date, written as year-month: it decides which months the agent has.
+
+    Returns
+    -------
+    list[str]
+        The command, ready for what should run in the sandbox to be added after it.
     """
     # fmt: off
     # (the formatter leaves this list alone: each line is one setting, with its reason beside it)
@@ -276,14 +309,21 @@ def agent_sandbox(work) -> list[str]:
         "-e", "CLAUDE_CODE_OAUTH_TOKEN",                     # your login token, passed on by name from your shell
         "-e", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1",  # no update checks or error reports
         "-v", f"{work}:/work",                               # the turn's workspace: the only folder it can change
-        *store.mounts(agent_months()),                       # the agent's months, read-only at /data
+        *store.mounts(agent_months(as_of)),                  # the agent's months, read-only at /data
         "toy-agent-sandbox",
     ]
     # fmt: on
 
 
-def run_agent(work) -> dict:
+def run_agent(work, as_of) -> dict:
     """Run one agent session in the agent sandbox, on the workspace.
+
+    Parameters
+    ----------
+    work : Path
+        The turn's workspace.
+    as_of : str
+        The as-of date, written as year-month: it decides which months the agent has.
 
     Returns
     -------
@@ -291,7 +331,7 @@ def run_agent(work) -> dict:
         What Claude Code printed: a JSON object with the agent's "structured_output", its
         "result" text and the cost.
     """
-    run = subprocess.run(agent_sandbox(work) + AGENT, capture_output=True, text=True)
+    run = subprocess.run(agent_sandbox(work, as_of) + AGENT, capture_output=True, text=True)
     try:
         return json.loads(run.stdout)
     except json.JSONDecodeError:
@@ -339,7 +379,8 @@ def judge(*args) -> dict:
     ----------
     *args
         The judge's command and what follows it, as on the command line: for example
-        `judge("practice", champion, candidate)`.
+        `judge("practice", champion, candidate, "--as-of", as_of)`. Every command but
+        `bar` needs the as-of date: the judge never looks it up.
 
     Returns
     -------
@@ -359,42 +400,54 @@ def judge(*args) -> dict:
     return json.loads(run.stdout)
 
 
-def try_count() -> float:
-    """Work out the try count under the current as-of date. The bar rises with this number.
+def try_count(as_of) -> float:
+    """Work out the try count under an as-of date. The bar rises with this number.
 
     The ledger does the counting (try_count() in ledger.py: a try counts for less as the
-    months it was judged on leave the validation period). The judge supplies the two values
-    it needs: the as-of date and the validation period's length.
+    months it was judged on leave the validation period). The judge supplies the one other
+    value it needs: the validation period's length.
+
+    Parameters
+    ----------
+    as_of : str
+        The as-of date, written as year-month.
 
     Returns
     -------
     float
         The try count. The next idea is judged as number try count + 1.
     """
-    found = periods()
-    return ledger.try_count(ledger.read(LEDGER), found["as_of"], len(found["val"]))
+    found = periods(as_of)
+    return ledger.try_count(ledger.read(LEDGER), as_of, len(found["val"]))
 
 
-def log(turn, idea, verdict, **cells) -> None:
+def log(turn, as_of, idea, verdict, **cells) -> None:
     """Add a row to the full ledger and print it, then rewrite the agent's copy.
 
     cells are the row's other columns by name; those left out show as "-". Every row records
-    the as-of date it was measured under. The agent's copy is rewritten after every row, so
-    the champion, the try count and the bar on top of it are always the newest.
+    the as-of date it was measured under, as_of. The agent's copy is rewritten after every
+    row, so the champion, the try count and the bar on top of it are always the newest.
     """
-    row = ledger.add(LEDGER, turn, as_of(), idea, verdict, **cells)
+    row = ledger.add(LEDGER, turn, as_of, idea, verdict, **cells)
     print(
         f"turn {turn}: {row['idea']} | practice {row['practice_champion']} -> {row['practice']}, won {row['practice_wins']}%"
         f" | validation MAE {row['val_mae']}, won {row['win_pct']}% (needed {row['bar_pct']}%) | {verdict}",
         flush=True,
     )
-    count = try_count()
+    count = try_count(as_of)
     bar_pct = judge("bar", count + 1)["bar_pct"]  # the next idea is judged as number try count + 1
     AGENT_LEDGER.write_text(ledger.agent_copy(ledger.read(LEDGER), count, bar_pct, SUBMIT_PCT))
 
 
-def champion_scores() -> dict[str, float]:
+def champion_scores(as_of) -> dict[str, float]:
     """Measure the champion, lab/model.py, on the practice and validation periods.
+
+    It writes nothing, so advance() can measure under a date it has not moved to yet.
+
+    Parameters
+    ----------
+    as_of : str
+        The as-of date the two periods are counted back from, written as year-month.
 
     Returns
     -------
@@ -406,7 +459,10 @@ def champion_scores() -> dict[str, float]:
     SystemExit
         If the judge can't score it on one of them.
     """
-    scores = {period: judge("score", period, LAB / "model.py") for period in ("practice", "val")}
+    scores = {
+        period: judge("score", period, LAB / "model.py", "--as-of", as_of)
+        for period in ("practice", "val")
+    }
     errors = [score["error"] for score in scores.values() if "error" in score]
     if errors:
         sys.exit(f"The champion could not be measured: {errors[0]}")
@@ -419,11 +475,13 @@ def start() -> None:
     Save it as turn 0 and write its row, the first, to both ledgers. The baseline is measured
     before the ledger is made, so if it can't be measured, no half-made ledger is left behind.
     """
-    scores = champion_scores()  # the baseline is the champion until an idea is kept
+    as_of = read_as_of()
+    scores = champion_scores(as_of)  # the baseline is the champion until an idea is kept
     HISTORY.mkdir(exist_ok=True)
     shutil.copy(LAB / "model.py", HISTORY / "turn_0.py")
     log(  # the ledger's first row: a new ledger gets its header line with it
         0,
+        as_of,
         "baseline: average of the last 7 days",
         ledger.START,
         practice=scores["practice"],
@@ -433,16 +491,18 @@ def start() -> None:
 
 def turn(t) -> None:
     """One turn of the loop: steps 1-5 at the top of this file."""
+    as_of = read_as_of()  # read once, so the whole turn is measured under one as-of date
+
     # 1. copy the lab files into a fresh, empty workspace (a new temp folder), the brief with its dates filled in
     champion = LAB / "model.py"
     work = Path(tempfile.mkdtemp(prefix=f"agent-turn{t}-"))
     for name in AGENT_FILES:
         shutil.copy(LAB / name, work / name)
-    (work / "program.md").write_text(brief())
+    (work / "program.md").write_text(brief(as_of))
 
     # 2. the agent changes model.py in the agent sandbox, and finishes with a structured reply
     began = time.time()
-    result = run_agent(work)
+    result = run_agent(work, as_of)
     reply = result.get("structured_output")  # missing if the run ended without a valid one
     valid = jsonschema.Draft202012Validator(REPLY_SCHEMA).is_valid(reply)
 
@@ -461,7 +521,7 @@ def turn(t) -> None:
     # the loop's practice numbers; None if model.py didn't change or didn't run
     measured, crashed = None, False
     if changed:
-        measured = judge("practice", champion, candidate)
+        measured = judge("practice", champion, candidate, "--as-of", as_of)
         if "error" in measured:
             measured, crashed = None, True
     row = {}  # the row's cells so far
@@ -475,36 +535,37 @@ def turn(t) -> None:
     # the verdicts that never reach the judge. None of them counts as a try, so the bar stays put
     if reply is None or not valid:  # a missing reply is never valid; naming it tells pyright so
         # the practice numbers, if any, are still logged
-        log(t, "-", ledger.INVALID_REPLY, **row)
+        log(t, as_of, "-", ledger.INVALID_REPLY, **row)
         return
     idea = reply["idea"]
     row["lesson"] = reply["lesson"]
     row["reply_check"] = check_reply(reply["practice"], measured)
     if not changed:
-        log(t, idea, ledger.NO_CHANGE, **row)
+        log(t, as_of, idea, ledger.NO_CHANGE, **row)
         return
     if crashed:
         # only the word: a model's error text could carry anything
-        log(t, idea, ledger.CRASHED, **row)
+        log(t, as_of, idea, ledger.CRASHED, **row)
         return
     assert measured is not None  # the model changed and ran, so the loop measured it
     # the loop goes by its own practice numbers, so a wrong number in the reply can't get an idea judged
     if not reply["submit"] or measured["win_pct"] < SUBMIT_PCT:
-        log(t, idea, ledger.DROPPED, **row)
+        log(t, as_of, idea, ledger.DROPPED, **row)
         return
 
     # 4. the judge compares it with the champion on the validation period; the bar rises with the try count
     # the idea is judged as number try count + 1
-    judged = judge("compare", champion, candidate, try_count() + 1)
+    judged = judge("compare", champion, candidate, try_count(as_of) + 1, "--as-of", as_of)
 
     # 5. keep it (new champion) or throw it away, and write the verdict into both ledgers
     if "error" in judged:
-        log(t, idea, ledger.CRASHED, **row)
+        log(t, as_of, idea, ledger.CRASHED, **row)
         return
     if judged["keep"]:
         shutil.copy(candidate, champion)
     log(
         t,
+        as_of,
         idea,
         ledger.KEPT if judged["keep"] else ledger.THROWN_AWAY,
         val_mae=judged["candidate_mae"],
@@ -521,32 +582,36 @@ def advance() -> None:
     batches.
 
     The four periods move with the as-of date, by whole months: one or many, depending on
-    how long it has been since the last advance. The champion is then measured on the new
+    how long it has been since the last advance. The champion is measured on the new
     practice and validation periods, and one `advanced` row in the ledgers records the two
     scores. That row is not a try. No model changes, no old row is measured again, and
     nothing is scored on the holdout period. The tries from before the advance now count
     for less (try_count()), so the bar on top of the agent's ledger eases a little.
 
+    The champion is measured first, under the new date, while as_of.txt still holds the old
+    one: the judge is told the date, so nothing has to be written to ask. Only then are the
+    three files written: as_of.txt and the two ledgers.
+
     Raises
     ------
     SystemExit
         If the store has no month later than the as-of date, or the champion can't be
-        measured. An advance happens whole or not at all: however it is cut short (the
-        judge's error, a timeout, Ctrl-C), the as-of date and both ledgers are put back first.
+        measured. An advance happens whole or not at all, however it is cut short (the
+        judge's error, a timeout, Ctrl-C). While the champion is measured nothing has been
+        written. While the three files are written, about a second, they are put back first.
     """
-    old, new = as_of(), store.months()[-1]
+    old, new = read_as_of(), store.months()[-1]
     if new <= old:
         sys.exit(
             f"Nothing to advance to: the as-of date is {old}, and the data store's newest month is {new}."
         )
     if not LEDGER.exists():
         start()  # as `run` does: the baseline's row records the as-of date the research started under
-    # the three files an advance writes
-    before = {path: path.read_bytes() for path in (AS_OF, LEDGER, AGENT_LEDGER)}
+    # the three files an advance writes, as they were. Empty until just before the first write
+    before = {}
     try:
-        AS_OF.write_text(new + "\n")  # first, because the judge reads the as-of date from this file
-        found = periods()
-        scores = champion_scores()
+        found = periods(new)  # the measuring writes nothing,
+        scores = champion_scores(new)  # so cut short here, there is nothing to put back
         print(
             f"as-of date {old} -> {new}: "
             + ", ".join(
@@ -555,16 +620,18 @@ def advance() -> None:
             )
         )
         champion = ledger.champion(ledger.read(LEDGER))
+        before = {path: path.read_bytes() for path in (AS_OF, LEDGER, AGENT_LEDGER)}
+        AS_OF.write_text(new + "\n")
         log(
             "-",
+            new,
             f"as-of date advanced from {old} to {new}: the champion (turn {champion['turn']}) measured again",
             ledger.ADVANCED,
             practice=scores["practice"],
             val_mae=scores["val"],
         )
-    except (
-        BaseException
-    ):  # the champion can't be measured, a timeout or Ctrl-C: put all three files back as they were
+    except BaseException:  # the champion can't be measured, a timeout or Ctrl-C
+        # put the three files back as they were. Cut short while measuring, there are none to put back
         for path, content in before.items():
             path.write_bytes(content)
         print(f"Not advanced: the as-of date is still {old}.", file=sys.stderr)
@@ -578,16 +645,17 @@ def holdout() -> None:
     Beside each holdout score goes the model's validation score, measured now on the current
     validation period: the val_mae in an old ledger row may come from other months.
     """
-    found = periods()
+    as_of = read_as_of()
+    found = periods(as_of)
     print(
-        f"as-of date {found['as_of']}: validation is {found['val'][0]} to {found['val'][-1]}, "
+        f"as-of date {as_of}: validation is {found['val'][0]} to {found['val'][-1]}, "
         f"holdout is {found['holdout'][0]} to {found['holdout'][-1]}"
     )
     print(f"{'model':<58}{'val':>6}{'holdout':>9}")
     for r in ledger.champions(ledger.read(LEDGER)):
         model = HISTORY / f"turn_{r['turn']}.py"
         val_mae, holdout_mae = (
-            judge("score", period, model)["mae"] for period in ("val", "holdout")
+            judge("score", period, model, "--as-of", as_of)["mae"] for period in ("val", "holdout")
         )
         print(f"{'turn ' + r['turn'] + ': ' + r['idea']:<58.58}{val_mae:>6.2f}{holdout_mae:>9.2f}")
 

@@ -150,11 +150,16 @@ def models(tmp_path_factory) -> dict[str, Path]:
 
 
 def test_the_judge_scores_the_practice_year_the_regression_misses_by_3_036(models):
-    assert loop.judge("score", "practice", models["regression"]).get("mae") == 3.036
+    assert (
+        loop.judge("score", "practice", models["regression"], "--as-of", "2025-12").get("mae")
+        == 3.036
+    )
 
 
 def test_the_judge_compares_two_models_on_the_practice_year_with_no_bar(models):
-    practice = loop.judge("practice", models["baseline"], models["regression"])
+    practice = loop.judge(
+        "practice", models["baseline"], models["regression"], "--as-of", "2025-12"
+    )
     assert practice == {"champion_mae": 5.656, "candidate_mae": 3.036, "win_pct": 100.0}
 
 
@@ -169,7 +174,9 @@ def test_the_judge_names_the_bar_for_an_idea_whose_number_is_not_whole():
 
 def test_the_judges_validation_verdict_is_unchanged(models):
     # turn 3 of the example run
-    still = loop.judge("compare", models["regression"], models["yesterday"], 3)
+    still = loop.judge(
+        "compare", models["regression"], models["yesterday"], 3, "--as-of", "2025-12"
+    )
     assert still == {
         "champion_mae": 2.915,
         "candidate_mae": 2.893,
@@ -181,7 +188,9 @@ def test_the_judges_validation_verdict_is_unchanged(models):
 
 def test_the_judge_gives_a_verdict_on_an_idea_whose_number_is_not_whole(models):
     # the same two models after one try and a six-month advance: the try count is 0.5, so the idea is number 1.5
-    judged = loop.judge("compare", models["regression"], models["yesterday"], 1.5)
+    judged = loop.judge(
+        "compare", models["regression"], models["yesterday"], 1.5, "--as-of", "2025-12"
+    )
     assert judged == {
         "champion_mae": 2.915,
         "candidate_mae": 2.893,
@@ -233,7 +242,7 @@ def in_agent_sandbox(work, champion_code, model_code, *command) -> subprocess.Co
             "none",
             "-v",
             f"{work}:/work",
-            *store.mounts(loop.agent_months()),
+            *store.mounts(loop.agent_months("2025-12")),
             "toy-agent-sandbox",
             *command,
         ],
@@ -261,7 +270,7 @@ def test_practice_py_prints_3_036_for_turn_1s_model_as_the_judge_does(tmp_path):
 def test_practice_py_and_the_judge_agree_on_a_close_call(tmp_path, models):
     # turn 3: 3.036 -> 2.880
     printed = run_practice(tmp_path, REGRESSION, WITH_YESTERDAY)
-    judged = loop.judge("practice", models["regression"], models["yesterday"])
+    judged = loop.judge("practice", models["regression"], models["yesterday"], "--as-of", "2025-12")
     assert printed == {
         "champion_mae": 3.036,
         "model_mae": 2.88,
@@ -275,7 +284,9 @@ def test_practice_py_a_model_that_writes_to_its_history_scores_as_the_baseline_d
 
 
 def test_the_judge_a_model_that_writes_to_its_history_scores_5_656_there_too(models):
-    assert loop.judge("score", "practice", models["writes"]).get("mae") == 5.656
+    assert (
+        loop.judge("score", "practice", models["writes"], "--as-of", "2025-12").get("mae") == 5.656
+    )
 
 
 def test_check_py_runs_that_model_on_the_agents_last_two_months_and_its_writes_dont_last_there_either(
@@ -484,7 +495,7 @@ TURNS = {
 }
 
 
-def stand_in_agent(model_code, response, workspace) -> Callable[[Path], dict]:
+def stand_in_agent(model_code, response, workspace) -> Callable[[Path, str], dict]:
     """Make one turn's stand-in for loop.run_agent(): what the agent does in its workspace.
 
     Parameters
@@ -498,11 +509,12 @@ def stand_in_agent(model_code, response, workspace) -> Callable[[Path], dict]:
 
     Returns
     -------
-    Callable[[Path], dict]
-        The stand-in. The loop calls it with the workspace's folder, as it calls run_agent().
+    Callable[[Path, str], dict]
+        The stand-in. The loop calls it with the workspace's folder and the as-of date, as it
+        calls run_agent().
     """
 
-    def stand_in(work) -> dict:
+    def stand_in(work, as_of) -> dict:
         workspace["files"] = sorted(path.name for path in work.iterdir())
         workspace["ledger"] = (work / "ledger.tsv").read_text()
         # tampering must change nothing

@@ -27,7 +27,6 @@ from pathlib import Path
 
 import pytest
 
-import judge
 import loop
 import store
 
@@ -72,8 +71,9 @@ def as_of_file(tmp_path_factory) -> Iterator[Path]:
     """Give a test file an as-of file of its own, in place of as_of.txt. It says 2025-12,
     as as_of.txt does on a fresh checkout.
 
-    TOY_AS_OF points the judge and the loop at the file. The scripts and the judge that a
-    test starts as separate programs follow TOY_AS_OF too, because they inherit it.
+    TOY_AS_OF points the loop at the file, and a loop.py that a test starts as a separate
+    program follows TOY_AS_OF too, because it inherits it. The judge has no as-of file: it
+    is told the date with every question.
 
     Parameters
     ----------
@@ -89,10 +89,9 @@ def as_of_file(tmp_path_factory) -> Iterator[Path]:
     path.write_text("2025-12\n")
     with pytest.MonkeyPatch.context() as patch:  # undoes its changes when the test file is done
         patch.setenv("TOY_AS_OF", str(path))
-        # loop.py and judge.py read TOY_AS_OF once, when they are loaded,
+        # loop.py reads TOY_AS_OF once, when it is loaded, so point the copy already loaded
+        # here at the file too
         patch.setattr(loop, "AS_OF", path)
-        # so point the copies already loaded here at the file too
-        patch.setattr(judge, "AS_OF", path)
         yield path
 
 

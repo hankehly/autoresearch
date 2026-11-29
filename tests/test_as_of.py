@@ -58,8 +58,13 @@ def run(*command) -> subprocess.CompletedProcess:
     )
 
 
-def periods() -> dict:
+def periods(as_of) -> dict:
     """Ask the judge for the periods, with `judge.py periods`.
+
+    Parameters
+    ----------
+    as_of : str
+        The as-of date to ask about. The judge is told it: it never reads the as-of file.
 
     Returns
     -------
@@ -67,7 +72,7 @@ def periods() -> dict:
         "as_of", the as-of date, and for each period its first month, its last month and
         how many months it has. If the judge stopped: "stopped", the line it stopped with.
     """
-    printed = run("judge/judge.py", "periods")
+    printed = run("judge/judge.py", "periods", "--as-of", as_of)
     if printed.returncode != 0:
         return {"stopped": printed.stderr.strip()}
     found = json.loads(printed.stdout)
@@ -77,7 +82,7 @@ def periods() -> dict:
     }
 
 
-def score(period, model_path) -> float | None:
+def score(period, model_path, as_of) -> float | None:
     """Score a model on one period, with `judge.py score`.
 
     Parameters
@@ -86,15 +91,16 @@ def score(period, model_path) -> float | None:
         "practice", "val" or "holdout".
     model_path : Path
         The model to score.
+    as_of : str
+        The as-of date the period is counted back from.
 
     Returns
     -------
     float or None
         Its average miss in MWh, or None if the judge printed no score.
     """
-    return json.loads(run("judge/judge.py", "score", period, str(model_path)).stdout or "{}").get(
-        "mae"
-    )
+    scored = run("judge/judge.py", "score", period, str(model_path), "--as-of", as_of)
+    return json.loads(scored.stdout or "{}").get("mae")
 
 
 # Turns 0, 1 and 3 of the example run, as in tests/test_loop.py.
@@ -301,10 +307,15 @@ def at_2025_12(made, models) -> dict:
         "periods", what `judge.py periods` printed, and "scores": for "baseline" and
         "regression", the practice, validation and holdout scores.
     """
+    as_of = (
+        loop.read_as_of()
+    )  # what the loop would tell the judge: the test file's as-of file says 2025-12
     return {
-        "periods": periods(),
+        "periods": periods(as_of),
         "scores": {
-            name: tuple(score(period, models[name]) for period in ("practice", "val", "holdout"))
+            name: tuple(
+                score(period, models[name], as_of) for period in ("practice", "val", "holdout")
+            )
             for name in ("baseline", "regression")
         },
     }
@@ -329,8 +340,9 @@ def test_as_of_2025_12_the_model_scores_as_it_always_has_on_practice_validation_
 
 
 @pytest.fixture(scope="module")
-def judge_stopped(at_2025_12, models, as_of_file) -> dict:
-    """Write two as-of dates the store can't serve, ask the judge each time, and put 2025-12 back.
+def judge_stopped(at_2025_12, models) -> dict:
+    """Ask the judge about two as-of dates the store can't serve. Nothing is written to ask:
+    the as-of file says 2025-12 throughout.
 
     Parameters
     ----------
@@ -338,8 +350,6 @@ def judge_stopped(at_2025_12, models, as_of_file) -> dict:
         The step before: the store ends at 2025-12.
     models : dict[str, Path]
         The saved test models.
-    as_of_file : Path
-        The test file's as-of file.
 
     Returns
     -------
@@ -348,15 +358,12 @@ def judge_stopped(at_2025_12, models, as_of_file) -> dict:
         its attempt to score then. "nothing_to_learn_from", the line it stopped with under
         2025-06: counting back from there, the practice period starts at the store's first month.
     """
-    as_of_file.write_text("2026-06\n")
-    seen = {
-        "store_too_short": periods().get("stopped", ""),
-        "score_run": run("judge/judge.py", "score", "val", str(models["baseline"])),
+    baseline = str(models["baseline"])
+    return {
+        "store_too_short": periods("2026-06").get("stopped", ""),
+        "score_run": run("judge/judge.py", "score", "val", baseline, "--as-of", "2026-06"),
+        "nothing_to_learn_from": periods("2025-06").get("stopped", ""),
     }
-    as_of_file.write_text("2025-06\n")
-    seen["nothing_to_learn_from"] = periods().get("stopped", "")
-    as_of_file.write_text("2025-12\n")
-    return seen
 
 
 def test_the_judge_stops_with_one_line_if_the_store_does_not_reach_the_as_of_date(judge_stopped):
@@ -426,7 +433,7 @@ def play(model_code) -> tuple[dict[str, str], str]:
     """
     found = {}
 
-    def stand_in(work) -> dict:
+    def stand_in(work, as_of) -> dict:
         found["brief"] = (work / "program.md").read_text()
         (work / "model.py").write_text(model_code)
         return {
@@ -526,7 +533,7 @@ def in_agent_sandbox(work, *command) -> str:
             "none",
             "-v",
             f"{work}:/work",
-            *store.mounts(loop.agent_months()),
+            *store.mounts(loop.agent_months(loop.read_as_of())),
             "toy-agent-sandbox",
             *command,
         ],
@@ -622,8 +629,8 @@ def six_months_arrived(turn_1) -> dict:
     return {
         "run": ingest,
         "newest": store.months()[-1],
-        "periods": periods(),
-        "agent_newest": loop.agent_months()[-1],
+        "periods": periods(loop.read_as_of()),
+        "agent_newest": loop.agent_months(loop.read_as_of())[-1],
     }
 
 
@@ -667,8 +674,9 @@ def files_an_advance_writes(as_of_file) -> list[bytes]:
 
 @pytest.fixture(scope="module")
 def advances_cut_short(six_months_arrived, as_of_file) -> dict:
-    """Try two advances that can't finish: one whose champion crashes, one interrupted while
-    it writes the ledgers. The champion is the regression again afterwards.
+    """Try three advances that can't finish: one whose champion crashes, one interrupted
+    while the champion is measured, and one interrupted while it writes the ledgers. The
+    champion is the regression again afterwards.
 
     Parameters
     ----------
@@ -682,7 +690,10 @@ def advances_cut_short(six_months_arrived, as_of_file) -> dict:
     dict
         "before", the three files an advance writes, as they were. "crashed", the line the
         first advance stopped with, and "after_crashed", the three files after it.
-        "after_interrupted", the three files after the second.
+        "measured_under", the as-of date the second advance asked for the champion's scores
+        under, "as_of_file_then", what the as-of file said at that moment, and
+        "after_measuring", the three files after it. "after_interrupted", the three files
+        after the third.
     """
     seen: dict[str, Any] = {"before": files_an_advance_writes(as_of_file)}
 
@@ -690,6 +701,17 @@ def advances_cut_short(six_months_arrived, as_of_file) -> dict:
     seen["crashed"] = stops(loop.advance)
     seen["after_crashed"] = files_an_advance_writes(as_of_file)
     (loop.LAB / "model.py").write_text(REGRESSION)
+
+    def interrupted_while_measuring(as_of) -> dict[str, float]:
+        """Stands in for loop.champion_scores() when Ctrl-C arrives while the champion is measured."""
+        seen["measured_under"] = as_of
+        seen["as_of_file_then"] = as_of_file.read_text()
+        raise KeyboardInterrupt
+
+    with pytest.MonkeyPatch.context() as patch, pytest.raises(KeyboardInterrupt):
+        patch.setattr(loop, "champion_scores", interrupted_while_measuring)
+        loop.advance()
+    seen["after_measuring"] = files_an_advance_writes(as_of_file)
 
     with pytest.MonkeyPatch.context() as patch, pytest.raises(KeyboardInterrupt):
         patch.setattr(ledger, "agent_copy", interrupted)
@@ -704,6 +726,14 @@ def test_an_advance_that_cant_measure_the_champion_stops_and_leaves_the_as_of_da
     assert "could not be measured" in advances_cut_short["crashed"]
     assert advances_cut_short["before"][0] == b"2025-12\n"
     assert advances_cut_short["after_crashed"] == advances_cut_short["before"]
+
+
+def test_an_advance_measures_the_champion_under_the_new_date_while_the_as_of_file_still_holds_the_old_one(
+    advances_cut_short,
+):
+    assert advances_cut_short["measured_under"] == "2026-06"
+    assert advances_cut_short["as_of_file_then"] == "2025-12\n"
+    assert advances_cut_short["after_measuring"] == advances_cut_short["before"]
 
 
 def test_an_advance_interrupted_while_it_writes_the_ledgers_leaves_the_as_of_date_and_both_ledgers_as_they_were(
@@ -737,7 +767,7 @@ def advanced_to_2026_06(advances_cut_short, as_of_file) -> dict:
     return {
         "stopped": stopped,
         "as_of": as_of_file.read_text(),
-        "periods": periods(),
+        "periods": periods(loop.read_as_of()),
         "rows": ledger.read(loop.LEDGER),
         "agent_ledger": agent_ledger(),
         "champion": (loop.LAB / "model.py").read_text(),
@@ -898,7 +928,8 @@ def newest_month_in_the_model_sandbox(model_path, period) -> float:
     float
         Its newest month folder, as a number: month=2024-06 is 202406.
     """
-    sandbox = judge.open_model_sandbox(model_path, period)
+    months = judge.periods(loop.read_as_of(), store.months())[period]
+    sandbox = judge.open_model_sandbox(model_path, months[0])
     guess = judge.request(sandbox, {"op": "predict", "today": {"date": "2000-01-01"}})["guess"]
     assert sandbox.stdin is not None  # open_model_sandbox() opens it as a pipe
     sandbox.stdin.close()
@@ -926,7 +957,7 @@ def one_more_month_arrived(turn_2, models) -> dict:
     run("scripts/ingest.py", "--through", "2026-07")
     return {
         "newest": store.months()[-1],
-        "agent_newest": loop.agent_months()[-1],
+        "agent_newest": loop.agent_months(loop.read_as_of())[-1],
         "model_sandbox_newest": {
             period: newest_month_in_the_model_sandbox(models["newest"], period)
             for period in ("practice", "val", "holdout")
