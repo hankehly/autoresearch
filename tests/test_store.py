@@ -5,7 +5,7 @@ through ingest. Run it from the repo root:
 
 Everything here happens in the test file's own data folder (see data_folder in conftest.py),
 so data/ is never touched. The scores come from the real judge and the real model sandbox,
-with the as-of date held at 2025-12 in a temporary file (see as_of_file in conftest.py).
+and the tests tell the judge the as-of date: 2025-12.
 About 30 seconds.
 
 The sections change one store, step by step, as a person would: make_data.py, ingest.py,
@@ -103,7 +103,9 @@ def val_scores(baseline) -> dict[str, float]:
         Each model's average miss on the validation period, in MWh, by the model's name.
     """
     return {
-        name: json.loads(run("judge/judge.py", "score", "val", str(path)).stdout or "{}").get("mae")
+        name: json.loads(
+            run("judge/judge.py", "score", "val", str(path), "--as-of", "2025-12").stdout or "{}"
+        ).get("mae")
         for name, path in [
             ("baseline", baseline),
             ("answer key", ROOT / "scripts" / "answer_key.py"),
@@ -159,7 +161,7 @@ def baseline(tmp_path_factory) -> Path:
 @pytest.mark.parametrize(
     "command",
     [
-        ["judge/judge.py", "score", "val", "scripts/answer_key.py"],
+        ["judge/judge.py", "score", "val", "scripts/answer_key.py", "--as-of", "2025-12"],
         ["loop.py", "run", "1"],
         ["loop.py", "holdout"],
         ["loop.py", "advance"],

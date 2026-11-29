@@ -8,8 +8,8 @@ the scored period and no others, and a model's writes to its history don't last.
 The agent sandbox: its only way out is the proxy, which lets through Claude's API alone.
 It has the months up to the end of the practice period, read-only, and none after.
 Only a plain model.py comes back from it, and a run without a login token stops at once.
-The as-of date is held at 2025-12 in a temporary file (see as_of_file in conftest.py), so
-the months and scores expected here stay right after the real one has advanced.
+The tests tell the judge and the loop the as-of date themselves, 2025-12, so the months and
+scores expected here stay right after the real one has advanced.
 About 30 seconds.
 """
 
@@ -36,6 +36,22 @@ def write_model(folder, code) -> Path:
     path = folder / "model.py"
     path.write_text(code)
     return path
+
+
+def months_of(period) -> list[str]:
+    """List the months of one period under the as-of date 2025-12.
+
+    Parameters
+    ----------
+    period : str
+        "practice", "val" or "holdout".
+
+    Returns
+    -------
+    list[str]
+        Its months, oldest first: what the judge's scoring functions are handed.
+    """
+    return judge.periods("2025-12", store.months())[period]
 
 
 # --- The model sandbox: honest models score exactly as before ----------------------
@@ -94,7 +110,7 @@ def predict(state, history, today) -> float:
     ],
 )
 def test_an_honest_model_scores_as_before(code, old_score, tmp_path):
-    misses = judge.daily_misses(write_model(tmp_path, code), "val")
+    misses = judge.daily_misses(write_model(tmp_path, code), months_of("val"))
     assert round(float(misses.mean()), 3) == old_score
 
 
@@ -170,7 +186,7 @@ def predict(state, history, today) -> float:
 def test_a_cheat_is_stopped(code, tmp_path):
     cheat = write_model(tmp_path, code.replace(HOST_STORE, str(store.STORE)))
     with pytest.raises(RuntimeError):
-        judge.daily_misses(cheat, "val")
+        judge.daily_misses(cheat, months_of("val"))
 
 
 # --- The model sandbox: it starts with the months before the scored period, and no others ---
@@ -196,7 +212,8 @@ def predict(state, history, today) -> float:
 def test_the_model_sandboxs_newest_month_is_the_one_before_the_first_scored_month(
     period, newest, tmp_path
 ):
-    sandbox = judge.open_model_sandbox(write_model(tmp_path, NAMES_ITS_NEWEST_MONTH), period)
+    model = write_model(tmp_path, NAMES_ITS_NEWEST_MONTH)
+    sandbox = judge.open_model_sandbox(model, months_of(period)[0])
     guess = judge.request(sandbox, {"op": "predict", "today": {"date": "2000-01-01"}})["guess"]
     assert sandbox.stdin is not None  # open_model_sandbox() opens it as a pipe
     sandbox.stdin.close()
@@ -309,7 +326,7 @@ def seen(toy_store, tmp_path_factory) -> dict:
 
     work = tmp_path_factory.mktemp("agent-workspace")
     probe = subprocess.run(
-        [*loop.agent_sandbox(work), "python", "-c", PROBE, str(ROOT)],
+        [*loop.agent_sandbox(work, "2025-12"), "python", "-c", PROBE, str(ROOT)],
         capture_output=True,
         text=True,
     )

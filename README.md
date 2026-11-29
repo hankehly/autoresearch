@@ -6,9 +6,10 @@ The smallest working version of an agent research loop, with guards against over
                 turn), model.py, check.py, practice.py (scores a change on the practice
                 period), ledger.tsv (the agent's copy of the ledger). Its data is not a
                 file here: see data/
-    judge/      the frozen judge. It works out the four periods from the as-of date
+    judge/      the frozen judge. It works out the four periods from the as-of date, which
+                it is told with every question (`--as-of 2025-12`)
     as_of.txt   the as-of date: one month, the last one the research may use. Only
-                `loop.py advance` and `loop.py reset` write it
+                `loop.py` reads it, and only `loop.py advance` and `loop.py reset` write it
     store.py    the data store's functions: list months, read months, write a month.
                 The loop, the judge and the scripts reach the data only through them
     data/       not in git; `uv run scripts/make_data.py` builds it:
@@ -40,6 +41,9 @@ The smallest working version of an agent research loop, with guards against over
                 conftest.py        what the test files share: the Docker images, and for each test
                                    file a temporary data folder and as-of file, so data/ and
                                    as_of.txt are never touched
+                test_periods.py    proves the judge counts the periods back from the as-of date
+                                   it is told, from dates typed into the test (under a second;
+                                   it passes with Docker stopped)
                 test_sandboxes.py  proves the isolation holds (about 30 seconds)
                 test_ledger.py     proves the ledger's rules from rows typed into the test: what
                                    each verdict means, and that old tries count for less after
@@ -66,7 +70,7 @@ The diagram is a `.drawio.png`: it displays as an image and also opens for editi
 
 No period is written into the code as dates. One file, `as_of.txt`, holds one month: the
 as-of date, the last month the research may use. The judge counts the four periods back
-from it (`uv run judge/judge.py periods` prints them):
+from it (`uv run judge/judge.py periods --as-of 2025-12` prints them):
 
     period      rule                                    as-of date 2025-12   as-of date 2026-06
     holdout     the 6 months ending at the as-of date   2025-07 to 2025-12   2026-01 to 2026-06
@@ -77,6 +81,10 @@ from it (`uv run judge/judge.py periods` prints them):
 The agent has the training and practice periods. It never sees the validation period, where
 the judge decides what is kept, and the holdout period is scored once, at the end. The
 three lengths are settings at the top of `judge/judge.py`.
+
+The judge never reads `as_of.txt`. `loop.py` reads it and tells the judge the date with
+every question, and so does a person who runs the judge by hand: every command but `bar`
+needs `--as-of`. So the judge can be asked about any as-of date the store reaches.
 
 Every score walks forward a month at a time: the model is trained on everything before
 the month, then predicts each day of it. So with the as-of date 2025-12, 2024-07 is
@@ -89,9 +97,9 @@ never changes a month already there. In a real project the job that builds the d
 Months that arrive move nothing by themselves. The periods stay where they are, and no
 sandbox is shown a month after the as-of date, until a person runs `uv run loop.py advance`
 between batches. That moves the as-of date to the store's newest month, so all four periods
-move forward by the same number of months. It then measures the champion on the new practice
-and validation periods and adds one `advanced` row to the ledgers. It changes no model and
-scores nothing on the holdout period.
+move forward by the same number of months. It first measures the champion on the new practice
+and validation periods, then writes the new date and adds one `advanced` row to the ledgers.
+It changes no model and scores nothing on the holdout period.
 
 The periods must not move while ideas are being judged: the keep rule counts tries against
 one validation period and compares each idea with a champion measured on it
@@ -165,7 +173,7 @@ Every row was measured under the as-of date 2025-12: the practice period is 2023
 champion of the time. The practice columns were measured afterwards, for turns 0-6.
 The answer key is the recipe that made the data, which a real project doesn't have. The
 loop never runs it; `scripts/loop_sim.py` prints its scores, and
-`uv run judge/judge.py score val scripts/answer_key.py` gives the same.
+`uv run judge/judge.py score val scripts/answer_key.py --as-of 2025-12` gives the same.
 
 Checked afterwards on 50 parallel towns: turns 2, 4 and 5 were truly no better, so the
 judge was right. Turn 3 was truly better by 0.04 MWh, but one scored year was too small

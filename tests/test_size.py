@@ -7,8 +7,8 @@ It builds a separate data store in the test file's own data folder (see data_fol
 conftest.py, so data/ is never touched): 20 years of days, 2006-01 to 2025-12, with 300
 filler columns of random numbers. As one table that is 7,305 rows by 303 columns, about
 18 MB. Then the real judge scores the baseline on the validation period in the real model
-sandbox, which starts with the 18.5 years before that period. The as-of date is held at
-2025-12 in a temporary file (see as_of_file in conftest.py).
+sandbox, which starts with the 18.5 years before that period. The test tells the judge the
+as-of date: 2025-12.
 
 This is not a gigabyte test. The toy has one row per day, so it cannot reach the size of
 real data. It proves that a wide table gets through every step: the month folders, the
@@ -100,7 +100,7 @@ def test_the_judge_scores_the_baseline_on_the_validation_period_with_every_colum
     model.write_text(BASELINE_THAT_CHECKS_WHAT_IT_GETS)
 
     began = time.time()
-    scored = run("judge/judge.py", "score", "val", str(model))
+    scored = run("judge/judge.py", "score", "val", str(model), "--as-of", "2025-12")
     seconds = time.time() - began
 
     assert scored.returncode == 0, scored.stderr[-300:]

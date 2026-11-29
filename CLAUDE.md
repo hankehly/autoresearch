@@ -65,7 +65,13 @@ The lessons are meant to carry over to real problems like these.
   Every score walks forward a month at a time, training on everything before it. No period
   is written down as dates: `as_of.txt` in the repo root holds one month, the as-of date, and
   `periods()` in `judge/judge.py` counts the periods back from it with three settings there.
-  `uv run judge/judge.py periods` prints them; `loop.py` asks the judge the same way.
+  `uv run judge/judge.py periods --as-of 2025-12` prints them; `loop.py` asks the judge the same way.
+- The judge is told the as-of date; it never reads `as_of.txt`. Every judge command but
+  `bar` needs `--as-of`, and `loop.py` is the one reader of the file: `start()`, `turn()`,
+  `advance()` and `holdout()` each read it once (`read_as_of()`) and hand the date to every
+  function they call. Inside the judge, `periods(as_of, stored)` is a plain function of the
+  date and the store's months, and the scoring functions are handed the months to score,
+  not a period's name.
 
   | Period | Rule | As-of date 2025-12 (a fresh checkout) | As-of date 2026-06 |
   |---|---|---|---|
@@ -76,12 +82,14 @@ The lessons are meant to carry over to real problems like these.
 
   The judge stops if the store does not reach the as-of date or has no month before the
   practice period.
-- `loop.py advance`, by hand, between batches: moves the as-of date to the store's newest
-  month (one month or many), measures the champion on the new practice and validation
-  periods, and adds the `advanced` row. It changes no model and scores nothing on the
-  holdout period. The tries from before it then count for less (the try count, below), so
-  the bar eases a little. An advance happens whole or not at all: if it is cut short (the
-  champion can't be measured, a timeout, Ctrl-C), the as-of date and both ledgers are put back. With
+- `loop.py advance`, by hand, between batches: measures the champion on the practice and
+  validation periods of the store's newest month (one month on or many), then moves the
+  as-of date there and adds the `advanced` row. It changes no model and scores nothing on
+  the holdout period. The tries from before it then count for less (the try count, below), so
+  the bar eases a little. An advance happens whole or not at all. While the champion is
+  measured nothing has been written, so an advance cut short there (the champion can't be
+  measured, a timeout, Ctrl-C) leaves nothing to undo. While it writes its three files,
+  about a second, a cut puts the as-of date and both ledgers back. With
   nothing newer in the store it stops. `loop.py reset` puts the as-of date back to the one
   in the ledger's `start` row and leaves the store alone. `loop.py holdout` prints each
   model's validation score measured now, beside its holdout score.
@@ -109,7 +117,7 @@ The lessons are meant to carry over to real problems like these.
   close to the best possible but not a hard floor: adding yesterday's temperatures beats it
   slightly, because that sharpens the estimate of today's actual temperature. A real project
   has no answer key, so the loop never runs it; score it with
-  `uv run judge/judge.py score val scripts/answer_key.py`.
+  `uv run judge/judge.py score val scripts/answer_key.py --as-of 2025-12`.
 - `scripts/loop_sim.py` re-implements the judge for speed (it reproduces the judge's scores
   exactly, under every as-of date from 2025-12 to 2026-12) and simulates whole batches with a
   random-tweak robot. Its towns are made by `make_data.py`'s own `town()`: generators 7 and
@@ -306,9 +314,9 @@ The lessons are meant to carry over to real problems like these.
   days every time, and `loop.py` and `judge.py` stop with one line asking for it if the
   store is missing. Setting `TOY_DATA` to a folder points `store.py`, and so everything, at
   a different data folder; the tests use it, so each test file works on a temporary store
-  of its own and never touches `data/`. `TOY_AS_OF` does the same for the as-of file: each
-  test file holds its own as-of date in a temporary file, so the scores it expects don't
-  depend on what `as_of.txt` says.
+  of its own and never touches `data/`. `TOY_AS_OF` does the same for the as-of file, which
+  only `loop.py` reads: each test file holds its own as-of date in a temporary file, so the
+  scores it expects don't depend on what `as_of.txt` says.
 - `scripts/` holds helpers outside the main loop (`make_data.py`, `ingest.py`, `answer_key.py`, the simulations). Run them from the repo root.
 - `tests/` holds the tests, which run with pytest. One command from the repo root runs them all:
   `uv run pytest` (about 3.5 minutes; Docker running, no token, no `make_data.py` first). One file:
@@ -362,6 +370,9 @@ The lessons are meant to carry over to real problems like these.
   `/data` (`PRACTICE_MONTHS`, the same setting as the judge's). Change them together;
   `tests/test_loop.py` checks that they print the same numbers, and `tests/test_as_of.py`
   checks it again after an advance.
+- If you change `periods()` in `judge/judge.py` or the judge's command line, run
+  `tests/test_periods.py` first: under a second, with no data store, and it passes with
+  Docker stopped. It holds the periods table above, checked from dates typed into the test.
 - If you change the periods, `advance`, `reset`, `holdout` or the brief's template, run
   `tests/test_as_of.py` (about 1 minute; a temporary store, as-of file and lab). It also
   searches `loop.py`, `judge/`, `lab/` and `docker/` for written-out dates and fails if it
