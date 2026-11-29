@@ -29,6 +29,7 @@ from typing import Any
 import pytest
 
 import judge
+import ledger
 import loop
 import store
 
@@ -439,8 +440,8 @@ def play(model_code) -> tuple[dict[str, str], str]:
 
     with pytest.MonkeyPatch.context() as patch:  # the real run_agent is back when the turn is done
         patch.setattr(loop, "run_agent", stand_in)
-        loop.turn(loop.last_turn() + 1)
-    return loop.read_ledger()[-1], found["brief"]
+        loop.turn(ledger.last_turn(ledger.read(loop.LEDGER)) + 1)
+    return ledger.read(loop.LEDGER)[-1], found["brief"]
 
 
 def cells(row, *names) -> list[str]:
@@ -560,7 +561,7 @@ def turn_1(judge_stopped, lab) -> dict:
     row, brief = play(REGRESSION)
     return {
         "row": row,
-        "rows": loop.read_ledger(),
+        "rows": ledger.read(loop.LEDGER),
         "agent_ledger": agent_ledger(),
         "brief": brief,
         "template": (loop.LAB / "program.md").read_text(),
@@ -642,8 +643,9 @@ def test_the_agents_months_still_end_at_2024_06(six_months_arrived):
 # --- loop.advance(): an advance happens whole or not at all ------------------------------
 
 
-def interrupted() -> None:
-    """Stands in for loop.write_agent_ledger() when Ctrl-C arrives just after the full ledger got its row."""
+def interrupted(*values) -> None:
+    """Stands in for ledger.agent_copy() when Ctrl-C arrives after the full ledger got its row
+    and before the agent's copy is rewritten."""
     raise KeyboardInterrupt
 
 
@@ -690,7 +692,7 @@ def advances_cut_short(six_months_arrived, as_of_file) -> dict:
     (loop.LAB / "model.py").write_text(REGRESSION)
 
     with pytest.MonkeyPatch.context() as patch, pytest.raises(KeyboardInterrupt):
-        patch.setattr(loop, "write_agent_ledger", interrupted)
+        patch.setattr(ledger, "agent_copy", interrupted)
         loop.advance()
     seen["after_interrupted"] = files_an_advance_writes(as_of_file)
     return seen
@@ -736,7 +738,7 @@ def advanced_to_2026_06(advances_cut_short, as_of_file) -> dict:
         "stopped": stopped,
         "as_of": as_of_file.read_text(),
         "periods": periods(),
-        "rows": loop.read_ledger(),
+        "rows": ledger.read(loop.LEDGER),
         "agent_ledger": agent_ledger(),
         "champion": (loop.LAB / "model.py").read_text(),
     }
@@ -834,7 +836,7 @@ def turn_2(advanced_to_2026_06, as_of_file, tmp_path_factory) -> dict:
         "brief": brief,
         "second_advance": stops(loop.advance),
         "as_of": as_of_file.read_text(),
-        "rows": loop.read_ledger(),
+        "rows": ledger.read(loop.LEDGER),
     }
 
 
@@ -974,7 +976,7 @@ def advanced_to_2026_07(one_more_month_arrived, as_of_file) -> dict:
     seen = {
         "stopped": stopped,
         "as_of": as_of_file.read_text(),
-        "advanced_row": loop.read_ledger()[-1],
+        "advanced_row": ledger.read(loop.LEDGER)[-1],
         "agent_ledger_top": agent_ledger()[0],
     }
     seen["row"], _ = play(WITH_YESTERDAY)
@@ -1132,7 +1134,7 @@ def advanced_with_no_ledger(after_reset, as_of_file) -> dict:
     (loop.LAB / "model.py").write_text(BASELINE)
 
     seen["stopped"] = stops(loop.advance)
-    seen["rows"] = loop.read_ledger()
+    seen["rows"] = ledger.read(loop.LEDGER)
     loop.reset()
     seen["as_of_after_reset"] = as_of_file.read_text()
     return seen

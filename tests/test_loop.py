@@ -12,21 +12,20 @@ has advanced. About 1.5 minutes.
 The 14 turns are played once, in order, by the `turns` fixture, which records what each
 turn left behind. Each test then reads one turn's record, so any test can run alone.
 
-The last section checks the try count on a ledger of its own (the `eight_tries` fixture):
-8 tries, then four real advances, and after each one the try count and the bar on top of
-the agent's ledger.
+The try count's table (8 tries, then 1, 6, 12 and 13 months on) is in tests/test_ledger.py,
+which needs no judge. tests/test_as_of.py checks the try count after a real advance.
 """
 
 import json
 import shutil
 import subprocess
-import sys
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 
+import ledger
 import loop
 import store
 
@@ -337,7 +336,7 @@ def after(workspace=None) -> After:
     """
     workspace = workspace or {"files": [], "ledger": ""}
     return After(
-        row=loop.read_ledger()[-1],
+        row=ledger.read(loop.LEDGER)[-1],
         ledger=loop.LEDGER.read_text(),
         agent_ledger=loop.AGENT_LEDGER.read_text().splitlines(),
         champion=(loop.LAB / "model.py").read_text(),
@@ -874,7 +873,7 @@ def test_after_14_turns_the_agents_copy_has_one_row_per_turn_with_the_verdicts(t
 
 
 def test_after_14_turns_the_ledger_the_agent_reads_is_that_copy_not_the_full_ledger(turns):
-    assert turns[14].workspace_ledger.splitlines()[3].split("\t") == loop.AGENT_COLUMNS
+    assert turns[14].workspace_ledger.splitlines()[3].split("\t") == ledger.AGENT_COLUMNS
     assert "67.91" not in turns[14].workspace_ledger
 
 
@@ -889,101 +888,3 @@ def test_the_agents_command_passes_json_schema_the_loops_own_reply_schema():
 def test_the_agents_command_still_asks_for_output_format_json_with_the_tool_limits():
     assert loop.AGENT[loop.AGENT.index("--output-format") + 1] == "json"
     assert "--allowedTools" in loop.AGENT
-
-
-# --- The try count: a try counts for less as its validation months leave (issue #5) --------
-# The table in issue #5. Eight tries under the as-of date 2025-12 count 8.00. One month on,
-# 11 of the 12 months they were judged on are still in the validation period, so they count
-# 8 x 11/12 = 7.33. Six months on they count 4.00, and twelve or more months on, nothing.
-# The next idea must win 1 - 5% / (try count + 1) of the judge's reshuffles.
-
-# The verdicts logged after the baseline: 8 tries (2 kept, 6 thrown away), and 4 rows that
-# were never judged, so they are not tries.
-VERDICTS = [
-    "KEPT",
-    "thrown away",
-    "dropped on practice",
-    "thrown away",
-    "crashed",
-    "thrown away",
-    "KEPT",
-    "no change",
-    "thrown away",
-    "invalid reply",
-    "thrown away",
-    "thrown away",
-]
-
-
-@pytest.fixture(scope="module")
-def eight_tries(toy_store, as_of_file, tmp_path_factory) -> dict[int, str]:
-    """In a lab of its own: start the ledgers, log 8 tries under the as-of date 2025-12, then
-    four times let months arrive and advance (loop.advance()), until the as-of date is 1, 6,
-    12 and 13 months past the tries.
-
-    The as-of date is 2025-12 again afterwards. The months that arrived stay in the store,
-    which moves no period while the as-of date stays put.
-
-    Parameters
-    ----------
-    toy_store : None
-        The toy's data, which the judge reads.
-    as_of_file : Path
-        The test file's as-of file.
-    tmp_path_factory : pytest.TempPathFactory
-        pytest's own fixture, which makes temporary folders.
-
-    Returns
-    -------
-    dict[int, str]
-        The second line on top of the agent's ledger, by how many months the as-of date had
-        advanced since the tries: 0, 1, 6, 12 and 13.
-    """
-    folder = tmp_path_factory.mktemp("eight-tries")
-    second_line = {}
-    with (
-        pytest.MonkeyPatch.context() as patch
-    ):  # the loop's folders point back when the tries are done
-        point_the_loop_at(folder, patch)
-        loop.start()
-        for number, verdict in enumerate(VERDICTS, 1):
-            loop.log(number, "an idea worth trying", verdict)
-        second_line[0] = loop.AGENT_LEDGER.read_text().splitlines()[1]
-        try:
-            for months, newest in [
-                (1, "2026-01"),
-                (6, "2026-06"),
-                (12, "2026-12"),
-                (13, "2027-01"),
-            ]:
-                subprocess.run(
-                    [sys.executable, "scripts/ingest.py", "--through", newest],
-                    cwd=ROOT,
-                    check=True,
-                    capture_output=True,
-                )
-                loop.advance()
-                second_line[months] = loop.AGENT_LEDGER.read_text().splitlines()[1]
-        finally:  # whatever happened, the other tests of this file find the as-of date they expect
-            as_of_file.write_text("2025-12\n")
-    return second_line
-
-
-@pytest.mark.parametrize(
-    "months, try_count, bar",
-    [
-        (0, "8.00", "99.44"),
-        (1, "7.33", "99.4"),
-        (6, "4.00", "99.0"),
-        (12, "0.00", "95.0"),
-        (13, "0.00", "95.0"),
-    ],
-)
-def test_eight_tries_count_for_less_with_every_month_the_as_of_date_has_advanced(
-    months, try_count, bar, eight_tries
-):
-    # the agent's ledger shows the try count, and the bar that follows from it
-    assert (
-        eight_tries[months]
-        == f"# Try count: {try_count}. The next idea must win {bar}% of the judge's reshuffles."
-    )

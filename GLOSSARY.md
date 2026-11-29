@@ -26,6 +26,22 @@ The turns run one after another with no person stepping in between them. No rule
 on where a batch ends: what a try counts depends on the as-of date alone.
 _Avoid_: night, session, run, bundle
 
+### The ledger
+
+**Ledger**:
+The record of the research: the baseline's row, one row per turn, and one row per advance.
+It holds every score.
+_Avoid_: log, history, journal
+
+**Agent's ledger**:
+The copy of the ledger the agent reads: practice numbers, verdicts and lessons, and no number
+from the validation period.
+_Avoid_: public ledger, summary
+
+**Verdict**:
+What a ledger row says became of the idea, for example `KEPT` or `thrown away`.
+_Avoid_: decision, status, result
+
 ### Scoring
 
 **Try**:

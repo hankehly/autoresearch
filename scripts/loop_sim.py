@@ -27,11 +27,14 @@ that no two seeds share the luck of one town's validation months.
 
 import itertools
 import sys
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 from scipy.signal import lfilter
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import ledger  # imported after the path is set: ledger.py lives in the repo root, not here
 import make_data  # its town() is the recipe: the simulated towns use it, not a copy of it
 
 # The periods are counted back from an as-of date, as in judge/judge.py: the same three lengths, in months.
@@ -340,9 +343,8 @@ def try_count(judged, advanced, count_rule) -> float:
         # only the tries judged under the current as-of date count
         "reset the count": months_since.count(0),
         # a try counts for the share of the months it was judged on that are still in the
-        # validation period: the loop's rule, as try_count() in loop.py works it out
-        "tries fade": sum(max(0, VALIDATION_MONTHS - months) for months in months_since)
-        / VALIDATION_MONTHS,
+        # validation period: the loop's rule, and the loop's own function for it
+        "tries fade": ledger.faded_count(months_since, VALIDATION_MONTHS),
     }
     return counts[count_rule]
 

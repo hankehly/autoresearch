@@ -1,0 +1,324 @@
+"""The ledger: the record of the research.
+
+It has the baseline's row, one row per turn and one row per advance. Two files hold it:
+
+    ledger.tsv        the full ledger: every score, validation scores included
+    lab/ledger.tsv    the agent's ledger: practice numbers, verdicts and lessons, and no
+                      number from the validation period
+
+The full ledger is never copied into the agent's workspace. An agent that could read
+validation scores could pick and combine near-misses by them, which is tuning on the judge's
+period. Practice scores are safe to show: the agent has that period.
+
+This file knows the two formats, the verdicts and what each one means, and how to answer the
+questions the loop asks of the ledger: who is the champion, which turn is the newest, what
+the try count is. It never starts the judge and never reads as_of.txt. The loop hands it the
+as-of date, the validation period's length and the bar as plain values, so everything here
+can be checked from a few rows of text, with no data store and no Docker.
+
+Only read() and add() touch a file, and both are given its path. Every other function takes
+the rows that read() returns.
+"""
+
+from pathlib import Path
+
+# The full ledger's columns. as_of is the as-of date a row was measured under. Rows with
+# different as-of dates were measured on different months, so their scores can't be
+# compared directly.
+COLUMNS = [
+    "turn",
+    "as_of",
+    "idea",
+    "practice_champion",
+    "practice",
+    "practice_wins",
+    "val_mae",
+    "win_pct",
+    "bar_pct",
+    "verdict",
+    "lesson",
+    "reply_check",
+]
+# The agent's ledger: the same rows without the three validation columns and reply_check.
+AGENT_COLUMNS = [
+    "turn",
+    "as_of",
+    "idea",
+    "practice_champion",
+    "practice",
+    "practice_wins",
+    "verdict",
+    "lesson",
+]
+
+# The verdicts: what a row says became of the idea.
+START = "start"  # the baseline's row, turn 0
+KEPT = "KEPT"  # judged, and it cleared the bar: the new champion
+THROWN_AWAY = "thrown away"  # judged, and it did not clear the bar
+DROPPED = "dropped on practice"  # changed, but not submitted or under the practice threshold
+NO_CHANGE = "no change"  # model.py came back as the champion, or did not come back
+CRASHED = "crashed"  # model.py failed in the loop's practice run or in the judge's run
+INVALID_REPLY = "invalid reply"  # the agent's reply did not fit the schema
+ADVANCED = "advanced"  # the row an advance adds: the champion, measured again
+
+# What each verdict means.
+#   try       the judge compared the idea with the champion on the validation period, so the
+#             row counts towards the try count and the bar rises
+#   champion  the row's model became the champion
+#   turn      the row is a turn, with a turn number
+# fmt: off
+# (the formatter leaves this table alone: one verdict per line)
+VERDICTS = {
+    START:         {"try": False, "champion": True,  "turn": True},
+    KEPT:          {"try": True,  "champion": True,  "turn": True},
+    THROWN_AWAY:   {"try": True,  "champion": False, "turn": True},
+    DROPPED:       {"try": False, "champion": False, "turn": True},
+    NO_CHANGE:     {"try": False, "champion": False, "turn": True},
+    CRASHED:       {"try": False, "champion": False, "turn": True},
+    INVALID_REPLY: {"try": False, "champion": False, "turn": True},
+    ADVANCED:      {"try": False, "champion": False, "turn": False},
+}
+# fmt: on
+
+
+def read(path) -> list[dict[str, str]]:
+    """Read the rows of the full ledger.
+
+    Parameters
+    ----------
+    path : Path
+        The full ledger's file.
+
+    Returns
+    -------
+    list[dict[str, str]]
+        One row per line after the header, oldest first. Each row gives its cells by column
+        name, every cell as text.
+    """
+    lines = Path(path).read_text().strip().splitlines()[1:]
+    # strict=False: a row whose last cells are empty has fewer cells than there are columns
+    return [dict(zip(COLUMNS, line.split("\t"), strict=False)) for line in lines]
+
+
+def add(path, turn, as_of, idea, verdict, **cells) -> dict[str, str]:
+    """Add one row to the full ledger.
+
+    If the file does not exist yet, the header line is written first, so a new ledger gets
+    its header and its first row together.
+
+    Parameters
+    ----------
+    path : Path
+        The full ledger's file.
+    turn : int or str
+        The turn's number, or "-" for a row that is not a turn.
+    as_of : str
+        The as-of date the row was measured under, written as year-month.
+    idea : str
+        The idea, in a few words.
+    verdict : str
+        One of the verdicts in VERDICTS.
+    **cells
+        The row's other columns by name. Those left out show as "-".
+
+    Returns
+    -------
+    dict[str, str]
+        The row as it was written: every column, each cell one line of text with no tabs.
+
+    Raises
+    ------
+    ValueError
+        If the verdict is not in VERDICTS. A misspelt verdict would not count as a try, so
+        the bar would stay lower than it should. Nothing is written.
+    """
+    if verdict not in VERDICTS:
+        raise ValueError(f"{verdict!r} is not a verdict. The verdicts are: {', '.join(VERDICTS)}")
+    cells = {"turn": turn, "as_of": as_of, "idea": idea, "verdict": verdict, **cells}
+    # one line of text per cell, no tabs
+    row = {column: " ".join(str(cells.get(column, "-")).split()) or "-" for column in COLUMNS}
+    path = Path(path)
+    header = "" if path.exists() else "\t".join(COLUMNS) + "\n"
+    with path.open("a") as file:
+        file.write(header + "\t".join(row.values()) + "\n")
+    return row
+
+
+def champions(rows) -> list[dict[str, str]]:
+    """List the rows whose model became the champion.
+
+    Parameters
+    ----------
+    rows : list[dict[str, str]]
+        The full ledger's rows.
+
+    Returns
+    -------
+    list[dict[str, str]]
+        The baseline's row and every kept idea's row, oldest first.
+    """
+    return [row for row in rows if VERDICTS[row["verdict"]]["champion"]]
+
+
+def champion(rows) -> dict[str, str]:
+    """Find the champion's row.
+
+    Parameters
+    ----------
+    rows : list[dict[str, str]]
+        The full ledger's rows.
+
+    Returns
+    -------
+    dict[str, str]
+        The row of the last idea the judge kept, or the baseline's row if none has been kept.
+    """
+    return champions(rows)[-1]
+
+
+def last_turn(rows) -> int:
+    """Find the newest turn.
+
+    Parameters
+    ----------
+    rows : list[dict[str, str]]
+        The full ledger's rows.
+
+    Returns
+    -------
+    int
+        Its number. An advance is not a turn, so its row has no number and is skipped.
+    """
+    return [int(row["turn"]) for row in rows if VERDICTS[row["verdict"]]["turn"]][-1]
+
+
+def start_as_of(rows) -> str:
+    """Find the as-of date the research started under.
+
+    Parameters
+    ----------
+    rows : list[dict[str, str]]
+        The full ledger's rows.
+
+    Returns
+    -------
+    str
+        The as-of date in the baseline's row, written as year-month.
+    """
+    return rows[0]["as_of"]
+
+
+def months_between(earlier, later) -> int:
+    """Count the months from one month to a later one.
+
+    Parameters
+    ----------
+    earlier : str
+        A month, written as year-month.
+    later : str
+        Another month, written the same way.
+
+    Returns
+    -------
+    int
+        How many months `later` comes after `earlier`: 0 for the same month, 12 for the
+        same month a year on.
+    """
+    year, month = map(int, earlier.split("-"))
+    later_year, later_month = map(int, later.split("-"))
+    return 12 * (later_year - year) + (later_month - month)
+
+
+def faded_count(months_since, validation_months) -> float:
+    """Count tries, each for the share of its validation months still in the validation period.
+
+    A try was judged on the validation period of its own as-of date. For every month the as-of date has
+    advanced since, one of those months has left the period, and the try counts for that
+    much less (docs/adr/0002).
+
+    Example, with a 12-month validation period. A try judged under the current as-of date
+    counts 12/12 = 1. One month on, 11 of its 12 months are still in the period, so it counts
+    11/12 = 0.92. Six months on it counts 0.5, and 12 or more months on, nothing. So 8 tries
+    count 8.00 at first, 8 x 11/12 = 7.33 one month on, and 4.00 six months on.
+
+    The loop's try count (try_count(), below) and the simulation's (scripts/loop_sim.py)
+    both come from this function, so the rule is written once.
+
+    Parameters
+    ----------
+    months_since : list[int]
+        One number per try: how many months the as-of date has advanced since it was judged.
+    validation_months : int
+        The validation period's length, in months.
+
+    Returns
+    -------
+    float
+        The try count. It is a whole number as long as no advance has followed a try.
+    """
+    # for each try, how many of the months it was judged on are still in the validation period
+    months_left = [max(0, validation_months - months) for months in months_since]
+    return sum(months_left) / validation_months
+
+
+def try_count(rows, as_of, validation_months) -> float:
+    """Count the tries that still weigh on the validation period. The bar rises with this number.
+
+    Parameters
+    ----------
+    rows : list[dict[str, str]]
+        The full ledger's rows. A row is a try if its verdict says so in VERDICTS, and it
+        was judged under the as-of date in its own as_of column.
+    as_of : str
+        The current as-of date, written as year-month.
+    validation_months : int
+        The validation period's length, in months.
+
+    Returns
+    -------
+    float
+        The try count: faded_count() of the months the as-of date has advanced since each try.
+    """
+    months_since = [
+        months_between(row["as_of"], as_of) for row in rows if VERDICTS[row["verdict"]]["try"]
+    ]
+    return faded_count(months_since, validation_months)
+
+
+def agent_copy(rows, try_count, bar_pct, submit_pct) -> str:
+    """Write out the agent's ledger from the full ledger's rows.
+
+    It holds practice numbers, verdicts and lessons, and no number measured on the validation
+    period. The three comment lines on top say what the agent is up against: the champion,
+    the bar the next idea must clear, and the share of practice reshuffles an idea needs
+    before it is judged.
+
+    Parameters
+    ----------
+    rows : list[dict[str, str]]
+        The full ledger's rows.
+    try_count : float
+        The try count under the current as-of date.
+    bar_pct : float
+        The share of the judge's reshuffles the next idea must win, in %. The judge works it
+        out from the try count plus one.
+    submit_pct : float
+        The share of practice reshuffles an idea must win before it is judged, in %.
+
+    Returns
+    -------
+    str
+        The text of the agent's ledger: three comment lines, a header line and one line per row.
+    """
+    # the champion's newest practice score: after an advance, the one in the advance's row
+    measured = [
+        row for row in rows if VERDICTS[row["verdict"]]["champion"] or row["verdict"] == ADVANCED
+    ][-1]
+    lines = [
+        f"# Champion: turn {champion(rows)['turn']}, practice {measured['practice']} MWh",
+        f"# Try count: {try_count:.2f}. The next idea must win {bar_pct}% of the judge's reshuffles.",
+        f"# To be judged, an idea must win at least {submit_pct}% of the practice reshuffles.",
+        "\t".join(AGENT_COLUMNS),
+    ]
+    lines += ["\t".join(row[column] for column in AGENT_COLUMNS) for row in rows]
+    return "\n".join(lines) + "\n"
