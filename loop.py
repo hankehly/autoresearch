@@ -10,8 +10,9 @@ Each turn:
      period itself (the judge does the measuring, in the model sandbox)
   4. if the agent submitted it and it won enough of the practice reshuffles (SUBMIT_PCT),
      the judge compares it with the champion on the validation period, with a bar that
-     rises with the try count (see try_count() below, and judge.py)
+     rises with the try count (see try_count() in ledger.py, and judge.py)
   5. keep it (new champion) or throw it away, and write the verdict into both ledgers
+     (ledger.py knows their formats and what each verdict means)
 
     uv run loop.py run 5     # five more turns (continues from the ledger)
     uv run loop.py advance   # by hand, between batches: move the as-of date to the store's newest month
@@ -35,6 +36,7 @@ from pathlib import Path
 
 import jsonschema
 
+import ledger
 import store
 
 ROOT = Path(__file__).parent.resolve()
@@ -45,41 +47,11 @@ LAB, JUDGE, HISTORY = ROOT / "lab", ROOT / "judge", ROOT / "history"
 # file; the tests use it to work on a temporary one.
 AS_OF = Path(os.environ.get("TOY_AS_OF") or ROOT / "as_of.txt")
 
-# Two ledgers. The full one holds every score and is never copied into the agent's workspace.
-# The agent's copy is rewritten from it after every turn, without the validation columns: an
-# agent that could read validation scores could pick and combine near-misses by them, which
-# is tuning on the judge's period. Practice scores are safe to show: the agent has that period.
-# as_of is the as-of date a row was measured under. Rows with different as-of dates were
-# measured on different months, so their scores can't be compared directly.
+# Two ledgers (ledger.py). The full one holds every score and is never copied into the
+# agent's workspace. The agent's copy is rewritten from it after every row, without the
+# validation columns.
 LEDGER = ROOT / "ledger.tsv"
 AGENT_LEDGER = LAB / "ledger.tsv"
-COLUMNS = [
-    "turn",
-    "as_of",
-    "idea",
-    "practice_champion",
-    "practice",
-    "practice_wins",
-    "val_mae",
-    "win_pct",
-    "bar_pct",
-    "verdict",
-    "lesson",
-    "reply_check",
-]
-AGENT_COLUMNS = [
-    "turn",
-    "as_of",
-    "idea",
-    "practice_champion",
-    "practice",
-    "practice_wins",
-    "verdict",
-    "lesson",
-]
-TRIED = ("KEPT", "thrown away")  # the verdicts that count as a try, so they raise the bar
-CHAMPIONS = ("start", "KEPT")  # the verdicts whose model became the champion
-ADVANCED = "advanced"  # the verdict of the row an advance adds: the champion, measured again. Not a turn, not a try
 AGENT_FILES = ["program.md", "model.py", "check.py", "practice.py", "ledger.tsv"]
 # folders in docker/, each built as the Docker image toy-<name>
 IMAGES = ["model-sandbox", "agent-sandbox", "agent-proxy"]
@@ -387,115 +359,38 @@ def judge(*args) -> dict:
     return json.loads(run.stdout)
 
 
-def read_ledger() -> list[dict[str, str]]:
-    """The rows of the full ledger."""
-    rows = LEDGER.read_text().strip().splitlines()[1:]
-    # strict=False: a row whose last cells are empty has fewer cells than there are columns
-    return [dict(zip(COLUMNS, r.split("\t"), strict=False)) for r in rows]
-
-
-def months_between(earlier, later) -> int:
-    """Count the months from one month to a later one.
-
-    Parameters
-    ----------
-    earlier : str
-        A month, written as year-month.
-    later : str
-        Another month, written the same way.
-
-    Returns
-    -------
-    int
-        How many months `later` comes after `earlier`: 0 for the same month, 12 for the
-        same month a year on.
-    """
-    year, month = map(int, earlier.split("-"))
-    later_year, later_month = map(int, later.split("-"))
-    return 12 * (later_year - year) + (later_month - month)
-
-
 def try_count() -> float:
-    """Count the tries that still weigh on the validation period. The bar rises with this number.
+    """Work out the try count under the current as-of date. The bar rises with this number.
 
-    A try was judged on the validation period of the as-of date in its row. For every month
-    the as-of date has advanced since, one of those months has left the validation period,
-    and the try counts for that much less (docs/adr/0002).
-
-    Example, with a 12-month validation period: 8 tries count 8.00 until the next advance.
-    One month on, 11 of their 12 months are still in the period, so they count
-    8 x 11/12 = 7.33. Six months on they count 4.00, and 12 or more months on, nothing.
+    The ledger does the counting (try_count() in ledger.py: a try counts for less as the
+    months it was judged on leave the validation period). The judge supplies the two values
+    it needs: the as-of date and the validation period's length.
 
     Returns
     -------
     float
-        The sum, over the ledger's tries (the rows whose verdict is in TRIED), of the share
-        of the try's validation months that are still in the validation period. It is a
-        whole number as long as no advance has followed a try.
+        The try count. The next idea is judged as number try count + 1.
     """
     found = periods()
-    length = len(found["val"])  # the validation period's length, in months
-    # for each try, how many of the months it was judged on are still in the validation period
-    months_left = [
-        max(0, length - months_between(row["as_of"], found["as_of"]))
-        for row in read_ledger()
-        if row["verdict"] in TRIED
-    ]
-    return sum(months_left) / length
-
-
-def last_turn() -> int:
-    """Find the newest turn in the ledger.
-
-    Returns
-    -------
-    int
-        Its number. An advance is not a turn, so its row has no number and is skipped.
-    """
-    return [int(r["turn"]) for r in read_ledger() if r["verdict"] != ADVANCED][-1]
+    return ledger.try_count(ledger.read(LEDGER), found["as_of"], len(found["val"]))
 
 
 def log(turn, idea, verdict, **cells) -> None:
     """Add a row to the full ledger and print it, then rewrite the agent's copy.
 
     cells are the row's other columns by name; those left out show as "-". Every row records
-    the as-of date it was measured under.
+    the as-of date it was measured under. The agent's copy is rewritten after every row, so
+    the champion, the try count and the bar on top of it are always the newest.
     """
-    cells = {"turn": turn, "as_of": as_of(), "idea": idea, "verdict": verdict, **cells}
-    # one line of text per cell, no tabs
-    row = {c: " ".join(str(cells.get(c, "-")).split()) or "-" for c in COLUMNS}
-    with LEDGER.open("a") as f:
-        f.write("\t".join(row.values()) + "\n")
+    row = ledger.add(LEDGER, turn, as_of(), idea, verdict, **cells)
     print(
         f"turn {turn}: {row['idea']} | practice {row['practice_champion']} -> {row['practice']}, won {row['practice_wins']}%"
         f" | validation MAE {row['val_mae']}, won {row['win_pct']}% (needed {row['bar_pct']}%) | {verdict}",
         flush=True,
     )
-    write_agent_ledger()
-
-
-def write_agent_ledger() -> None:
-    """Rewrite the agent's copy from the full ledger.
-
-    It holds practice numbers, verdicts and lessons, and no number measured on the validation
-    period. The three comment lines on top say what the agent is up against: the champion,
-    the bar the next idea must clear, and the share of practice reshuffles an idea needs
-    before it is judged (SUBMIT_PCT).
-    """
-    rows = read_ledger()
-    champion = [r for r in rows if r["verdict"] in CHAMPIONS][-1]
-    # the champion's newest practice score: after an advance, the one in the advance's row
-    measured = [r for r in rows if r["verdict"] in (*CHAMPIONS, ADVANCED)][-1]
     count = try_count()
     bar_pct = judge("bar", count + 1)["bar_pct"]  # the next idea is judged as number try count + 1
-    lines = [
-        f"# Champion: turn {champion['turn']}, practice {measured['practice']} MWh",
-        f"# Try count: {count:.2f}. The next idea must win {bar_pct}% of the judge's reshuffles.",
-        f"# To be judged, an idea must win at least {SUBMIT_PCT}% of the practice reshuffles.",
-        "\t".join(AGENT_COLUMNS),
-    ]
-    lines += ["\t".join(r[c] for c in AGENT_COLUMNS) for r in rows]
-    AGENT_LEDGER.write_text("\n".join(lines) + "\n")
+    AGENT_LEDGER.write_text(ledger.agent_copy(ledger.read(LEDGER), count, bar_pct, SUBMIT_PCT))
 
 
 def champion_scores() -> dict[str, float]:
@@ -527,11 +422,10 @@ def start() -> None:
     scores = champion_scores()  # the baseline is the champion until an idea is kept
     HISTORY.mkdir(exist_ok=True)
     shutil.copy(LAB / "model.py", HISTORY / "turn_0.py")
-    LEDGER.write_text("\t".join(COLUMNS) + "\n")
-    log(
+    log(  # the ledger's first row: a new ledger gets its header line with it
         0,
         "baseline: average of the last 7 days",
-        "start",
+        ledger.START,
         practice=scores["practice"],
         val_mae=scores["val"],
     )
@@ -580,21 +474,23 @@ def turn(t) -> None:
 
     # the verdicts that never reach the judge. None of them counts as a try, so the bar stays put
     if reply is None or not valid:  # a missing reply is never valid; naming it tells pyright so
-        log(t, "-", "invalid reply", **row)  # the practice numbers, if any, are still logged
+        # the practice numbers, if any, are still logged
+        log(t, "-", ledger.INVALID_REPLY, **row)
         return
     idea = reply["idea"]
     row["lesson"] = reply["lesson"]
     row["reply_check"] = check_reply(reply["practice"], measured)
     if not changed:
-        log(t, idea, "no change", **row)
+        log(t, idea, ledger.NO_CHANGE, **row)
         return
     if crashed:
-        log(t, idea, "crashed", **row)  # only the word: a model's error text could carry anything
+        # only the word: a model's error text could carry anything
+        log(t, idea, ledger.CRASHED, **row)
         return
     assert measured is not None  # the model changed and ran, so the loop measured it
     # the loop goes by its own practice numbers, so a wrong number in the reply can't get an idea judged
     if not reply["submit"] or measured["win_pct"] < SUBMIT_PCT:
-        log(t, idea, "dropped on practice", **row)
+        log(t, idea, ledger.DROPPED, **row)
         return
 
     # 4. the judge compares it with the champion on the validation period; the bar rises with the try count
@@ -603,14 +499,14 @@ def turn(t) -> None:
 
     # 5. keep it (new champion) or throw it away, and write the verdict into both ledgers
     if "error" in judged:
-        log(t, idea, "crashed", **row)
+        log(t, idea, ledger.CRASHED, **row)
         return
     if judged["keep"]:
         shutil.copy(candidate, champion)
     log(
         t,
         idea,
-        "KEPT" if judged["keep"] else "thrown away",
+        ledger.KEPT if judged["keep"] else ledger.THROWN_AWAY,
         val_mae=judged["candidate_mae"],
         win_pct=judged["win_pct"],
         bar_pct=judged["bar_pct"],
@@ -658,11 +554,11 @@ def advance() -> None:
                 for period in ("training", "practice", "val", "holdout")
             )
         )
-        champion = [r for r in read_ledger() if r["verdict"] in CHAMPIONS][-1]
+        champion = ledger.champion(ledger.read(LEDGER))
         log(
             "-",
             f"as-of date advanced from {old} to {new}: the champion (turn {champion['turn']}) measured again",
-            ADVANCED,
+            ledger.ADVANCED,
             practice=scores["practice"],
             val_mae=scores["val"],
         )
@@ -688,15 +584,12 @@ def holdout() -> None:
         f"holdout is {found['holdout'][0]} to {found['holdout'][-1]}"
     )
     print(f"{'model':<58}{'val':>6}{'holdout':>9}")
-    for r in read_ledger():
-        if r["verdict"] in CHAMPIONS:
-            model = HISTORY / f"turn_{r['turn']}.py"
-            val_mae, holdout_mae = (
-                judge("score", period, model)["mae"] for period in ("val", "holdout")
-            )
-            print(
-                f"{'turn ' + r['turn'] + ': ' + r['idea']:<58.58}{val_mae:>6.2f}{holdout_mae:>9.2f}"
-            )
+    for r in ledger.champions(ledger.read(LEDGER)):
+        model = HISTORY / f"turn_{r['turn']}.py"
+        val_mae, holdout_mae = (
+            judge("score", period, model)["mae"] for period in ("val", "holdout")
+        )
+        print(f"{'turn ' + r['turn'] + ': ' + r['idea']:<58.58}{val_mae:>6.2f}{holdout_mae:>9.2f}")
 
 
 def reset() -> None:
@@ -705,7 +598,7 @@ def reset() -> None:
     That as-of date is the one in the ledger's `start` row. The ledgers and history/ are
     cleared. The data store is left alone, so months that have arrived stay.
     """
-    AS_OF.write_text(read_ledger()[0]["as_of"] + "\n")
+    AS_OF.write_text(ledger.start_as_of(ledger.read(LEDGER)) + "\n")
     shutil.copy(HISTORY / "turn_0.py", LAB / "model.py")
     shutil.rmtree(HISTORY)
     LEDGER.unlink()
@@ -723,7 +616,7 @@ if __name__ == "__main__":
         start_proxy()
         if not LEDGER.exists():
             start()
-        last = last_turn()
+        last = ledger.last_turn(ledger.read(LEDGER))
         for t in range(last + 1, last + 1 + int(sys.argv[2] if len(sys.argv) > 2 else 5)):
             turn(t)
     elif cmd == "advance":

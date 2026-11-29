@@ -24,7 +24,12 @@ The lessons are meant to carry over to real problems like these.
   in the `{names}` (the agent's months, the practice period, the period lengths) and writes
   the result into the workspace. It uses Python's `str.format`, so a brace meant to reach
   the agent as text must be doubled (`{{`), and a misspelt name stops the turn.
-- Two ledgers. `ledger.tsv` at the repo root is the full record, validation scores
+- Two ledgers (`ledger.py`). That file holds both formats, the eight verdicts with what
+  each one means (one table, `VERDICTS`), and the questions the loop asks of the ledger: the
+  champion, the newest turn, the try count. It never starts the judge and never reads
+  `as_of.txt`: `loop.py` hands it the as-of date, the validation period's length and the
+  bar. `add()` stops on a verdict that is not in the table.
+  `ledger.tsv` at the repo root is the full record, validation scores
   included, and the try count behind the bar comes from its verdicts and its `as_of`
   column. `lab/ledger.tsv` is the agent's
   copy, rewritten from it after every turn: practice numbers, verdict and lesson, and no
@@ -84,7 +89,7 @@ The lessons are meant to carry over to real problems like these.
   1 - 5% / (try count + 1) of reshuffles (95% for the 1st idea, 99.5% for the 10th, 99.95%
   for the 100th), which keeps the expected number of lucky keeps under one for a 300-idea
   batch.
-- Try count (issue #5; `try_count()` in `loop.py`; reasons in `docs/adr/0002`). A try counts
+- Try count (issue #5; `try_count()` in `ledger.py`; reasons in `docs/adr/0002`). A try counts
   in proportion to how many of the months it was judged on are still in the validation
   period: for each judged row, `(12 - months between its as-of date and the current one) / 12`,
   never below zero, with the judge's validation length for the 12. In plain words: an old try is
@@ -111,8 +116,9 @@ The lessons are meant to carry over to real problems like these.
   8 give the real town, pretend future included. True error is measured on 100 parallel
   towns: the same recipe with fresh weather and noise. `uv run scripts/loop_sim.py advance`
   spends the 300 ideas over 12 batches with a one-month advance between them, under three
-  rules for the try count (finding 8). If you change the judge's rules or the loop's
-  `try_count()`, change `scripts/loop_sim.py` to match.
+  rules for the try count (finding 8). If you change the judge's rules, change
+  `scripts/loop_sim.py` to match. The loop's rule for the try count is not a copy there: the
+  simulation calls `ledger.faded_count()`, the function `ledger.try_count()` itself uses.
 - `scripts/bundle_sim.py` tests whether small changes add up (finding 6).
 
 ## What we learned (MWh per day; "luck" = one standard deviation of a measured gain)
@@ -345,9 +351,12 @@ The lessons are meant to carry over to real problems like these.
   under, and clears the ledger and history.
 - If you change a sandbox or the messages, run `tests/test_sandboxes.py`. Docker is a
   strong fence for an over-eager agent, not a guarantee against hostile code.
-- If you change `turn()`, the ledgers, the try count or the reply schema, run
-  `tests/test_loop.py` (about 1.5 minutes; real judge and model sandbox, a stand-in agent, no
-  token needed). Its last section is the try count's table: 8 tries, then four real advances.
+- If you change `ledger.py` (the ledgers' formats, the verdicts or the try count), run
+  `tests/test_ledger.py` first: under a second, with no data store, and it passes with
+  Docker stopped. It holds the try count's table (8 tries, then 1, 6, 12 and 13 months on),
+  checked from rows typed into the test.
+- If you change `turn()`, `log()` or the reply schema, run `tests/test_loop.py` (about 1.5
+  minutes; real judge and model sandbox, a stand-in agent, no token needed).
 - `lab/practice.py` carries its own copy of the judge's walk and reshuffle, because the
   agent's workspace has no `judge/`. Its practice period is the newest 12 months mounted at
   `/data` (`PRACTICE_MONTHS`, the same setting as the judge's). Change them together;

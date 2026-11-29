@@ -18,6 +18,8 @@ The smallest working version of an agent research loop, with guards against over
                 future/  a pretend future, 2023-01 to 2042-12, that only ingest.py reads
     loop.py     each turn: fresh workspace -> fresh agent makes one change -> the loop
                 measures it on the practice period -> judge compares -> keep or throw away -> ledgers
+    ledger.py   the two ledgers' formats, the eight verdicts and what each one means, and the
+                questions the loop asks of the ledger: the champion, the newest turn, the try count
     ledger.tsv  the full ledger, validation scores included; the agent never sees it
     history/    every model the agent wrote, plus Claude Code's whole response for the turn
                 (the reply and the cost, or the errors if the run failed)
@@ -39,8 +41,10 @@ The smallest working version of an agent research loop, with guards against over
                                    file a temporary data folder and as-of file, so data/ and
                                    as_of.txt are never touched
                 test_sandboxes.py  proves the isolation holds (about 30 seconds)
-                test_loop.py       proves each kind of turn is logged as promised, and that old tries
-                                   count for less after an advance (about 1.5 minutes)
+                test_ledger.py     proves the ledger's rules from rows typed into the test: what
+                                   each verdict means, and that old tries count for less after
+                                   an advance (under a second; it passes with Docker stopped)
+                test_loop.py       proves each kind of turn is logged as promised (about 1.5 minutes)
                 test_as_of.py      proves the periods follow the as-of date, that an advance
                                    moves them, and that no date is written into the code (about 1 minute)
                 test_store.py      proves the store holds the same days as ever, and that only
@@ -180,7 +184,8 @@ at 2% of practice reshuffles, the same numbers the agent reported, and it wasn't
 ## Two ledgers
 
 Every turn adds a row to the full ledger, `ledger.tsv`, which stays on the host. The agent's
-copy, `lab/ledger.tsv`, is rewritten from it after every turn without the validation columns:
+copy, `lab/ledger.tsv`, is rewritten from it after every turn without the validation columns
+(`ledger.py` holds both formats, and one table of the verdicts and what each one means):
 
     full ledger    turn, as_of, idea, practice_champion, practice, practice_wins,
                    val_mae, win_pct, bar_pct, verdict, lesson, reply_check

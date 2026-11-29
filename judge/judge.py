@@ -13,9 +13,9 @@ model has sent back its guess for that day.
     uv run judge/judge.py bar 12                               # the share of reshuffles the idea judged as number 12 must win
     uv run judge/judge.py periods                              # the as-of date and the months of each period
 
-An idea's number is the try count plus one. The loop works out the try count (try_count() in
-loop.py), and a try counts for less as the months it was judged on leave the validation
-period. So the number need not be whole: `bar 8.33` is the bar after 8 tries and a
+An idea's number is the try count plus one. The loop works out the try count from the ledger
+(try_count() in ledger.py), and a try counts for less as the months it was judged on leave
+the validation period. So the number need not be whole: `bar 8.33` is the bar after 8 tries and a
 one-month advance.
 
 No period is written down as dates. as_of.txt, in the repo root, holds one month: the as-of
