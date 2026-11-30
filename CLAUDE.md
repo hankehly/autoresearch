@@ -12,8 +12,8 @@ The lessons are meant to carry over to real problems like these.
 
 ## How it works
 - `loop.py run N`: each turn copies `lab/` to a temp folder, where a fresh `claude -p` agent
-  reads `program.md` and `ledger.tsv`, changes only `model.py`, checks it with `check.py` and
-  scores it against the champion on the practice period with `practice.py`. It finishes with a
+  reads `program.md` and `ledger.tsv`, changes only `model.py` and scores it against the
+  champion on the practice period with `practice.py`, which also shows a crash. It finishes with a
   structured reply (idea, lesson, practice numbers, submit or not), which the loop checks
   against `REPLY_SCHEMA` in `loop.py`. Only `model.py` comes back. The loop measures it on
   the practice period itself (`judge.py practice`, in the model sandbox). If the agent
@@ -118,15 +118,16 @@ The lessons are meant to carry over to real problems like these.
   slightly, because that sharpens the estimate of today's actual temperature. A real project
   has no answer key, so the loop never runs it; score it with
   `uv run judge/judge.py score val scripts/answer_key.py --as-of 2025-12`.
-- `scripts/loop_sim.py` re-implements the judge for speed (it reproduces the judge's scores
-  exactly, under every as-of date from 2025-12 to 2026-12) and simulates whole batches with a
-  random-tweak robot. Its towns are made by `make_data.py`'s own `town()`: generators 7 and
+- `scripts/loop_sim.py` re-implements the judge's walk for speed (it reproduced the judge's
+  scores exactly, under every as-of date from 2025-12 to 2026-12, when last checked by hand
+  on 2026-11-23) and simulates whole batches with a random-tweak robot. Its towns are made by `make_data.py`'s own `town()`: generators 7 and
   8 give the real town, pretend future included. True error is measured on 100 parallel
   towns: the same recipe with fresh weather and noise. `uv run scripts/loop_sim.py advance`
   spends the 300 ideas over 12 batches with a one-month advance between them, under three
-  rules for the try count (finding 8). If you change the judge's rules, change
-  `scripts/loop_sim.py` to match. The loop's rule for the try count is not a copy there: the
-  simulation calls `ledger.faded_count()`, the function `ledger.try_count()` itself uses.
+  rules for the try count (finding 8). Only the walk is a copy there (`errors()`): if you
+  change the judge's walk, change it to match, because no test compares the two. The other
+  rules are the originals: the simulation calls the judge's own `periods()`, `win_share()`
+  and `bar()`, and `ledger.faded_count()`, the function `ledger.try_count()` itself uses.
 - `scripts/bundle_sim.py` tests whether small changes add up (finding 6).
 
 ## What we learned (MWh per day; "luck" = one standard deviation of a measured gain)
@@ -287,7 +288,7 @@ The lessons are meant to carry over to real problems like these.
   idea, whether it cleared the bar, and the agent uses it: it held back four ideas as
   near-copies of thrown-away ones.
 - An idea is judged only if it wins at least 90% of practice reshuffles: `SUBMIT_PCT` in
-  `loop.py`, enforced by the loop and written on top of the agent's ledger, where step 5 of
+  `loop.py`, enforced by the loop and written on top of the agent's ledger, where step 4 of
   program.md points. 90% means a gain of about 1.3 times its own luck, in any units. In the
   first real batch 14 of 25 ideas cleared it, and it stopped 10 ideas that were truly not
   better and 1 that was (finding 9). Revisit it once the full ledger has a few dozen judged
@@ -365,11 +366,13 @@ The lessons are meant to carry over to real problems like these.
   checked from rows typed into the test.
 - If you change `turn()`, `log()` or the reply schema, run `tests/test_loop.py` (about 1.5
   minutes; real judge and model sandbox, a stand-in agent, no token needed).
-- `lab/practice.py` carries its own copy of the judge's walk and reshuffle, because the
-  agent's workspace has no `judge/`. Its practice period is the newest 12 months mounted at
+- `lab/practice.py` carries its own copy of the judge's walk and reshuffle, typed out again,
+  because no code the judge runs is ever in the agent's workspace (reasons in
+  `docs/adr/0003`). Its practice period is the newest 12 months mounted at
   `/data` (`PRACTICE_MONTHS`, the same setting as the judge's). Change them together;
   `tests/test_loop.py` checks that they print the same numbers, and `tests/test_as_of.py`
-  checks it again after an advance.
+  checks it again after an advance. It is the agent's crash check too: a model that fails
+  stops it with the model's own error. A separate `lab/check.py` did that until 2026-12-01.
 - If you change `periods()` in `judge/judge.py` or the judge's command line, run
   `tests/test_periods.py` first: under a second, with no data store, and it passes with
   Docker stopped. It holds the periods table above, checked from dates typed into the test.
@@ -383,7 +386,7 @@ The lessons are meant to carry over to real problems like these.
   20-year, 303-column store; run it with `-s` to see the time printed (about 12 s for the
   validation period, one year).
 - A model gets its `history` without a copy being made (pandas copy-on-write, switched on
-  in `runner.py`, `lab/practice.py` and `lab/check.py`). Writing to `history` is safe: the
+  in `runner.py` and `lab/practice.py`). Writing to `history` is safe: the
   next call still sees the original table. Known cost that stays: the runner rebuilds its
   table once per revealed day.
 

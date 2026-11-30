@@ -410,7 +410,7 @@ def lab(tmp_path_factory) -> Iterator[None]:
         patch.setattr(loop, "LEDGER", folder / "ledger.tsv")
         patch.setattr(loop, "AGENT_LEDGER", folder / "lab" / "ledger.tsv")
         loop.LAB.mkdir()
-        for name in ("program.md", "check.py", "practice.py"):
+        for name in ("program.md", "practice.py"):
             shutil.copy(ROOT / "lab" / name, loop.LAB / name)
         (loop.LAB / "model.py").write_text(BASELINE)
         yield

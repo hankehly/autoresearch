@@ -34,11 +34,13 @@ import pandas as pd
 from scipy.signal import lfilter
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-import ledger  # imported after the path is set: ledger.py lives in the repo root, not here
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "judge"))
+# Imported after the path is set: ledger.py lives in the repo root and judge.py in judge/.
+# The period rule, the reshuffle and the bar are the judge's own functions, not copies of them.
+import judge
+import ledger
 import make_data  # its town() is the recipe: the simulated towns use it, not a copy of it
 
-# The periods are counted back from an as-of date, as in judge/judge.py: the same three lengths, in months.
-HOLDOUT_MONTHS, VALIDATION_MONTHS, PRACTICE_MONTHS = 6, 12, 12
 START_AS_OF = pd.Period("2025-12", "M")  # the as-of date every run starts under: a fresh checkout's
 
 # The three years the toy began with, and one year of its pretend future: enough months
@@ -52,10 +54,12 @@ FIRST = {
     month: int(DAYS.searchsorted(month.start_time))
     for month in pd.period_range("2023-01", "2027-01", freq="M")
 }
+# The months of DAYS, written as the data store lists its months: what the judge's periods() is handed.
+STORED = [str(month) for month in pd.period_range(DAYS[0], DAYS[-1], freq="M")]
 
 
 def periods(as_of) -> dict[str, list[pd.Period]]:
-    """Count the periods back from an as-of date, as periods() in judge/judge.py does.
+    """Ask the judge's periods() for the periods of an as-of date.
 
     Parameters
     ----------
@@ -65,19 +69,12 @@ def periods(as_of) -> dict[str, list[pd.Period]]:
     Returns
     -------
     dict[str, list[pd.Period]]
-        The months of "holdout", "val" and "practice", oldest first. The holdout period ends
-        at the as-of date, the validation period ends where the holdout period starts, and
-        the practice period ends where the validation period starts.
+        The months of "training", "practice", "val" and "holdout", oldest first, as the
+        judge counts them back from the as-of date. They are months to count with, where
+        the judge gives text: FIRST is looked up by them.
     """
-    found, last = {}, as_of
-    for name, length in [
-        ("holdout", HOLDOUT_MONTHS),
-        ("val", VALIDATION_MONTHS),
-        ("practice", PRACTICE_MONTHS),
-    ]:
-        found[name] = list(pd.period_range(end=last, periods=length, freq="M"))
-        last -= length  # the next period back ends just before this one starts
-    return found
+    found = judge.periods(str(as_of), STORED)
+    return {name: [pd.Period(month, "M") for month in months] for name, months in found.items()}
 
 
 # The periods of the as-of date a run starts under. bundle_sim.py scores on them.
@@ -262,25 +259,6 @@ def answer_key_errors(town, month_list) -> np.ndarray:
 
 # ---------------- the judge's keep rules ----------------
 DAY_PICKS = np.random.default_rng(0).integers(0, 365, size=(1000, 365))  # the old judge.py
-# judge.py's re-deals of the 52 weeks
-WEEK_PICKS = np.random.default_rng(0).integers(0, 52, size=(10000, 52))
-
-
-def bar(number) -> float:
-    """Work out the share of re-deals an idea must win, as bar() in judge/judge.py does.
-
-    Parameters
-    ----------
-    number : float
-        The number the idea is judged as: the try count plus one. It is not a whole number
-        once old tries have faded.
-
-    Returns
-    -------
-    float
-        The share: 1 - 5%/number, so 0.95 for the first idea and almost 1 for the 300th.
-    """
-    return 1 - 0.05 / number
 
 
 def keep_by_days(old, new, number) -> tuple[bool, float]:
@@ -294,6 +272,8 @@ def keep_by_days(old, new, number) -> tuple[bool, float]:
 
 def keep_by_weeks(old, new, number) -> tuple[bool, float]:
     """The judge's rule: re-deal whole weeks; keep if the idea wins bar(number) of the re-deals.
+
+    Both the re-deal and the bar are the judge's own functions.
 
     Parameters
     ----------
@@ -309,11 +289,8 @@ def keep_by_weeks(old, new, number) -> tuple[bool, float]:
     tuple[bool, float]
         Whether the idea is kept, and the share of re-deals it won.
     """
-    week = np.minimum(np.arange(len(old)) // 7, 51)  # 52 weeks; the last one is a day or two longer
-    sums = np.bincount(week, weights=new - old, minlength=52)
-    cnts = np.bincount(week, minlength=52).astype(float)
-    share = float((sums[WEEK_PICKS].sum(1) / cnts[WEEK_PICKS].sum(1) < 0).mean())
-    return share >= bar(number), share
+    share = judge.win_share(old, new)
+    return share >= judge.bar(number), share
 
 
 # Three rules for what a try still counts once the as-of date has advanced.
@@ -344,7 +321,7 @@ def try_count(judged, advanced, count_rule) -> float:
         "reset the count": months_since.count(0),
         # a try counts for the share of the months it was judged on that are still in the
         # validation period: the loop's rule, and the loop's own function for it
-        "tries fade": ledger.faded_count(months_since, VALIDATION_MONTHS),
+        "tries fade": ledger.faded_count(months_since, judge.VALIDATION_MONTHS),
     }
     return counts[count_rule]
 
@@ -788,7 +765,7 @@ def compare_counts(lab) -> None:
                         "lucky keeps": (keeps.truth_change >= 0).sum(),
                         "ledger gain": -keeps.val_change.sum(),
                         "true gain": -keeps.truth_change.sum(),
-                        "bar at the end": 100 * bar(df.tries.iloc[-1] + 1),
+                        "bar at the end": 100 * judge.bar(df.tries.iloc[-1] + 1),
                     }
                 )
         print(f"\n{scenario}")

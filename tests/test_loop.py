@@ -99,7 +99,7 @@ def predict(state, history, today) -> float:
     return float(X[0] @ state)
 """
 
-# practice.py and check.py hand a model its history without copying it, as the judge's sandbox
+# practice.py hands a model its history without copying it, as the judge's sandbox
 # does. A write must stay in the table it was made to, or this model would crash: it checks,
 # on every call, that nothing written in an earlier call is still there.
 BASELINE_THAT_WRITES_TO_ITS_HISTORY = """
@@ -217,7 +217,7 @@ def in_agent_sandbox(work, champion_code, model_code, *command) -> subprocess.Co
     model_code : str
         The code saved as model.py there.
     *command : str
-        The command to run in the workspace, which also holds practice.py and check.py.
+        The command to run in the workspace, which also holds practice.py.
 
     Returns
     -------
@@ -227,8 +227,7 @@ def in_agent_sandbox(work, champion_code, model_code, *command) -> subprocess.Co
     # pytest makes its folders readable by you alone. On Linux the sandbox's user is not you
     # (Docker on a Mac lets it in anyway), so let others read this one.
     work.chmod(0o755)
-    for name in ("practice.py", "check.py"):
-        shutil.copy(ROOT / "lab" / name, work / name)
+    shutil.copy(ROOT / "lab" / "practice.py", work / "practice.py")
     (work / "champion.py").write_text(champion_code)
     (work / "model.py").write_text(model_code)
     return subprocess.run(
@@ -289,16 +288,18 @@ def test_the_judge_a_model_that_writes_to_its_history_scores_5_656_there_too(mod
     )
 
 
-def test_check_py_runs_that_model_on_the_agents_last_two_months_and_its_writes_dont_last_there_either(
-    tmp_path,
-):
-    # the agent's last two months are 2024-05 and 2024-06: 61 days
-    checked = in_agent_sandbox(
-        tmp_path, BASELINE, BASELINE_THAT_WRITES_TO_ITS_HISTORY, "python", "check.py"
+def test_practice_py_a_model_that_crashes_stops_it_with_the_models_own_error(tmp_path):
+    # practice.py is the agent's crash check: it prints no score, and the model's error is the last line
+    crashes = (
+        BASELINE
+        + '\n\ndef predict(state, history, today) -> float:\n    raise RuntimeError("no guess today")\n'
     )
-    assert checked.stdout.strip() == "OK: model.py ran on 61 days without crashing.", (
-        checked.stderr[-300:]
+    run = in_agent_sandbox(
+        tmp_path, BASELINE, crashes, "python", "practice.py", "champion.py", "model.py"
     )
+    assert run.returncode != 0
+    assert run.stdout == ""
+    assert run.stderr.strip().splitlines()[-1] == "RuntimeError: no guess today"
 
 
 # --- A temporary lab for the loop to work on, and the turns played on it ----------------
@@ -396,7 +397,7 @@ def started(toy_store, tmp_path_factory) -> Iterator[After]:
     folder = tmp_path_factory.mktemp("loop")
     with pytest.MonkeyPatch.context() as patch:  # undoes its changes when the test file is done
         point_the_loop_at(folder, patch)
-        for name in ("program.md", "check.py", "practice.py"):
+        for name in ("program.md", "practice.py"):
             shutil.copy(ROOT / "lab" / name, loop.LAB / name)
         loop.start()
         yield after()
@@ -671,7 +672,6 @@ def test_turn_1_the_agents_copy_names_the_new_champion_and_a_higher_bar(turns):
 def test_turn_1_the_agent_gets_practice_py_and_nothing_but_the_lab_files(turns):
     # the data is no longer copied into the workspace
     assert turns[1].workspace_files == [
-        "check.py",
         "ledger.tsv",
         "model.py",
         "practice.py",
