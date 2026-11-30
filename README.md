@@ -57,9 +57,10 @@ The smallest working version of an agent research loop, with guards against over
                 test_pins.py       proves the Mac and both sandboxes install the same numpy,
                                    pandas and pyarrow (under a second)
     .github/    GitHub runs the tests and the code checks on every pull request and every push to main
-    docs/       the diagrams below, and adr/: why the periods stay fixed between advances,
-                why old tries count for less after one, and why practice.py holds a copy
-                of the judge's rules
+    docs/       the diagrams below; the notes CLAUDE.md points to (how-it-works.md,
+                findings.md, open-threads.md, working-notes.md, research.md); and adr/:
+                why the periods stay fixed between advances, why old tries count for less
+                after one, and why practice.py holds a copy of the judge's rules
 
 ## One turn of the loop
 
@@ -202,7 +203,7 @@ copy, `lab/ledger.tsv`, is rewritten from it after every turn without the valida
 
 The agent sees practice numbers, which come from months it already has, and the judge's
 verdict. If it also saw validation scores, it could pick and combine near-misses by them,
-which is tuning on the judge's period one row at a time (finding 6 in CLAUDE.md).
+which is tuning on the judge's period one row at a time (finding 6 in `docs/findings.md`).
 
 `as_of` is the as-of date the row was measured under. Old rows are never measured again, so
 scores from rows with different as-of dates come from different months and can't be compared

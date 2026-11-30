@@ -1,0 +1,124 @@
+# How it works
+
+The loop, the two ledgers, the data store, the sandboxes, the periods, the keep rule,
+the try count and the simulations. `CLAUDE.md` has the short version. The findings
+cited by number are in `docs/findings.md`.
+
+- `loop.py run N`: each turn copies `lab/` to a temp folder, where a fresh `claude -p` agent
+  reads `program.md` and `ledger.tsv`, changes only `model.py` and scores it against the
+  champion on the practice period with `practice.py`, which also shows a crash. It finishes with a
+  structured reply (idea, lesson, practice numbers, submit or not), which the loop checks
+  against `REPLY_SCHEMA` in `loop.py`. Only `model.py` comes back. The loop measures it on
+  the practice period itself (`judge.py practice`, in the model sandbox). If the agent
+  submitted it and the loop measured at least `SUBMIT_PCT` (90%) of practice reshuffles won,
+  `judge/judge.py` compares it with the champion on the validation period, and it is kept or
+  thrown away.
+- `lab/program.md` is a template: it names no date. Each turn `brief()` in `loop.py` fills
+  in the `{names}` (the agent's months, the practice period, the period lengths) and writes
+  the result into the workspace. It uses Python's `str.format`, so a brace meant to reach
+  the agent as text must be doubled (`{{`), and a misspelt name stops the turn.
+- Two ledgers (`ledger.py`). That file holds both formats, the eight verdicts with what
+  each one means (one table, `VERDICTS`), and the questions the loop asks of the ledger: the
+  champion, the newest turn, the try count. It never starts the judge and never reads
+  `as_of.txt`: `loop.py` hands it the as-of date, the validation period's length and the
+  bar. `add()` stops on a verdict that is not in the table.
+  `ledger.tsv` at the repo root is the full record, validation scores
+  included, and the try count behind the bar comes from its verdicts and its `as_of`
+  column. `lab/ledger.tsv` is the agent's
+  copy, rewritten from it after every turn: practice numbers, verdict and lesson, and no
+  number from the validation period. Verdicts: `KEPT` and `thrown away` were judged and count
+  as tries; `dropped on practice` (changed, but not submitted or under `SUBMIT_PCT`),
+  `no change`, `crashed` and `invalid reply` weren't and don't. `reply_check` in the full ledger says whether the
+  agent's practice numbers matched the loop's. Every row records the as-of date it was
+  measured under (`as_of`); old rows are never measured again. An `advanced` row is added by
+  `loop.py advance`: it has no turn number, is not a try, and holds the champion's practice
+  and validation scores under the new as-of date. The top line of the agent's copy uses the
+  champion's newest practice score, and the second gives the try count (to two decimals)
+  with the bar the next idea must clear.
+- Data store (`store.py`; `data/`, not in git). One folder per month in the layout Spark
+  writes: `data/store/month=2023-01/part.parquet`, columns `date`, `temp_forecast`, `load`.
+  The loop, the judge and the scripts reach the data only through `store.py`'s functions
+  (list months, read months, write a month), so a real store later changes that one file.
+  `scripts/make_data.py` builds `data/future/` (a pretend future, 2023-01 to 2042-12) and
+  fills the store through 2025-12. `scripts/ingest.py --through 2026-06` moves later months
+  from the future into the store: whole months, never changing one already there. Nothing
+  reads a month after the as-of date, and no sandbox is shown one.
+- Isolation (`docker/`). The host runs only code a human wrote (`loop.py`, `judge.py`) and
+  holds the whole data store. The agent works in the agent sandbox, a container that sees
+  only the turn's temp folder and, read-only at `/data`, the month folders up to the end of
+  the practice period; its network's only way out is the proxy (squid), which lets through
+  api.anthropic.com alone. The judge runs `model.py` in the model sandbox (no network,
+  read-only, nothing but `model.py` and the month folders before the first scored month).
+  The runner loads those months when it starts, and the judge talks to it in one-line JSON
+  messages (fit, predict, reveal): `predict` carries every column of today except `load`,
+  and `reveal` hands over each day's load only after the guess. The months a sandbox can see
+  are exactly the month folders mounted into it. `tests/test_sandboxes.py` proves the
+  isolation holds.
+- Periods and the as-of date (issue #4; words in `GLOSSARY.md`, reasons in `docs/adr/0001`).
+  Every score walks forward a month at a time, training on everything before it. No period
+  is written down as dates: `as_of.txt` in the repo root holds one month, the as-of date, and
+  `periods()` in `judge/judge.py` counts the periods back from it with three settings there.
+  `uv run judge/judge.py periods --as-of 2025-12` prints them; `loop.py` asks the judge the same way.
+- The judge is told the as-of date; it never reads `as_of.txt`. Every judge command but
+  `bar` needs `--as-of`, and `loop.py` is the one reader of the file: `start()`, `turn()`,
+  `advance()` and `holdout()` each read it once (`read_as_of()`) and hand the date to every
+  function they call. Inside the judge, `periods(as_of, stored)` is a plain function of the
+  date and the store's months, and the scoring functions are handed the months to score,
+  not a period's name.
+
+  | Period | Rule | As-of date 2025-12 (a fresh checkout) | As-of date 2026-06 |
+  |---|---|---|---|
+  | Holdout, scored once at the end | The 6 months ending at the as-of date | 2025-07 to 2025-12 | 2026-01 to 2026-06 |
+  | Validation, the agent never has it | The 12 months before that | 2024-07 to 2025-06 | 2025-01 to 2025-12 |
+  | Practice, the agent's own | The 12 months before that | 2023-07 to 2024-06 | 2024-01 to 2024-12 |
+  | Training | Every earlier month in the store | 2023-01 to 2023-06 | 2023-01 to 2023-12 |
+
+  The judge stops if the store does not reach the as-of date or has no month before the
+  practice period.
+- `loop.py advance`, by hand, between batches: measures the champion on the practice and
+  validation periods of the store's newest month (one month on or many), then moves the
+  as-of date there and adds the `advanced` row. It changes no model and scores nothing on
+  the holdout period. The tries from before it then count for less (the try count, below), so
+  the bar eases a little. An advance happens whole or not at all. While the champion is
+  measured nothing has been written, so an advance cut short there (the champion can't be
+  measured, a timeout, Ctrl-C) leaves nothing to undo. While it writes its three files,
+  about a second, a cut puts the as-of date and both ledgers back. With
+  nothing newer in the store it stops. `loop.py reset` puts the as-of date back to the one
+  in the ledger's `start` row and leaves the store alone. `loop.py holdout` prints each
+  model's validation score measured now, beside its holdout score.
+- Keep rule: reshuffle the 52 scored weeks 10,000 times. An idea must win at least
+  1 - 5% / (try count + 1) of reshuffles (95% for the 1st idea, 99.5% for the 10th, 99.95%
+  for the 100th), which keeps the expected number of lucky keeps under one for a 300-idea
+  batch.
+- Try count (issue #5; `try_count()` in `ledger.py`; reasons in `docs/adr/0002`). A try counts
+  in proportion to how many of the months it was judged on are still in the validation
+  period: for each judged row, `(12 - months between its as-of date and the current one) / 12`,
+  never below zero, with the judge's validation length for the 12. In plain words: an old try is
+  worth less the more the validation period has moved on since. It is a whole number until
+  an advance follows a try, so without an advance every bar is what it was before this rule.
+
+  | Months advanced since 8 tries | Each try counts | Try count | Bar for the next idea |
+  |---|---|---|---|
+  | 0 | 12/12 | 8.00 | 99.44% |
+  | 1 | 11/12 | 7.33 | 99.40% |
+  | 6 | 6/12 | 4.00 | 99.00% |
+  | 12 or more | 0 | 0.00 | 95.00% |
+
+  The judge's `bar` and `compare` commands take the idea's number (try count plus one),
+  which need not be whole.
+- `scripts/answer_key.py` is the recipe that made the data (validation 2.83, holdout 2.77 MWh). It is
+  close to the best possible but not a hard floor: adding yesterday's temperatures beats it
+  slightly, because that sharpens the estimate of today's actual temperature. A real project
+  has no answer key, so the loop never runs it; score it with
+  `uv run judge/judge.py score val scripts/answer_key.py --as-of 2025-12`.
+- `scripts/loop_sim.py` re-implements the judge's walk for speed (it reproduced the judge's
+  scores exactly, under every as-of date from 2025-12 to 2026-12, when last checked by hand
+  on 2026-11-23) and simulates whole batches with a random-tweak robot. Its towns are made by `make_data.py`'s own `town()`: generators 7 and
+  8 give the real town, pretend future included. True error is measured on 100 parallel
+  towns: the same recipe with fresh weather and noise. `uv run scripts/loop_sim.py advance`
+  spends the 300 ideas over 12 batches with a one-month advance between them, under three
+  rules for the try count (finding 8). Only the walk is a copy there (`errors()`): if you
+  change the judge's walk, change it to match, because no test compares the two. The other
+  rules are the originals: the simulation calls the judge's own `periods()`, `win_share()`
+  and `bar()`, and `ledger.faded_count()`, the function `ledger.try_count()` itself uses.
+- `scripts/bundle_sim.py` tests whether small changes add up (finding 6).
