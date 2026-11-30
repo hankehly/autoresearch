@@ -54,7 +54,7 @@ AS_OF = Path(os.environ.get("TOY_AS_OF") or ROOT / "as_of.txt")
 # validation columns.
 LEDGER = ROOT / "ledger.tsv"
 AGENT_LEDGER = LAB / "ledger.tsv"
-AGENT_FILES = ["program.md", "model.py", "check.py", "practice.py", "ledger.tsv"]
+AGENT_FILES = ["program.md", "model.py", "practice.py", "ledger.tsv"]
 # folders in docker/, each built as the Docker image toy-<name>
 IMAGES = ["model-sandbox", "agent-sandbox", "agent-proxy"]
 NETWORK = "toy-agent-net"  # the agent sandbox's network: its only way out is the proxy
@@ -105,7 +105,7 @@ REPLY_SCHEMA = {
 
 # An idea goes to the judge only if it wins at least this share (in %) of the practice
 # reshuffles, by the loop's own measurement. The agent is told the same: the loop writes the
-# number on top of the agent's ledger, and step 5 of program.md points there.
+# number on top of the agent's ledger, and step 4 of program.md points there.
 # Winning 90% of reshuffles means the gain is about 1.3 times its own luck (one standard
 # deviation of a measured gain), whatever the units: if luck is 0.05 MWh, a gain of about
 # 0.064 MWh. So the same setting fits a noisier or a quieter problem without retuning.

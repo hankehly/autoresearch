@@ -15,7 +15,6 @@ adds a `month` column taken from the folder names.
 
 ## Your files
 - `model.py`: the current best model, the champion. You change this file, and only this file.
-- `check.py`: tells you if model.py crashes. It does not score it.
 - `practice.py`: scores two models on the practice period, {practice_first} to {practice_last}
   (the newest {practice_months} months of your data), the way the judge scores its own
   period. `python practice.py champion.py model.py` prints both average misses (MWh) and
@@ -68,16 +67,16 @@ Your shell runs Python only: `python script.py` or `python -c "..."`.
 1. Read `ledger.tsv`, then `model.py`.
 2. Copy `model.py` to `champion.py`, so you can compare your change with it.
 3. Pick one idea (see Rules and Ideas below) and change `model.py`.
-4. Run `python check.py`, and fix `model.py` if it crashes.
-5. Run `python practice.py champion.py model.py`. Submit only if `model.py` wins at least
-   the share of practice reshuffles named on the third line of `ledger.tsv`. The loop
-   measures this itself after your turn, and an idea below that share isn't judged,
-   whatever you reply. If yours falls short, you may rework the idea once and run
-   `practice.py` again.
-6. If it still falls short, leave the idea in `model.py` and set `submit` to false. Don't
+4. Run `python practice.py champion.py model.py`. If `model.py` crashes there, the run
+   stops and prints its error: fix it and run `practice.py` again. Submit only if
+   `model.py` wins at least the share of practice reshuffles named on the third line of
+   `ledger.tsv`. The loop measures this itself after your turn, and an idea below that
+   share isn't judged, whatever you reply. If yours falls short, you may rework the idea
+   once and run `practice.py` again.
+5. If it still falls short, leave the idea in `model.py` and set `submit` to false. Don't
    copy `champion.py` back: the loop needs the code to score the idea and log it. An idea
    that isn't submitted is never judged, so it doesn't raise the bar.
-7. Finish with the structured reply: the idea you tried, one lesson, the three numbers
+6. Finish with the structured reply: the idea you tried, one lesson, the three numbers
    `practice.py` printed for your final `model.py`, and whether to submit it.
    A practice score is only a guide; the judge's period decides.
 

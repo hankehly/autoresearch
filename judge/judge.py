@@ -56,6 +56,9 @@ PRACTICE_MONTHS = 12  # the months before those: the agent's own, it has these a
 # 7 days and a last block of 8 or 9. Change it together with VALIDATION_MONTHS and PRACTICE_MONTHS.
 WEEKS = 52
 RESHUFFLES = 10_000  # how many times we re-deal the weeks
+# The re-deals themselves, one in each row: the 52 weeks it draws, some twice and some not at
+# all. They are drawn once, from a fixed seed, so every comparison meets the same re-deals.
+PICKS = np.random.default_rng(0).integers(0, WEEKS, size=(RESHUFFLES, WEEKS))
 
 # TODO: Where does this threshold come from? Was it used by a related project?
 FLUKE_BUDGET = 0.05  # an idea must win at least 1 - 5% / (try count + 1) of the re-deals
@@ -213,13 +216,13 @@ def win_share(old, new) -> float:
     A re-deal draws 52 weeks, some twice and some not at all. The new model wins a re-deal
     when its average miss is the lower one.
     Whole weeks move together because neighbouring days share weather.
-    lab/practice.py carries a copy of this function. Change them together.
+    lab/practice.py carries a copy of this function and of PICKS. Change them together.
+    scripts/loop_sim.py calls this function itself.
     """
     week = np.minimum(np.arange(len(old)) // 7, WEEKS - 1)
     gaps = np.bincount(week, weights=new - old, minlength=WEEKS)
     days = np.bincount(week, minlength=WEEKS)
-    picks = np.random.default_rng(0).integers(0, WEEKS, size=(RESHUFFLES, WEEKS))
-    return float((gaps[picks].sum(axis=1) / days[picks].sum(axis=1) < 0).mean())
+    return float((gaps[PICKS].sum(axis=1) / days[PICKS].sum(axis=1) < 0).mean())
 
 
 def bar(number) -> float:

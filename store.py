@@ -4,8 +4,8 @@
 
 The loop, the judge and the scripts read and write the store through these functions and
 nothing else, so pointing the project at a real store later changes this file, plus the
-three programs that run inside a sandbox and so can't import it: each reads the month
-folders at /data itself (docker/model-sandbox/runner.py, lab/practice.py, lab/check.py).
+two programs that run inside a sandbox and so can't import it: each reads the month
+folders at /data itself (docker/model-sandbox/runner.py, lab/practice.py).
 A sandbox sees the month folders that mounts() gives it, read-only at /data, and no other month.
 
 data/ is not in git. `uv run scripts/make_data.py` builds it.

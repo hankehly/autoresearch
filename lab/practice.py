@@ -7,6 +7,9 @@ reshuffle the period's 52 weeks 10,000 times.
 
 It prints both average misses (MWh; lower is better) and how often the second model wins.
 After your turn the loop measures the same three numbers itself, and those go in the ledger.
+
+It is the crash check too: a model that fails on any day of the practice period stops this
+program, which prints the model's own error.
 """
 
 import importlib
@@ -27,6 +30,9 @@ WEEKS = (
     52  # the period in 7-day blocks: 12 months are 365 or 366 days, so the last block has 8 or 9
 )
 RESHUFFLES = 10_000  # how many times we re-deal the weeks
+# The re-deals themselves, one in each row: the 52 weeks it draws, some twice and some not at
+# all. They are drawn once, from a fixed seed, so every comparison meets the same re-deals.
+PICKS = np.random.default_rng(0).integers(0, WEEKS, size=(RESHUFFLES, WEEKS))
 
 
 def read_data() -> pd.DataFrame:
@@ -78,8 +84,7 @@ def win_share(old, new) -> float:
     week = np.minimum(np.arange(len(old)) // 7, WEEKS - 1)
     gaps = np.bincount(week, weights=new - old, minlength=WEEKS)
     days = np.bincount(week, minlength=WEEKS)
-    picks = np.random.default_rng(0).integers(0, WEEKS, size=(RESHUFFLES, WEEKS))
-    return float((gaps[picks].sum(axis=1) / days[picks].sum(axis=1) < 0).mean())
+    return float((gaps[PICKS].sum(axis=1) / days[PICKS].sum(axis=1) < 0).mean())
 
 
 if __name__ == "__main__":

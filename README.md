@@ -3,9 +3,9 @@
 The smallest working version of an agent research loop, with guards against overfitting.
 
     lab/        the agent's files: program.md (your brief; the loop fills in its dates each
-                turn), model.py, check.py, practice.py (scores a change on the practice
-                period), ledger.tsv (the agent's copy of the ledger). Its data is not a
-                file here: see data/
+                turn), model.py, practice.py (scores a change on the practice period, and
+                shows a crash), ledger.tsv (the agent's copy of the ledger). Its data is
+                not a file here: see data/
     judge/      the frozen judge. It works out the four periods from the as-of date, which
                 it is told with every question (`--as-of 2025-12`)
     as_of.txt   the as-of date: one month, the last one the research may use. Only
@@ -58,7 +58,8 @@ The smallest working version of an agent research loop, with guards against over
                                    pandas and pyarrow (under a second)
     .github/    GitHub runs the tests and the code checks on every pull request and every push to main
     docs/       the diagrams below, and adr/: why the periods stay fixed between advances,
-                and why old tries count for less after one
+                why old tries count for less after one, and why practice.py holds a copy
+                of the judge's rules
 
 ## One turn of the loop
 

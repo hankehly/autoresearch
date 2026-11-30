@@ -1,5 +1,5 @@
 # The agent sandbox: Claude Code, plus Python with numpy, pandas and pyarrow in the same
-# versions as the model sandbox, so check.py runs model.py the way the judge will. loop.py
+# versions as the model sandbox, so practice.py runs model.py the way the judge will. loop.py
 # starts it with only the turn's workspace and the agent's months of the data store mounted,
 # on a network whose only way out is the proxy.
 FROM python:3.12-slim
