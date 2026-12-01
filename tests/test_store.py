@@ -56,7 +56,7 @@ def run(*command, data=None) -> subprocess.CompletedProcess:
     *command : str
         The script and its arguments, as typed after `uv run`.
     data : Path, optional
-        A data folder for this run alone (TOY_DATA), in place of the test file's.
+        A data folder for this run alone (AUTORESEARCH_DATA), in place of the test file's.
 
     Returns
     -------
@@ -65,7 +65,7 @@ def run(*command, data=None) -> subprocess.CompletedProcess:
     """
     env = {name: value for name, value in os.environ.items() if name != "CLAUDE_CODE_OAUTH_TOKEN"}
     if data is not None:
-        env["TOY_DATA"] = str(data)
+        env["AUTORESEARCH_DATA"] = str(data)
     return subprocess.run(
         [sys.executable, *command], cwd=ROOT, env=env, capture_output=True, text=True
     )

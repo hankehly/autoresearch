@@ -10,7 +10,7 @@ filler columns of random numbers. As one table that is 7,305 rows by 303 columns
 sandbox, which starts with the 18.5 years before that period. The test tells the judge the
 as-of date: 2025-12.
 
-This is not a gigabyte test. The toy has one row per day, so it cannot reach the size of
+This is not a gigabyte test. The town has one row per day, so it cannot reach the size of
 real data. It proves that a wide table gets through every step: the month folders, the
 mounts, the runner and the messages. About 30 seconds.
 """
@@ -104,7 +104,7 @@ def test_the_judge_scores_the_baseline_on_the_validation_period_with_every_colum
     seconds = time.time() - began
 
     assert scored.returncode == 0, scored.stderr[-300:]
-    # 2023-01 to 2025-12 are the toy's own days whatever the settings, and the baseline reads only
+    # 2023-01 to 2025-12 are the town's own days whatever the settings, and the baseline reads only
     # the last 7 loads, so its score is the one in state/ledger.tsv: 5.782.
     assert json.loads(scored.stdout)["mae"] == 5.782
     print(

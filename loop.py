@@ -49,8 +49,8 @@ HISTORY = STATE / "history"
 
 # The as-of date: one line holding one month, the last month the research may use. Nothing
 # but this file reads it (read_as_of()); the judge is told the date. Only advance() and
-# reset() write it. TOY_AS_OF names a different file; the tests use it to work on a temporary one.
-AS_OF = Path(os.environ.get("TOY_AS_OF") or STATE / "as_of.txt")
+# reset() write it. AUTORESEARCH_AS_OF names a different file; the tests use it to work on a temporary one.
+AS_OF = Path(os.environ.get("AUTORESEARCH_AS_OF") or STATE / "as_of.txt")
 
 # Two ledgers (ledger.py). The full one holds every score and is never copied into the
 # agent's workspace. The agent's copy is rewritten from it after every row, without the
@@ -58,10 +58,10 @@ AS_OF = Path(os.environ.get("TOY_AS_OF") or STATE / "as_of.txt")
 LEDGER = STATE / "ledger.tsv"
 AGENT_LEDGER = AGENT_FOLDER / "ledger.tsv"
 AGENT_FILES = ["program.md", "model.py", "practice.py", "ledger.tsv"]
-# folders in docker/, each built as the Docker image toy-<name>
+# folders in docker/, each built as the Docker image autoresearch-<name>
 IMAGES = ["model-sandbox", "agent-sandbox", "agent-proxy"]
-NETWORK = "toy-agent-net"  # the agent sandbox's network: its only way out is the proxy
-PROXY = "toy-agent-proxy"  # the proxy's container: squid, which lets through Claude's API alone
+NETWORK = "autoresearch-agent-net"  # the agent sandbox's network: its only way out is the proxy
+PROXY = "autoresearch-agent-proxy"  # the proxy's container: squid, which lets through Claude's API alone
 
 # The agent's reply: a JSON object in this shape, not free text. Claude Code gets the schema
 # through --json-schema and returns the object as "structured_output"; turn() checks the
@@ -134,8 +134,9 @@ AGENT = [
 def build() -> None:
     """Build the three Docker images. Quick when nothing has changed: Docker reuses its cache."""
     for name in IMAGES:
+        image = f"autoresearch-{name}"
         subprocess.run(
-            ["docker", "build", "--quiet", "-t", f"toy-{name}", str(ROOT / "docker" / name)],
+            ["docker", "build", "--quiet", "-t", image, str(ROOT / "docker" / name)],
             check=True,
             stdout=subprocess.DEVNULL,
         )
@@ -162,7 +163,7 @@ def start_proxy() -> None:
     request the agent sent through it (the next run or test starts a fresh proxy, with an
     empty log)::
 
-        docker exec toy-agent-proxy cat /var/log/squid/access.log
+        docker exec autoresearch-agent-proxy cat /var/log/squid/access.log
     """
     # remove an old proxy, if any
     subprocess.run(["docker", "rm", "--force", PROXY], capture_output=True)
@@ -175,7 +176,8 @@ def start_proxy() -> None:
         stdout=subprocess.DEVNULL,
     )
     subprocess.run(
-        ["docker", "run", "--detach", "--name", PROXY, "--network", NETWORK, "toy-agent-proxy"],
+        # the container is named after its image
+        ["docker", "run", "--detach", "--name", PROXY, "--network", NETWORK, PROXY],
         check=True,
         stdout=subprocess.DEVNULL,
     )
@@ -313,7 +315,7 @@ def agent_sandbox(work, as_of) -> list[str]:
         "-e", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1",  # no update checks or error reports
         "-v", f"{work}:/work",                               # the turn's workspace: the only folder it can change
         *store.mounts(agent_months(as_of)),                  # the agent's months, read-only at /data
-        "toy-agent-sandbox",
+        "autoresearch-agent-sandbox",
     ]
     # fmt: on
 

@@ -44,8 +44,8 @@ def images() -> None:
 def data_folder(tmp_path_factory) -> Iterator[Path]:
     """Give a test file an empty data folder of its own, in place of data/.
 
-    TOY_DATA points store.py at the folder. The scripts and the judge that a test starts
-    as separate programs follow TOY_DATA too, because they inherit it.
+    AUTORESEARCH_DATA points store.py at the folder. The scripts and the judge that a test starts
+    as separate programs follow AUTORESEARCH_DATA too, because they inherit it.
 
     Parameters
     ----------
@@ -59,10 +59,11 @@ def data_folder(tmp_path_factory) -> Iterator[Path]:
     """
     folder = tmp_path_factory.mktemp("data")
     with pytest.MonkeyPatch.context() as patch:  # undoes its changes when the test file is done
-        patch.setenv("TOY_DATA", str(folder))
-        importlib.reload(store)  # store.py reads TOY_DATA once, when it is loaded, so load it again
+        patch.setenv("AUTORESEARCH_DATA", str(folder))
+        # store.py reads AUTORESEARCH_DATA once, when it is loaded, so load it again
+        importlib.reload(store)
         yield folder
-    importlib.reload(store)  # TOY_DATA is as it was before, so the store is data/ again
+    importlib.reload(store)  # AUTORESEARCH_DATA is as it was before, so the store is data/ again
     shutil.rmtree(folder)
 
 
@@ -71,8 +72,8 @@ def as_of_file(tmp_path_factory) -> Iterator[Path]:
     """Give a test file an as-of file of its own, in place of state/as_of.txt. It says 2025-12,
     as state/as_of.txt does on a fresh checkout.
 
-    TOY_AS_OF points the loop at the file, and a loop.py that a test starts as a separate
-    program follows TOY_AS_OF too, because it inherits it. The judge has no as-of file: it
+    AUTORESEARCH_AS_OF points the loop at the file, and a loop.py that a test starts as a separate
+    program follows AUTORESEARCH_AS_OF too, because it inherits it. The judge has no as-of file: it
     is told the date with every question.
 
     Parameters
@@ -88,22 +89,22 @@ def as_of_file(tmp_path_factory) -> Iterator[Path]:
     path = tmp_path_factory.mktemp("as-of") / "as_of.txt"
     path.write_text("2025-12\n")
     with pytest.MonkeyPatch.context() as patch:  # undoes its changes when the test file is done
-        patch.setenv("TOY_AS_OF", str(path))
-        # loop.py reads TOY_AS_OF once, when it is loaded, so point the copy already loaded
+        patch.setenv("AUTORESEARCH_AS_OF", str(path))
+        # loop.py reads AUTORESEARCH_AS_OF once, when it is loaded, so point the copy already loaded
         # here at the file too
         patch.setattr(loop, "AS_OF", path)
         yield path
 
 
 @pytest.fixture(scope="module")
-def toy_store(data_folder) -> None:
-    """Fill the test file's data folder with the toy's data, as a person does once after a
+def filled_store(data_folder) -> None:
+    """Fill the test file's data folder with the town's data, as a person does once after a
     fresh checkout. The store then holds 2023-01 to 2025-12.
 
     Parameters
     ----------
     data_folder : Path
-        The test file's data folder, which TOY_DATA names.
+        The test file's data folder, which AUTORESEARCH_DATA names.
     """
     subprocess.run(
         [sys.executable, "scripts/make_data.py"], cwd=ROOT, check=True, capture_output=True

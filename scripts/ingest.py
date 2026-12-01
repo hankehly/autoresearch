@@ -7,7 +7,7 @@ data/store/. It adds whole months only, never changes a month the store already 
 touches nothing else.
 
 In a real project the job that builds the data (dbt) does this. This script exists only so
-the toy can let time pass.
+the project can let time pass.
 """
 
 import argparse

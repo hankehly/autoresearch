@@ -27,7 +27,7 @@ EVENTS = tuple(range(2, 22, 2))  # even ids are event calendars (10% of days) in
 
 
 class EventTown(S.Town):
-    """The toy town, plus ten real event effects in the load."""
+    """The made-up town, plus ten real event effects in the load."""
 
     def __init__(self, seed) -> None:
         self.seed = seed

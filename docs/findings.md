@@ -15,7 +15,7 @@ Numbers are in MWh per day. "Luck" is one standard deviation of a measured gain.
    progress stopped after about 30 ideas. From an already-optimal model: 12 noise inputs
    kept, ledger +0.21, truth -0.03. Hiding the scored year cut flukes to under 1 per batch;
    adding the rising bar made it 0 (ledger +0.24, truth +0.20), at a small cost in real gains.
-3. Neighbouring days are only weakly linked in this toy (about +0.1), so reshuffling whole
+3. Neighbouring days are only weakly linked in this town (about +0.1), so reshuffling whole
    weeks barely matters here. It is kept for real data (weather spells, same-day race conditions).
 4. Run 2, new rules (turns 1 to 8 in the ledger and history): turn 1 went straight to a weekday
    plus heating/cooling regression (validation 2.92, holdout 2.75), and the next 5 ideas judged
@@ -139,7 +139,7 @@ Numbers are in MWh per day. "Luck" is one standard deviation of a measured gain.
    - Methods that are strong on real load data were truly worse here, because the recipe
      has no such effect: holidays treated like Sundays (turn 26, 0.278 worse), a correction
      from the last 7 or 14 days' misses (turn 15, 0.045 worse), a linear trend (turn 23,
-     0.009 worse). The gate stopped all three. The toy's verdict on a method says nothing
+     0.009 worse). The gate stopped all three. This project's verdict on a method says nothing
      about that method on real data. What carries over is the judge's limit.
    - That limit, for the real data: before running batches, measure the smallest gain the
      judge can certify. Here it is 1% to 4% of the miss, depending on how much an idea

@@ -535,7 +535,7 @@ def in_agent_sandbox(work, *command) -> str:
             "-v",
             f"{work}:/work",
             *store.mounts(loop.agent_months(loop.read_as_of())),
-            "toy-agent-sandbox",
+            "autoresearch-agent-sandbox",
             *command,
         ],
         capture_output=True,

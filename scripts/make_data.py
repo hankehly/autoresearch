@@ -1,10 +1,10 @@
 """Make a fake town's daily electricity use: a long pretend future, and a data store to start from.
 
-    uv run scripts/make_data.py                                # the toy's data
+    uv run scripts/make_data.py                                # the town's data
     uv run scripts/make_data.py --start 2006-01 --filler 300   # a long, wide table (tests/test_size.py)
 
 --start and --filler add earlier days and extra columns. They never change a value of the
-days and columns the toy began with.
+days and columns the town began with.
 
 It rebuilds two folders from nothing (see store.py for the layout):
   data/future/  every month from --start to 2042-12. Nothing but scripts/ingest.py reads it.
@@ -100,7 +100,7 @@ def make(start, filler) -> pd.DataFrame:
     pd.DataFrame
         One row per day: date, temp_forecast, load, then the filler columns.
     """
-    # The days the toy began with, 2023-01-01 to 2025-12-31, always come from the same
+    # The days the town began with, 2023-01-01 to 2025-12-31, always come from the same
     # generator and are always drawn as one run of 1,096 days. Everything else has its own
     # generator, so no setting can change a single draw of them.
     first, spell = town(

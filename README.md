@@ -1,4 +1,4 @@
-# Toy autoresearch: a fake town's electricity use
+# Autoresearch: a fake town's electricity use
 
 The smallest working version of an agent research loop, with guards against overfitting.
 
@@ -94,7 +94,7 @@ Every score walks forward a month at a time: the model is trained on everything 
 the month, then predicts each day of it. So with the as-of date 2025-12, 2024-07 is
 predicted from 18 months of history and 2025-06 from 29.
 
-Real data keeps arriving, so the toy has a pretend clock: `uv run scripts/ingest.py --through 2026-06`
+Real data keeps arriving, so the project has a pretend clock: `uv run scripts/ingest.py --through 2026-06`
 moves the months up to 2026-06 from `data/future/` into the store, whole months only, and
 never changes a month already there. In a real project the job that builds the data does this.
 
@@ -240,17 +240,17 @@ scored-year miss shrank; "truth" is how much the true miss shrank (100 parallel 
 
                        starting from turn 2's model     starting from the best model
                        flukes   ledger   truth           flukes   ledger   truth
-    old toy            9.3      +0.45    +0.22           12.2     +0.21    -0.03
+    old loop           9.3      +0.45    +0.22           12.2     +0.21    -0.03
     hide answers only  0.7      +0.30    +0.23           2.0      +0.07    -0.01
     rising bar only    0.6      +0.22    +0.17           0        0        0
-    both (this toy)    0        +0.24    +0.20           0        0        0
+    both (this loop)   0        +0.24    +0.20           0        0        0
 
 ## What `loop_sim.py advance` found (30 runs of 300 ideas each, MWh)
 
 After an advance, some of the months an old try was judged on have left the validation
 period. What should that try still count? The simulation spends the same 300 ideas in one
 batch, and in 12 batches of 25 with a one-month advance between them, under three rules:
-keep the count, reset it at each advance, or let old tries fade (this toy's rule, see
+keep the count, reset it at each advance, or let old tries fade (this loop's rule, see
 "The keep rule"). "Lucky" is the number of lucky keeps per run. From turn 2's model, a
 lucky keep is a kept change that did not make the true error smaller. The best model is
 taken to be as good as this kind of model gets, so there every kept change counts as one.
@@ -261,10 +261,10 @@ Every run is judged on a town of its own.
     one batch of 300, no advance           0.07    +0.15    +0.13           0.10    0        0
     12 batches, keep the count              0.10    +0.22    +0.18           0.03    0        0
     12 batches, reset the count             0.60    +0.25    +0.21           0.60    +0.01    0
-    12 batches, tries fade (this toy)       0.10    +0.22    +0.18           0.03    0        0
+    12 batches, tries fade (this loop)      0.10    +0.22    +0.18           0.03    0        0
     with retries, keep the count           0.07    +0.22    +0.18           0.07    0        0
     with retries, reset the count          0.43    +0.25    +0.22           0.53    +0.01    0
-    with retries, tries fade (this toy)    0.10    +0.21    +0.18           0.07    0        0
+    with retries, tries fade (this loop)   0.10    +0.21    +0.18           0.07    0        0
 
 "With retries": after each advance, 3 turns in 10 try again, as it was, an idea that was
 thrown away under an older as-of date. The brief allows this, and a retry counts as a try.
@@ -360,7 +360,7 @@ The proxy stays up after a run. Its log lists every request the agent sent throu
 the next run or test run starts a fresh proxy. Attempts to go around the proxy simply fail,
 and leave no trace there.
 
-    docker exec toy-agent-proxy cat /var/log/squid/access.log
+    docker exec autoresearch-agent-proxy cat /var/log/squid/access.log
 
 What the sandboxes don't fix: Docker is a strong fence for an over-eager agent, not a
 guarantee against hostile code. And each verdict still tells the agent one thing about the

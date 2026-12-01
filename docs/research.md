@@ -37,7 +37,7 @@ brackets (see the list at the end); the design advice is our synthesis of them.
    and the reproduction check; then port to racing. Hold off on parallel agents, since more
    tries mean more lucky winners. Skip Kaggle-style frameworks (R&D-Agent, AIDE): they are
    built for one-off competitions, and the domain-specific evaluator is what matters most.
-The toy implements 1-4 in miniature: `agent/program.md` (brief), `judge/` (frozen evaluator that
+This project implements 1-4 in miniature: `agent/program.md` (brief), `judge/` (frozen evaluator that
 calls fit/predict), `loop.py` (orchestrator), the holdout (gate 2).
 
 ## The five big pitfalls
@@ -66,7 +66,7 @@ calls fit/predict), `loop.py` (orchestrator), the holdout (gate 2).
      gains well above it that win on most folds and survive a rerun. Keep the agent away from
      the holdout. Reproduction check: give a fresh agent with no validation access only a short
      description of the winning idea; gains that came from validation quirks fail to
-     reproduce [7]. The toy adds the rising bar, week reshuffles and a hidden scored year.
+     reproduce [7]. This project adds the rising bar, week reshuffles and a hidden scored year.
 3. Reward hacking.
    - METR caught frontier models rewriting scoring code and grabbing reference answers.
      Hacking was over 43x more common when the model could see the scoring function, and
