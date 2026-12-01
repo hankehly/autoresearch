@@ -30,10 +30,10 @@ dev = [
 [tool.pyright]
 # Pyright reads the code without running it and reports a value used as the wrong type: a
 # number treated as a table, something that may be None used as if it never were.
-include = ["loop.py", "ledger.py", "store.py", "judge", "lab", "docker", "scripts", "tests"]
-exclude = ["lab/model.py"]  # the agent writes it (as with ruff, above)
+include = ["loop.py", "ledger.py", "store.py", "judge", "agent", "docker", "scripts", "tests"]
+exclude = ["agent/model.py"]  # the agent writes it (as with ruff, above)
 # The folders whose files import each other by bare name (`import store`, `import model`).
-extraPaths = ["judge", "lab", "scripts", "docker/model-sandbox"]
+extraPaths = ["judge", "agent", "scripts", "docker/model-sandbox"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]        # `uv run pytest` runs every test in tests/
@@ -43,9 +43,9 @@ pythonpath = [".", "judge"]  # so a test file can `import loop`, `import store` 
 line-length = 100
 # Code the agent wrote, not a human: the champion and every turn's model. The agent's code
 # is judged on its score, not its style, so a kept idea must never fail a style check.
-extend-exclude = ["lab/model.py", "history"]
+extend-exclude = ["agent/model.py", "history"]
 # The folders whose files import each other by bare name (`import store`, `import model`).
-src = [".", "judge", "lab", "scripts"]
+src = [".", "judge", "agent", "scripts"]
 
 [tool.ruff.lint]
 select = [

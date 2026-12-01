@@ -2,7 +2,7 @@
 
 The smallest working version of an agent research loop, with guards against overfitting.
 
-    lab/        the agent's files: program.md (your brief; the loop fills in its dates each
+    agent/      the agent's files: program.md (your brief; the loop fills in its dates each
                 turn), model.py, practice.py (scores a change on the practice period, and
                 shows a crash), ledger.tsv (the agent's copy of the ledger). Its data is
                 not a file here: see data/
@@ -64,7 +64,7 @@ The smallest working version of an agent research loop, with guards against over
 
 ## One turn of the loop
 
-![One turn: lab/ is copied to a throwaway workspace, the agent changes model.py and replies, the loop measures the change on the practice year, a submitted change goes to the judge, which keeps it or throws it away, every outcome is written to the full ledger, and the next turn's agent reads a copy without the validation columns](docs/research-loop.drawio.png)
+![One turn: agent/ is copied to a throwaway workspace, the agent changes model.py and replies, the loop measures the change on the practice year, a submitted change goes to the judge, which keeps it or throws it away, every outcome is written to the full ledger, and the next turn's agent reads a copy without the validation columns](docs/research-loop.drawio.png)
 
 The diagram is a `.drawio.png`: it displays as an image and also opens for editing in draw.io.
 
@@ -147,7 +147,7 @@ every pull request, next to the tests; the rule lists are in `pyproject.toml`.
 | hadolint | In `.github/workflows/ci.yml` | Common Dockerfile mistakes |
 | gitleaks | By itself, before each commit | A commit that holds a secret, such as the login token in `.env` |
 
-Ruff and pyright skip `lab/model.py` and `history/`. The agent writes those files, and its
+Ruff and pyright skip `agent/model.py` and `history/`. The agent writes those files, and its
 ideas are judged on their scores alone.
 
 Gitleaks is the one check that runs on your Mac only, because a secret must be stopped before
@@ -194,7 +194,7 @@ at 2% of practice reshuffles, the same numbers the agent reported, and it wasn't
 ## Two ledgers
 
 Every turn adds a row to the full ledger, `ledger.tsv`, which stays on the host. The agent's
-copy, `lab/ledger.tsv`, is rewritten from it after every turn without the validation columns
+copy, `agent/ledger.tsv`, is rewritten from it after every turn without the validation columns
 (`ledger.py` holds both formats, and one table of the verdicts and what each one means):
 
     full ledger    turn, as_of, idea, practice_champion, practice, practice_wins,
@@ -324,7 +324,7 @@ bar that follows from it.
 
 ## Isolation
 
-![The agent sandbox, the host and the model sandbox side by side, with the only things that pass between them: the lab files and the agent's months of data in, model.py out, model.py with the earlier months and the messages in, one guess per day out](docs/sandboxes.drawio.png)
+![The agent sandbox, the host and the model sandbox side by side, with the only things that pass between them: the agent's files and the agent's months of data in, model.py out, model.py with the earlier months and the messages in, one guess per day out](docs/sandboxes.drawio.png)
 
 Isolation, not instructions, keeps the agent's code away from the answers:
 

@@ -6,8 +6,8 @@ model.py and the month folders before the first scored month, read-only. The jud
 messages, one line of JSON at a time, and reveals each day's actual load only after the
 model has sent back its guess for that day.
 
-    uv run judge/judge.py score val     lab/model.py --as-of MONTH           # the validation period: what the agent is graded on
-    uv run judge/judge.py score holdout lab/model.py --as-of MONTH           # the holdout period: scored once, at the end
+    uv run judge/judge.py score val     agent/model.py --as-of MONTH         # the validation period: what the agent is graded on
+    uv run judge/judge.py score holdout agent/model.py --as-of MONTH         # the holdout period: scored once, at the end
     uv run judge/judge.py compare champion.py candidate.py 12 --as-of MONTH  # keep or throw away the idea judged as number 12 (validation only)
     uv run judge/judge.py practice champion.py candidate.py --as-of MONTH    # the same comparison on the practice period, with no bar
     uv run judge/judge.py periods --as-of MONTH                              # the months of each period
@@ -28,7 +28,7 @@ No period is written down as dates. periods() counts the holdout, validation and
 periods back from the as-of date, and they stay put until `loop.py advance` moves it.
 
 The practice period is the agent's own: it has those months of the data store and scores
-itself there with lab/practice.py. The loop asks the judge for the same numbers, so the
+itself there with agent/practice.py. The loop asks the judge for the same numbers, so the
 ledger records a measurement the agent can't touch.
 
 The data comes from the data store (store.py). `uv run scripts/make_data.py` builds it.
@@ -216,7 +216,7 @@ def win_share(old, new) -> float:
     A re-deal draws 52 weeks, some twice and some not at all. The new model wins a re-deal
     when its average miss is the lower one.
     Whole weeks move together because neighbouring days share weather.
-    lab/practice.py carries a copy of this function and of PICKS. Change them together.
+    agent/practice.py carries a copy of this function and of PICKS. Change them together.
     scripts/loop_sim.py calls this function itself.
     """
     week = np.minimum(np.arange(len(old)) // 7, WEEKS - 1)

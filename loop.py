@@ -1,7 +1,7 @@
 """The research loop.
 
 Each turn:
-  1. copy lab/ into a fresh, empty workspace, with the dates filled into program.md
+  1. copy agent/ into a fresh, empty workspace, with the dates filled into program.md
   2. a fresh Claude Code session reads program.md + ledger.tsv and changes model.py. It works
      in the agent sandbox: a container that sees only that workspace and the months of the
      data store up to the end of the practice period, and reaches only Claude's API.
@@ -42,7 +42,7 @@ import ledger
 import store
 
 ROOT = Path(__file__).parent.resolve()
-LAB, JUDGE, HISTORY = ROOT / "lab", ROOT / "judge", ROOT / "history"
+AGENT_FOLDER, JUDGE, HISTORY = ROOT / "agent", ROOT / "judge", ROOT / "history"
 
 # The as-of date: one line holding one month, the last month the research may use. Nothing
 # but this file reads it (read_as_of()); the judge is told the date. Only advance() and
@@ -53,7 +53,7 @@ AS_OF = Path(os.environ.get("TOY_AS_OF") or ROOT / "as_of.txt")
 # agent's workspace. The agent's copy is rewritten from it after every row, without the
 # validation columns.
 LEDGER = ROOT / "ledger.tsv"
-AGENT_LEDGER = LAB / "ledger.tsv"
+AGENT_LEDGER = AGENT_FOLDER / "ledger.tsv"
 AGENT_FILES = ["program.md", "model.py", "practice.py", "ledger.tsv"]
 # folders in docker/, each built as the Docker image toy-<name>
 IMAGES = ["model-sandbox", "agent-sandbox", "agent-proxy"]
@@ -121,7 +121,7 @@ AGENT = [
     "--model", "sonnet",
     "--permission-mode", "acceptEdits",                  # may edit files in its own workspace only
     "--allowedTools", "Bash(python *),Bash(python3 *)",  # and run python; anything else is refused
-    "--disallowedTools", "WebSearch,WebFetch",           # no web tools: its only sources are the lab files
+    "--disallowedTools", "WebSearch,WebFetch",           # no web tools: its only sources are the agent's files
     "--output-format", "json",
     "--json-schema", json.dumps(REPLY_SCHEMA),           # the reply's shape; it comes back as "structured_output"
 ]
@@ -251,7 +251,7 @@ def agent_months(as_of) -> list[str]:
 def brief(as_of) -> str:
     """Fill the dates into the brief.
 
-    lab/program.md is a template: it names no date itself, so it stays right when the as-of
+    agent/program.md is a template: it names no date itself, so it stays right when the as-of
     date advances.
 
     Parameters
@@ -262,14 +262,14 @@ def brief(as_of) -> str:
     Returns
     -------
     str
-        The text of lab/program.md with each {name} replaced: the first and last month of
+        The text of agent/program.md with each {name} replaced: the first and last month of
         the agent's data and of the practice period, and the lengths of the practice and
         validation periods in months.
     """
     found = periods(as_of)
     months = found["training"] + found["practice"]  # the agent's months
     return (
-        (LAB / "program.md")
+        (AGENT_FOLDER / "program.md")
         .read_text()
         .format(
             data_first=months[0],
@@ -440,7 +440,7 @@ def log(turn, as_of, idea, verdict, **cells) -> None:
 
 
 def champion_scores(as_of) -> dict[str, float]:
-    """Measure the champion, lab/model.py, on the practice and validation periods.
+    """Measure the champion, agent/model.py, on the practice and validation periods.
 
     It writes nothing, so advance() can measure under a date it has not moved to yet.
 
@@ -460,7 +460,7 @@ def champion_scores(as_of) -> dict[str, float]:
         If the judge can't score it on one of them.
     """
     scores = {
-        period: judge("score", period, LAB / "model.py", "--as-of", as_of)
+        period: judge("score", period, AGENT_FOLDER / "model.py", "--as-of", as_of)
         for period in ("practice", "val")
     }
     errors = [score["error"] for score in scores.values() if "error" in score]
@@ -478,7 +478,7 @@ def start() -> None:
     as_of = read_as_of()
     scores = champion_scores(as_of)  # the baseline is the champion until an idea is kept
     HISTORY.mkdir(exist_ok=True)
-    shutil.copy(LAB / "model.py", HISTORY / "turn_0.py")
+    shutil.copy(AGENT_FOLDER / "model.py", HISTORY / "turn_0.py")
     log(  # the ledger's first row: a new ledger gets its header line with it
         0,
         as_of,
@@ -509,11 +509,11 @@ def turn(t, agent, judge) -> None:
     """
     as_of = read_as_of()  # read once, so the whole turn is measured under one as-of date
 
-    # 1. copy the lab files into a fresh, empty workspace (a new temp folder), the brief with its dates filled in
-    champion = LAB / "model.py"
+    # 1. copy the agent's files into a fresh, empty workspace (a new temp folder), the brief with its dates filled in
+    champion = AGENT_FOLDER / "model.py"
     work = Path(tempfile.mkdtemp(prefix=f"agent-turn{t}-"))
     for name in AGENT_FILES:
-        shutil.copy(LAB / name, work / name)
+        shutil.copy(AGENT_FOLDER / name, work / name)
     (work / "program.md").write_text(brief(as_of))
 
     # 2. the agent changes model.py in the agent sandbox, and finishes with a structured reply
@@ -683,7 +683,7 @@ def reset() -> None:
     cleared. The data store is left alone, so months that have arrived stay.
     """
     AS_OF.write_text(ledger.start_as_of(ledger.read(LEDGER)) + "\n")
-    shutil.copy(HISTORY / "turn_0.py", LAB / "model.py")
+    shutil.copy(HISTORY / "turn_0.py", AGENT_FOLDER / "model.py")
     shutil.rmtree(HISTORY)
     LEDGER.unlink()
     AGENT_LEDGER.unlink()

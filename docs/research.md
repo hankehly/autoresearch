@@ -37,7 +37,7 @@ brackets (see the list at the end); the design advice is our synthesis of them.
    and the reproduction check; then port to racing. Hold off on parallel agents, since more
    tries mean more lucky winners. Skip Kaggle-style frameworks (R&D-Agent, AIDE): they are
    built for one-off competitions, and the domain-specific evaluator is what matters most.
-The toy implements 1-4 in miniature: `lab/program.md` (brief), `judge/` (frozen evaluator that
+The toy implements 1-4 in miniature: `agent/program.md` (brief), `judge/` (frozen evaluator that
 calls fit/predict), `loop.py` (orchestrator), the holdout (gate 2).
 
 ## The five big pitfalls

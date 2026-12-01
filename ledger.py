@@ -3,7 +3,7 @@
 It has the baseline's row, one row per turn and one row per advance. Two files hold it:
 
     ledger.tsv        the full ledger: every score, validation scores included
-    lab/ledger.tsv    the agent's ledger: practice numbers, verdicts and lessons, and no
+    agent/ledger.tsv    the agent's ledger: practice numbers, verdicts and lessons, and no
                       number from the validation period
 
 The full ledger is never copied into the agent's workspace. An agent that could read

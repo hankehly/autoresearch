@@ -153,7 +153,7 @@ def baseline(tmp_path_factory) -> Path:
 
 
 # --- No store yet: the judge and the loop say how to make one -------------------------------
-# loop.py started as a separate program works on the repo's own lab/ and ledgers, and only the
+# loop.py started as a separate program works on the repo's own agent/ and ledgers, and only the
 # missing store stops it here. So each command gets a data folder that is certainly empty:
 # tmp_path, which pytest makes new for every test.
 
@@ -396,7 +396,7 @@ def writes_failed(ingested) -> dict:
     )
     write_that_fails("2025-12")
     seen["december_after"] = store.read(["2025-12"])
-    # how lab/program.md tells the agent to read /data
+    # how agent/program.md tells the agent to read /data
     seen["days_in_whole_folder"] = len(pd.read_parquet(store.STORE))
     return seen
 

@@ -2,9 +2,9 @@
 
     uv run pytest tests/test_loop.py
 
-Every turn here is a real loop.turn() on a temporary copy of lab/. A turn is handed its
+Every turn here is a real loop.turn() on a temporary copy of agent/. A turn is handed its
 agent and its judge, and the agent is always a stand-in that changes model.py and returns a
-reply, as Claude Code would. So no login token is needed, and nothing in lab/, history/ or
+reply, as Claude Code would. So no login token is needed, and nothing in agent/, history/ or
 the ledgers is touched.
 
 On 2 of the 14 turns the judge is the real one, with the real model sandbox: turn 1 (kept)
@@ -210,7 +210,7 @@ def test_the_judge_gives_a_verdict_on_an_idea_whose_number_is_not_whole(models):
     }
 
 
-# --- lab/practice.py gives the agent the same practice numbers ----------------------
+# --- agent/practice.py gives the agent the same practice numbers ----------------------
 # It runs where the agent runs it: in the agent sandbox, with the agent's months at /data,
 # here with no network at all.
 
@@ -237,7 +237,7 @@ def in_agent_sandbox(work, champion_code, model_code, *command) -> subprocess.Co
     # pytest makes its folders readable by you alone. On Linux the sandbox's user is not you
     # (Docker on a Mac lets it in anyway), so let others read this one.
     work.chmod(0o755)
-    shutil.copy(ROOT / "lab" / "practice.py", work / "practice.py")
+    shutil.copy(ROOT / "agent" / "practice.py", work / "practice.py")
     (work / "champion.py").write_text(champion_code)
     (work / "model.py").write_text(model_code)
     return subprocess.run(
@@ -312,7 +312,7 @@ def test_practice_py_a_model_that_crashes_stops_it_with_the_models_own_error(tmp
     assert run.stderr.strip().splitlines()[-1] == "RuntimeError: no guess today"
 
 
-# --- A temporary lab for the loop to work on, and the turns played on it ----------------
+# --- A temporary agent folder for the loop to work on, and the turns played on it ---------
 
 
 @dataclass
@@ -328,7 +328,7 @@ class After:
     agent_ledger : list[str]
         The lines of the agent's copy of the ledger.
     champion : str
-        The code of lab/model.py.
+        The code of agent/model.py.
     workspace_files : list[str]
         The names of the files the stand-in agent found in its workspace.
     workspace_ledger : str
@@ -367,7 +367,7 @@ def after(workspace=None, asked=None) -> After:
         row=ledger.read(loop.LEDGER)[-1],
         ledger=loop.LEDGER.read_text(),
         agent_ledger=loop.AGENT_LEDGER.read_text().splitlines(),
-        champion=(loop.LAB / "model.py").read_text(),
+        champion=(loop.AGENT_FOLDER / "model.py").read_text(),
         workspace_files=workspace["files"],
         workspace_ledger=workspace["ledger"],
         asked=asked or [],
@@ -375,7 +375,9 @@ def after(workspace=None, asked=None) -> After:
 
 
 def point_the_loop_at(folder, patch) -> None:
-    """Point the loop at a lab, a history and ledgers of its own, with the baseline as model.py.
+    """Point the loop at an agent folder, a history and ledgers of its own.
+
+    The baseline is its model.py.
 
     Parameters
     ----------
@@ -384,19 +386,19 @@ def point_the_loop_at(folder, patch) -> None:
     patch : pytest.MonkeyPatch
         Makes the change, and undoes it when its `with` block ends.
     """
-    patch.setattr(loop, "LAB", folder / "lab")
+    patch.setattr(loop, "AGENT_FOLDER", folder / "agent")
     patch.setattr(loop, "HISTORY", folder / "history")
     patch.setattr(loop, "LEDGER", folder / "ledger.tsv")
-    patch.setattr(loop, "AGENT_LEDGER", folder / "lab" / "ledger.tsv")
-    loop.LAB.mkdir()
-    (loop.LAB / "model.py").write_text(BASELINE)
+    patch.setattr(loop, "AGENT_LEDGER", folder / "agent" / "ledger.tsv")
+    loop.AGENT_FOLDER.mkdir()
+    (loop.AGENT_FOLDER / "model.py").write_text(BASELINE)
 
 
 @pytest.fixture(scope="module")
 def started(toy_store, tmp_path_factory) -> Iterator[After]:
-    """Point the loop at a temporary lab, history and ledgers, and start them: loop.start().
+    """Point the loop at a temporary agent folder, history and ledgers, and start them.
 
-    The loop's folders are pointed at copies, so the real lab/, history/ and ledgers stay
+    The loop's folders are pointed at copies, so the real agent/, history/ and ledgers stay
     as they are. They point back when the test file is done.
 
     Parameters
@@ -415,7 +417,7 @@ def started(toy_store, tmp_path_factory) -> Iterator[After]:
     with pytest.MonkeyPatch.context() as patch:  # undoes its changes when the test file is done
         point_the_loop_at(folder, patch)
         for name in ("program.md", "practice.py"):
-            shutil.copy(ROOT / "lab" / name, loop.LAB / name)
+            shutil.copy(ROOT / "agent" / name, loop.AGENT_FOLDER / name)
         loop.start()
         yield after()
 
@@ -606,7 +608,7 @@ def stand_in_judge(answers, asked) -> Callable[..., dict]:
 
 @pytest.fixture(scope="module")
 def turns(started) -> dict[int, After]:
-    """Play the 14 turns of TURNS on the temporary lab, in order.
+    """Play the 14 turns of TURNS on the temporary agent folder, in order.
 
     Each turn is handed a stand-in for the agent, and the judge its entry in TURNS names:
     the real one, or a stand-in with that turn's answers.
@@ -614,7 +616,7 @@ def turns(started) -> dict[int, After]:
     Parameters
     ----------
     started : After
-        The temporary lab, with the baseline's row in its ledgers.
+        The temporary agent folder, with the baseline's row in its ledgers.
 
     Returns
     -------
@@ -747,7 +749,7 @@ def test_turn_1_the_agents_copy_names_the_new_champion_and_a_higher_bar(turns):
     ]
 
 
-def test_turn_1_the_agent_gets_practice_py_and_nothing_but_the_lab_files(turns):
+def test_turn_1_the_agent_gets_practice_py_and_nothing_but_the_agents_files(turns):
     # the data is no longer copied into the workspace
     assert turns[1].workspace_files == [
         "ledger.tsv",
@@ -793,9 +795,11 @@ def test_turn_2_the_champion_stays_and_the_ideas_code_is_saved_in_history(turns)
     assert (loop.HISTORY / "turn_2.py").read_text() == WITH_YESTERDAY
 
 
-def test_tampering_with_practice_py_in_the_workspace_changes_nothing_in_the_lab(turns):
+def test_tampering_with_practice_py_in_the_workspace_changes_nothing_in_the_agents_folder(turns):
     # the stand-in agent overwrites its practice.py on every turn
-    assert (loop.LAB / "practice.py").read_text() == (ROOT / "lab" / "practice.py").read_text()
+    assert (loop.AGENT_FOLDER / "practice.py").read_text() == (
+        ROOT / "agent" / "practice.py"
+    ).read_text()
 
 
 # --- Turn 3: Claude Code gave up on the structured reply, but model.py changed ------------
