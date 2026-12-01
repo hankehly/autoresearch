@@ -38,7 +38,7 @@ def predict(state, history, today) -> float:
     return history["load"].tail(7).mean()
 """
 
-# The ledger, history/ and the findings in CLAUDE.md describe the 1,096 days that used to be
+# The ledger, history/ and the findings in docs/findings.md describe the 1,096 days that used to be
 # judge/full_data.csv. This is that file's SHA-256 (see it with: git show d7be1ad:judge/full_data.csv | shasum -a 256).
 OLD_CSV_SHA256 = "c8222e82de68e38b777e9c4a1bd5e30c83db93ee37d6c1b1886ff4e27939f506"
 

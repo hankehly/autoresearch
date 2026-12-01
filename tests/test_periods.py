@@ -63,7 +63,7 @@ def ends(found) -> dict[str, tuple[str, str, int]]:
     return {name: (listed[0], listed[-1], len(listed)) for name, listed in found.items()}
 
 
-# --- The table in CLAUDE.md and the README: the periods under two as-of dates -------------
+# --- The table in docs/how-it-works.md and the README: the periods under two as-of dates ---
 
 
 def test_as_of_2025_12_a_fresh_checkout():

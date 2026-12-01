@@ -1,0 +1,33 @@
+# Open threads
+
+What is undecided or unproven. The findings cited by number are in `docs/findings.md`.
+
+- The judge's limit (finding 9): under as-of date 2025-12 it can certify no gain that is
+  left in this town. Measure the smallest gain a judge can certify before running batches,
+  here and on the real data, and try a longer validation period: the pretend future has
+  the months, after an advance.
+- Practice-period bundles: the agent already submits them without being asked (finding 9),
+  and the best one (turn 33) holds turn 3's real gain and was still thrown away. Open: no
+  rule says how a bundle of pieces that were each judged alone should count as a try.
+- The agent's ledger shows practice numbers and verdicts only (issue #1). Practice numbers
+  do steer the agent, and they run high (finding 9). What still leaks is one fact per judged
+  idea, whether it cleared the bar, and the agent uses it: it held back four ideas as
+  near-copies of thrown-away ones.
+- An idea is judged only if it wins at least 90% of practice reshuffles: `SUBMIT_PCT` in
+  `loop.py`, enforced by the loop and written on top of the agent's ledger, where step 4 of
+  program.md points. 90% means a gain of about 1.3 times its own luck, in any units. In the
+  first real batch 14 of 25 ideas cleared it, and it stopped 10 ideas that were truly not
+  better and 1 that was (finding 9). Revisit it once the full ledger has a few dozen judged
+  ideas; it has 16.
+- Near-misses: the brief (rule 2) now lets the agent try again, as it was, an idea thrown
+  away under an older as-of date, and the retry counts as a try. In simulation a retry was
+  about as likely to be a lucky keep as a new idea (finding 8). Unproven with a real agent:
+  whether it picks turn 3's idea up again after an advance (under 2026-07 it wins 95.17% of
+  practice reshuffles). Never bundle near-misses and re-test them on the same validation
+  months.
+- Port the judge to the real load-forecasting data. For racing, score by log loss against the
+  market's odds rather than by ROI.
+- Nothing stops an advance during a batch; add a guard only if it goes wrong.
+- `scripts/loop_sim.py`'s robot submits every idea that looks better on its practice period:
+  it has no `SUBMIT_PCT`. So about 200 of its 300 ideas are judged, far more than the real
+  loop would judge, and its try counts run higher than a real ledger's will.

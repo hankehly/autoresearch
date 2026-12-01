@@ -1,0 +1,88 @@
+# Working notes
+
+Setup, the token, the proxy's log, each test file and what it guards, and the code
+checks in full. `CLAUDE.md` has the short version.
+
+- uv manages Python 3.12 and the packages (`pyproject.toml`, `uv.lock`). Run everything with
+  `uv run` (for example `uv run loop.py run 5`), not `python3`, and add packages with `uv add`.
+  numpy, pandas and pyarrow are pinned to the sandboxes' versions: change them in
+  `pyproject.toml` and both sandbox Dockerfiles together. scipy is only for the simulations.
+- A fresh checkout has no data: run `uv run scripts/make_data.py` once. It makes the same
+  days every time, and `loop.py` and `judge.py` stop with one line asking for it if the
+  store is missing. Setting `TOY_DATA` to a folder points `store.py`, and so everything, at
+  a different data folder; the tests use it, so each test file works on a temporary store
+  of its own and never touches `data/`. `TOY_AS_OF` does the same for the as-of file, which
+  only `loop.py` reads: each test file holds its own as-of date in a temporary file, so the
+  scores it expects don't depend on what `as_of.txt` says.
+- `scripts/` holds helpers outside the main loop (`make_data.py`, `ingest.py`, `answer_key.py`, the simulations). Run them from the repo root.
+- `tests/` holds the tests, which run with pytest. One command from the repo root runs them all:
+  `uv run pytest` (about 3.5 minutes; Docker running, no token, no `make_data.py` first). One file:
+  `uv run pytest tests/test_store.py`. Tests by name: `uv run pytest -k proxy`. `tests/conftest.py`
+  holds what the test files share.
+- GitHub runs the tests and the code checks on every pull request and every push to `main`
+  (`.github/workflows/ci.yml`: the `pytest` job and the `checks` job). It needs no secret.
+- Code checks read the code without running it. Before a commit, run the first three; the
+  `checks` job runs all but the last, and that one runs by itself.
+
+  | Check | Command | What it stops |
+  |---|---|---|
+  | Ruff lint | `uv run ruff check` (add `--fix` to repair what it can) | Likely mistakes; a function with no return type or no docstring |
+  | Ruff format | `uv run ruff format` | Any layout but the formatter's, 100 characters wide |
+  | Pyright | `uv run pyright` | A value used as the wrong type, such as one that may be None |
+  | zizmor, actionlint | In `ci.yml` | Unsafe settings and mistakes in the workflow file |
+  | hadolint | In `ci.yml` | Common Dockerfile mistakes |
+  | Pin test | `uv run pytest tests/test_pins.py` | numpy, pandas or pyarrow differing between `pyproject.toml` and a sandbox Dockerfile |
+  | gitleaks | By itself before each commit, after `uv run pre-commit install` once per checkout | A commit that holds a secret, such as the token in `.env` |
+
+  The rules, and each rule left out with its reason, are in `pyproject.toml` (`[tool.ruff]`,
+  `[tool.pyright]`), `.hadolint.yaml` and `.gitleaks.toml`. Ruff and pyright skip
+  `lab/model.py` and `history/`: the agent writes those, and a kept idea must never fail a
+  style check. Three docker argument lists sit between `# fmt: off` and `# fmt: on`, so each
+  setting keeps its reason beside it. The actions in `ci.yml` are pinned to commit hashes:
+  to update one, change the hash and the version in the comment beside it.
+- Docker Desktop must be running. `uv run loop.py build` builds the three images (`run`,
+  `advance` and `holdout` do it first anyway); `uv run pytest tests/test_sandboxes.py` checks the isolation
+  (about 30 s).
+- The agent sandbox can't use the Mac's Keychain login, so `loop.py run` needs a token: run
+  `claude setup-token` once and `export CLAUDE_CODE_OAUTH_TOKEN=...` in the shell, or put
+  `CLAUDE_CODE_OAUTH_TOKEN=...` in `.env` (git-ignored) and run
+  `uv run --env-file .env loop.py run N`. The sandbox runs `claude -p --model sonnet` with
+  Claude Code 2.1.319. In the first real batch (turns 9 to 33) a turn cost $0.03 to $0.12,
+  usually about $0.05 (Claude Code's own estimate, `total_cost_usd` in `history/`).
+- The proxy stays up after a run; `docker exec toy-agent-proxy cat /var/log/squid/access.log`
+  lists every request the agent sent through it, until the next run or test run replaces
+  the proxy. Attempts to go around the proxy fail without a trace.
+- `uv run loop.py reset` returns to the baseline and to the as-of date the research started
+  under, and clears the ledger and history.
+- If you change a sandbox or the messages, run `tests/test_sandboxes.py`. Docker is a
+  strong fence for an over-eager agent, not a guarantee against hostile code.
+- If you change `ledger.py` (the ledgers' formats, the verdicts or the try count), run
+  `tests/test_ledger.py` first: under a second, with no data store, and it passes with
+  Docker stopped. It holds the try count's table (8 tries, then 1, 6, 12 and 13 months on),
+  checked from rows typed into the test.
+- If you change `turn()`, `log()` or the reply schema, run `tests/test_loop.py` (about 1.5
+  minutes; real judge and model sandbox, a stand-in agent, no token needed).
+- `lab/practice.py` carries its own copy of the judge's walk and reshuffle, typed out again,
+  because no code the judge runs is ever in the agent's workspace (reasons in
+  `docs/adr/0003`). Its practice period is the newest 12 months mounted at
+  `/data` (`PRACTICE_MONTHS`, the same setting as the judge's). Change them together;
+  `tests/test_loop.py` checks that they print the same numbers, and `tests/test_as_of.py`
+  checks it again after an advance. It is the agent's crash check too: a model that fails
+  stops it with the model's own error. A separate `lab/check.py` did that until 2026-12-01.
+- If you change `periods()` in `judge/judge.py` or the judge's command line, run
+  `tests/test_periods.py` first: under a second, with no data store, and it passes with
+  Docker stopped. It holds the periods table in `docs/how-it-works.md`, checked from dates
+  typed into the test.
+- If you change the periods, `advance`, `reset`, `holdout` or the brief's template, run
+  `tests/test_as_of.py` (about 1 minute; a temporary store, as-of file and lab). It also
+  searches `loop.py`, `judge/`, `lab/` and `docker/` for written-out dates and fails if it
+  finds one: write periods as rules there, and dates in ISO 8601 (`2025-12`) everywhere else.
+- If you change `store.py`, `scripts/make_data.py` or `scripts/ingest.py`, run
+  `tests/test_store.py` (about 30 s). It holds the SHA-256 of the old `judge/full_data.csv`,
+  so the days 2023-01-01 to 2025-12-31 can't change unnoticed. `tests/test_size.py` scores a
+  20-year, 303-column store; run it with `-s` to see the time printed (about 12 s for the
+  validation period, one year).
+- A model gets its `history` without a copy being made (pandas copy-on-write, switched on
+  in `runner.py` and `lab/practice.py`). Writing to `history` is safe: the
+  next call still sees the original table. Known cost that stays: the runner rebuilds its
+  table once per revealed day.
