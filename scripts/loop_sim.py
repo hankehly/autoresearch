@@ -431,7 +431,7 @@ def with_change(p, changed) -> dict:
     }
 
 
-class Lab:
+class Simulation:
     """The toy town, the parallel towns that give the truth, and every score measured so far."""
 
     def __init__(self, universes=100) -> None:
@@ -662,7 +662,7 @@ BATCHES = 12  # there, the 300 ideas are spread over this many batches, a one-mo
 RETRY_SHARE = (
     0.3  # in the runs with retries: after an advance, 3 turns in 10 try a thrown-away idea again
 )
-# The runs `advance` compares, each of 300 ideas, and the settings Lab.run() gets for them.
+# The runs `advance` compares, each of 300 ideas, and the settings Simulation.run() gets for them.
 RUNS = {"one batch of 300, no advance": dict()}
 RUNS |= {
     f"12 batches of 25, {rule}": dict(batches=BATCHES, count_rule=rule) for rule in COUNT_RULES
@@ -673,7 +673,7 @@ RUNS |= {
 }
 
 
-def compare_systems(lab) -> None:
+def compare_systems(sim) -> None:
     """Simulate every batch on the real toy town, under one as-of date, and print what was kept.
 
     The batches are run for the old toy, each of its two fixes alone, and both together.
@@ -681,24 +681,24 @@ def compare_systems(lab) -> None:
 
     Parameters
     ----------
-    lab : Lab
-        The lab the batches are simulated in.
+    sim : Simulation
+        The simulation the batches are run in.
     """
-    key_truth = float(np.mean([answer_key_errors(t, VAL + HOLDOUT).mean() for t in lab.multiverse]))
+    key_truth = float(np.mean([answer_key_errors(t, VAL + HOLDOUT).mean() for t in sim.multiverse]))
     print(
-        f"answer key: validation {answer_key_errors(lab.town, VAL).mean():.3f}  "
-        f"holdout {answer_key_errors(lab.town, HOLDOUT).mean():.3f}  truth {key_truth:.3f}"
+        f"answer key: validation {answer_key_errors(sim.town, VAL).mean():.3f}  "
+        f"holdout {answer_key_errors(sim.town, HOLDOUT).mean():.3f}  truth {key_truth:.3f}"
     )
     batches = []
     for scenario, start in SCENARIOS.items():
-        start_val, start_truth = lab.score(start, "val").mean(), lab.truth(start)
+        start_val, start_truth = sim.score(start, "val").mean(), sim.truth(start)
         print(
             f"\n{scenario}: start validation {start_val:.3f}  "
-            f"holdout {lab.score(start, 'holdout').mean():.3f}  truth {start_truth:.3f}"
+            f"holdout {sim.score(start, 'holdout').mean():.3f}  truth {start_truth:.3f}"
         )
         for name, (private, rule) in SYSTEMS.items():
             for seed in range(10):
-                df = lab.run(start, private, rule, seed)
+                df = sim.run(start, private, rule, seed)
                 df["scenario"], df["system"], df["seed"] = scenario, name, seed
                 df["ledger_gain"] = start_val - df.val
                 df["true_gain"] = start_truth - df.truth
@@ -732,7 +732,7 @@ def compare_systems(lab) -> None:
     print("'flukes' = kept changes that made the true error worse.")
 
 
-def compare_counts(lab) -> None:
+def compare_counts(sim) -> None:
     """Spend the same 300 ideas in one batch and in 12 batches with advances, and print what was kept.
 
     The 12 batches are run under the three rules for the try count, without and with retries.
@@ -740,8 +740,8 @@ def compare_counts(lab) -> None:
 
     Parameters
     ----------
-    lab : Lab
-        The lab the runs are simulated in.
+    sim : Simulation
+        The simulation the runs are made in.
     """
     runs = []
     for scenario, start in SCENARIOS.items():
@@ -749,9 +749,9 @@ def compare_counts(lab) -> None:
         for seed in range(SEEDS):
             # Every seed gets a town of its own to be judged on, and made-up inputs of its own,
             # so the seeds are separate experiments: none shares another's luck.
-            lab.judge_on(Town(4000 + seed, 5000 + seed))
+            sim.judge_on(Town(4000 + seed, 5000 + seed))
             for name, settings in RUNS.items():
-                df = lab.run(
+                df = sim.run(
                     start, "practice", keep_by_weeks, seed, first_id=10_000 * seed, **settings
                 )
                 df["scenario"], df["run"], df["seed"] = scenario, name, seed
@@ -790,8 +790,8 @@ def compare_counts(lab) -> None:
 
 if __name__ == "__main__":
     if not sys.argv[1:]:
-        compare_systems(Lab())
+        compare_systems(Simulation())
     elif sys.argv[1:] == ["advance"]:
-        compare_counts(Lab())
+        compare_counts(Simulation())
     else:
         sys.exit("Run it with no argument, or with `advance`: see the top of this file.")
