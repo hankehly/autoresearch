@@ -14,8 +14,8 @@ model has sent back its guess for that day.
     uv run judge/judge.py bar 12                                             # the share of reshuffles the idea judged as number 12 must win
 
 MONTH is the as-of date, the last month the research may use, written as year-month. The
-judge is told it with every question and never looks it up: as_of.txt, in the repo root,
-belongs to the loop, which reads it and passes it on. So the judge can be asked about any
+judge is told it with every question and never looks it up: state/as_of.txt belongs
+to the loop, which reads it and passes it on. So the judge can be asked about any
 date the data store reaches, and `loop.py advance` measures the champion under a new date
 before it writes that date anywhere.
 

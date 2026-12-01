@@ -4,8 +4,8 @@
 
 Every turn here is a real loop.turn() on a temporary copy of agent/. A turn is handed its
 agent and its judge, and the agent is always a stand-in that changes model.py and returns a
-reply, as Claude Code would. So no login token is needed, and nothing in agent/, history/ or
-the ledgers is touched.
+reply, as Claude Code would. So no login token is needed, and nothing in agent/ or state/
+is touched.
 
 On 2 of the 14 turns the judge is the real one, with the real model sandbox: turn 1 (kept)
 and turn 11 (model.py crashes in the judge's run). They prove that the loop asks the real
@@ -398,7 +398,7 @@ def point_the_loop_at(folder, patch) -> None:
 def started(toy_store, tmp_path_factory) -> Iterator[After]:
     """Point the loop at a temporary agent folder, history and ledgers, and start them.
 
-    The loop's folders are pointed at copies, so the real agent/, history/ and ledgers stay
+    The loop's folders are pointed at copies, so the real agent/, state/history/ and ledgers stay
     as they are. They point back when the test file is done.
 
     Parameters

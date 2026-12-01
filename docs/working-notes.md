@@ -13,7 +13,7 @@ checks in full. `CLAUDE.md` has the short version.
   a different data folder; the tests use it, so each test file works on a temporary store
   of its own and never touches `data/`. `TOY_AS_OF` does the same for the as-of file, which
   only `loop.py` reads: each test file holds its own as-of date in a temporary file, so the
-  scores it expects don't depend on what `as_of.txt` says.
+  scores it expects don't depend on what `state/as_of.txt` says.
 - `scripts/` holds helpers outside the main loop (`make_data.py`, `ingest.py`, `answer_key.py`, the simulations). Run them from the repo root.
 - `tests/` holds the tests, which run with pytest. One command from the repo root runs them all:
   `uv run pytest` (about 3.5 minutes; Docker running, no token, no `make_data.py` first). One file:
@@ -36,7 +36,7 @@ checks in full. `CLAUDE.md` has the short version.
 
   The rules, and each rule left out with its reason, are in `pyproject.toml` (`[tool.ruff]`,
   `[tool.pyright]`), `.hadolint.yaml` and `.gitleaks.toml`. Ruff and pyright skip
-  `agent/model.py` and `history/`: the agent writes those, and a kept idea must never fail a
+  `agent/model.py` and `state/history/`: the agent writes those, and a kept idea must never fail a
   style check. Three docker argument lists sit between `# fmt: off` and `# fmt: on`, so each
   setting keeps its reason beside it. The actions in `ci.yml` are pinned to commit hashes:
   to update one, change the hash and the version in the comment beside it.
@@ -48,7 +48,7 @@ checks in full. `CLAUDE.md` has the short version.
   `CLAUDE_CODE_OAUTH_TOKEN=...` in `.env` (git-ignored) and run
   `uv run --env-file .env loop.py run N`. The sandbox runs `claude -p --model sonnet` with
   Claude Code 2.1.319. In the first real batch (turns 9 to 33) a turn cost $0.03 to $0.12,
-  usually about $0.05 (Claude Code's own estimate, `total_cost_usd` in `history/`).
+  usually about $0.05 (Claude Code's own estimate, `total_cost_usd` in `state/history/`).
 - The proxy stays up after a run; `docker exec toy-agent-proxy cat /var/log/squid/access.log`
   lists every request the agent sent through it, until the next run or test run replaces
   the proxy. Attempts to go around the proxy fail without a trace.

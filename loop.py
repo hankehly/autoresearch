@@ -22,7 +22,7 @@ Each turn:
 
 The data comes from the data store (store.py). `uv run scripts/make_data.py` builds it.
 The periods (training, practice, validation, holdout) are counted back from the as-of date,
-the one month in as_of.txt. The judge works them out (periods() in judge.py), but it never
+the one month in state/as_of.txt. The judge works them out (periods() in judge.py), but it never
 reads that file: each command here reads the as-of date once and tells the judge with every
 question.
 """
@@ -42,17 +42,20 @@ import ledger
 import store
 
 ROOT = Path(__file__).parent.resolve()
-AGENT_FOLDER, JUDGE, HISTORY = ROOT / "agent", ROOT / "judge", ROOT / "history"
+AGENT_FOLDER, JUDGE = ROOT / "agent", ROOT / "judge"
+# What the loop writes as the research runs: the as-of date, the full ledger and each turn's files.
+STATE = ROOT / "state"
+HISTORY = STATE / "history"
 
 # The as-of date: one line holding one month, the last month the research may use. Nothing
 # but this file reads it (read_as_of()); the judge is told the date. Only advance() and
 # reset() write it. TOY_AS_OF names a different file; the tests use it to work on a temporary one.
-AS_OF = Path(os.environ.get("TOY_AS_OF") or ROOT / "as_of.txt")
+AS_OF = Path(os.environ.get("TOY_AS_OF") or STATE / "as_of.txt")
 
 # Two ledgers (ledger.py). The full one holds every score and is never copied into the
 # agent's workspace. The agent's copy is rewritten from it after every row, without the
 # validation columns.
-LEDGER = ROOT / "ledger.tsv"
+LEDGER = STATE / "ledger.tsv"
 AGENT_LEDGER = AGENT_FOLDER / "ledger.tsv"
 AGENT_FILES = ["program.md", "model.py", "practice.py", "ledger.tsv"]
 # folders in docker/, each built as the Docker image toy-<name>
@@ -197,7 +200,7 @@ def read_as_of() -> str:
     Returns
     -------
     str
-        The month in as_of.txt, written as year-month.
+        The month in state/as_of.txt, written as year-month.
     """
     return AS_OF.read_text().strip()
 
@@ -208,7 +211,7 @@ def periods(as_of) -> dict:
     Parameters
     ----------
     as_of : str
-        The as-of date, written as year-month. It need not be the one in as_of.txt:
+        The as-of date, written as year-month. It need not be the one in state/as_of.txt:
         advance() asks about the date it is about to move to.
 
     Returns
@@ -522,7 +525,7 @@ def turn(t, agent, judge) -> None:
     reply = result.get("structured_output")  # missing if the run ended without a valid one
     valid = jsonschema.Draft202012Validator(REPLY_SCHEMA).is_valid(reply)
 
-    # 3. bring back model.py, delete the workspace, and save the turn in history/
+    # 3. bring back model.py, delete the workspace, and save the turn in state/history/
     candidate = HISTORY / f"turn_{t}.py"
     if not copy_submission(work, candidate):  # only model.py comes back
         shutil.copy(champion, candidate)  # no plain model.py: the same as changing nothing
@@ -679,7 +682,7 @@ def holdout() -> None:
 def reset() -> None:
     """Go back to the baseline, and to the as-of date the research started under.
 
-    That as-of date is the one in the ledger's `start` row. The ledgers and history/ are
+    That as-of date is the one in the ledger's `start` row. The ledgers and state/history/ are
     cleared. The data store is left alone, so months that have arrived stay.
     """
     AS_OF.write_text(ledger.start_as_of(ledger.read(LEDGER)) + "\n")

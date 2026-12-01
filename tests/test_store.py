@@ -38,11 +38,12 @@ def predict(state, history, today) -> float:
     return history["load"].tail(7).mean()
 """
 
-# The ledger, history/ and the findings in docs/findings.md describe the 1,096 days that used to be
-# judge/full_data.csv. This is that file's SHA-256 (see it with: git show d7be1ad:judge/full_data.csv | shasum -a 256).
+# The ledger, state/history/ and the findings in docs/findings.md describe the 1,096 days that
+# used to be judge/full_data.csv. This is that file's SHA-256 (see it with:
+# git show d7be1ad:judge/full_data.csv | shasum -a 256).
 OLD_CSV_SHA256 = "c8222e82de68e38b777e9c4a1bd5e30c83db93ee37d6c1b1886ff4e27939f506"
 
-# The scores the judge gave before the store existed: turn 0 in ledger.tsv, and the answer key.
+# The scores the judge gave before the store existed: turn 0 in the full ledger, and the answer key.
 KNOWN_SCORES = {"baseline": 5.782, "answer key": 2.83}
 
 
