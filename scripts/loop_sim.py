@@ -13,8 +13,8 @@ Each turn it has one idea and tries 7 versions of it privately, then submits the
 tweak a setting; half add a new input that sounds useful but is pure noise in this town:
 a made-up events calendar or a humidity-like series.
 
-With no argument, every batch is judged on the real toy town under one as-of date, and four
-systems are compared: the old toy, each of its two fixes alone, and both together.
+With no argument, every batch is judged on the real town under one as-of date, and four
+systems are compared: the old loop, each of its two fixes alone, and both together.
 
 `advance` asks what a try should still count once the as-of date has advanced
 (docs/adr/0002). It spends the same 300 ideas in two ways: in one batch, and in 12 batches
@@ -43,7 +43,7 @@ import make_data  # its town() is the recipe: the simulated towns use it, not a 
 
 START_AS_OF = pd.Period("2025-12", "M")  # the as-of date every run starts under: a fresh checkout's
 
-# The three years the toy began with, and one year of its pretend future: enough months
+# The three years the town began with, and one year of its pretend future: enough months
 # for 12 batches with a one-month advance between them.
 DAYS = pd.date_range("2023-01-01", "2026-12-31", freq="D")
 N = len(DAYS)
@@ -84,13 +84,13 @@ PRACTICE, VAL, HOLDOUT = (periods(START_AS_OF)[name] for name in ("practice", "v
 def make_town(seed, later_seed=None) -> tuple[np.ndarray, np.ndarray]:
     """Make a town with make_data.py's recipe, drawn the way make_data.py draws the real one.
 
-    The days the toy began with come from one generator, and the days after them from a
-    second, as one run to the end of the pretend future. Seeds 7 and 8 make the real toy town.
+    The days the town began with come from one generator, and the days after them from a
+    second, as one run to the end of the pretend future. Seeds 7 and 8 make the real town.
 
     Parameters
     ----------
     seed : int
-        The generator for the days the toy began with.
+        The generator for the days the town began with.
     later_seed : int, optional
         The generator for the days after them. Left out, it is seed + 1.
 
@@ -432,10 +432,10 @@ def with_change(p, changed) -> dict:
 
 
 class Simulation:
-    """The toy town, the parallel towns that give the truth, and every score measured so far."""
+    """The made-up town, the parallel towns that give the truth, and every score measured so far."""
 
     def __init__(self, universes=100) -> None:
-        # the real toy town: the one a run is judged on, unless judge_on() names another
+        # the real town: the one a run is judged on, unless judge_on() names another
         self.town = Town(7)
         # The parallel towns, where truth is measured. Each gets a second generator that no other
         # town uses: left to seed + 1, it would be the generator of the next town's first days.
@@ -533,9 +533,9 @@ class Simulation:
         start : dict
             The model the run starts from.
         private : str
-            The period the robot tests on before submitting: "val" (the old toy) or "practice".
+            The period the robot tests on before submitting: "val" (the old loop) or "practice".
         rule : Callable
-            keep_by_days (the old toy) or keep_by_weeks (the judge's rule).
+            keep_by_days (the old loop) or keep_by_weeks (the judge's rule).
         seed : int
             The seed of the robot's choices.
         new_input_share : float
@@ -647,7 +647,7 @@ class Simulation:
 
 
 SYSTEMS = {
-    "today's toy": ("val", keep_by_days),
+    "old loop": ("val", keep_by_days),
     "hide answers only": ("practice", keep_by_days),
     "stricter judge only": ("val", keep_by_weeks),
     "both fixes": ("practice", keep_by_weeks),
@@ -674,9 +674,9 @@ RUNS |= {
 
 
 def compare_systems(sim) -> None:
-    """Simulate every batch on the real toy town, under one as-of date, and print what was kept.
+    """Simulate every batch on the real town, under one as-of date, and print what was kept.
 
-    The batches are run for the old toy, each of its two fixes alone, and both together.
+    The batches are run for the old loop, each of its two fixes alone, and both together.
     Every turn is saved in loop_sim.csv.
 
     Parameters

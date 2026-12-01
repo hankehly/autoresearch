@@ -40,6 +40,6 @@ a copy that drifts fails a test.
 - `check.py` in the agent's folder, a crash check on the newest two months, was deleted on
   2026-12-01.
   `practice.py` runs the same model on those two months and ten more, and stops with the
-  model's own error, so it is the crash check too. On the toy's data `check.py` saved under
+  model's own error, so it is the crash check too. On the town's data `check.py` saved under
   a tenth of a second. If a practice run on real data takes minutes, a quick crash check
   may be worth having again.

@@ -1,4 +1,4 @@
-# Toy autoresearch
+# Autoresearch
 
 An agent improves a forecasting model one idea per turn, and a judge it cannot reach decides
 what is kept. This glossary fixes the words used for the data and how it moves over time.

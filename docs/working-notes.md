@@ -9,9 +9,9 @@ checks in full. `CLAUDE.md` has the short version.
   `pyproject.toml` and both sandbox Dockerfiles together. scipy is only for the simulations.
 - A fresh checkout has no data: run `uv run scripts/make_data.py` once. It makes the same
   days every time, and `loop.py` and `judge.py` stop with one line asking for it if the
-  store is missing. Setting `TOY_DATA` to a folder points `store.py`, and so everything, at
+  store is missing. Setting `AUTORESEARCH_DATA` to a folder points `store.py`, and so everything, at
   a different data folder; the tests use it, so each test file works on a temporary store
-  of its own and never touches `data/`. `TOY_AS_OF` does the same for the as-of file, which
+  of its own and never touches `data/`. `AUTORESEARCH_AS_OF` does the same for the as-of file, which
   only `loop.py` reads: each test file holds its own as-of date in a temporary file, so the
   scores it expects don't depend on what `state/as_of.txt` says.
 - `scripts/` holds helpers outside the main loop (`make_data.py`, `ingest.py`, `answer_key.py`, the simulations). Run them from the repo root.
@@ -49,7 +49,7 @@ checks in full. `CLAUDE.md` has the short version.
   `uv run --env-file .env loop.py run N`. The sandbox runs `claude -p --model sonnet` with
   Claude Code 2.1.319. In the first real batch (turns 9 to 33) a turn cost $0.03 to $0.12,
   usually about $0.05 (Claude Code's own estimate, `total_cost_usd` in `state/history/`).
-- The proxy stays up after a run; `docker exec toy-agent-proxy cat /var/log/squid/access.log`
+- The proxy stays up after a run; `docker exec autoresearch-agent-proxy cat /var/log/squid/access.log`
   lists every request the agent sent through it, until the next run or test run replaces
   the proxy. Attempts to go around the proxy fail without a trace.
 - `uv run loop.py reset` returns to the baseline and to the as-of date the research started

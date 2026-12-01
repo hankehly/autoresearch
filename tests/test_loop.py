@@ -41,8 +41,8 @@ import store
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# every test here needs the toy's data in the store (conftest.py)
-pytestmark = pytest.mark.usefixtures("toy_store")
+# every test here needs the town's data in the store (conftest.py)
+pytestmark = pytest.mark.usefixtures("filled_store")
 
 
 # --- Three models whose scores we know ----------------------------------------------
@@ -252,7 +252,7 @@ def in_agent_sandbox(work, champion_code, model_code, *command) -> subprocess.Co
             "-v",
             f"{work}:/work",
             *store.mounts(loop.agent_months("2025-12")),
-            "toy-agent-sandbox",
+            "autoresearch-agent-sandbox",
             *command,
         ],
         capture_output=True,
@@ -395,7 +395,7 @@ def point_the_loop_at(folder, patch) -> None:
 
 
 @pytest.fixture(scope="module")
-def started(toy_store, tmp_path_factory) -> Iterator[After]:
+def started(filled_store, tmp_path_factory) -> Iterator[After]:
     """Point the loop at a temporary agent folder, history and ledgers, and start them.
 
     The loop's folders are pointed at copies, so the real agent/, state/history/ and ledgers stay
@@ -403,8 +403,8 @@ def started(toy_store, tmp_path_factory) -> Iterator[After]:
 
     Parameters
     ----------
-    toy_store : None
-        The toy's data, which the judge reads.
+    filled_store : None
+        The town's data, which the judge reads.
     tmp_path_factory : pytest.TempPathFactory
         pytest's own fixture, which makes temporary folders.
 

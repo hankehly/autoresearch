@@ -142,7 +142,7 @@ def open_model_sandbox(model_path, first_scored) -> subprocess.Popen:
         "--cpus", "2", "--pids-limit", "64",                         # can't hog your Mac's processors (no memory cap: real data is big)
         "-v", f"{Path(model_path).resolve()}:/sandbox/model.py:ro",  # its one file of code, read-only
         *store.mounts([month for month in store.months() if month < first_scored]),  # its history, read-only at /data
-        "toy-model-sandbox",
+        "autoresearch-model-sandbox",
     ]
     # fmt: on
     return subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)

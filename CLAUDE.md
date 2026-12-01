@@ -1,4 +1,4 @@
-# Toy autoresearch
+# Autoresearch
 
 Context for Claude Code. README.md describes the files and commands. The longer notes are
 in the files below: read the one a task touches before starting it. Keep this file short:
@@ -97,7 +97,7 @@ with real numbers, and an analogy or intuition. Minimize symbols and define ever
 
 ### Issue tracker
 
-GitHub Issues on hankehly/toy-autoresearch, via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+GitHub Issues on hankehly/autoresearch, via the `gh` CLI. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 

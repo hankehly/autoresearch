@@ -17,8 +17,8 @@ from pathlib import Path
 
 import pandas as pd
 
-# TOY_DATA names a different data folder. The tests use it to work on a temporary store.
-DATA = Path(os.environ.get("TOY_DATA") or Path(__file__).parent / "data").resolve()
+# AUTORESEARCH_DATA names a different data folder. The tests use it to work on a temporary store.
+DATA = Path(os.environ.get("AUTORESEARCH_DATA") or Path(__file__).parent / "data").resolve()
 STORE = DATA / "store"  # the months that have arrived: all the data the research can use
 FUTURE = DATA / "future"  # the pretend future. Only scripts/ingest.py reads it
 

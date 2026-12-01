@@ -27,8 +27,8 @@ import store
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# every test here needs the toy's data in the store (conftest.py)
-pytestmark = pytest.mark.usefixtures("toy_store")
+# every test here needs the town's data in the store (conftest.py)
+pytestmark = pytest.mark.usefixtures("filled_store")
 
 
 def write_model(folder, code) -> Path:
@@ -299,13 +299,13 @@ print(json.dumps({
 
 
 @pytest.fixture(scope="module")
-def seen(toy_store, tmp_path_factory) -> dict:
+def seen(filled_store, tmp_path_factory) -> dict:
     """Start the proxy, run the probe once in the agent sandbox, and return what it saw.
 
     Parameters
     ----------
-    toy_store : None
-        The toy's data, which the agent sandbox mounts.
+    filled_store : None
+        The town's data, which the agent sandbox mounts.
     tmp_path_factory : pytest.TempPathFactory
         pytest's own fixture, which makes temporary folders.
 

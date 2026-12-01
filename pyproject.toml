@@ -1,5 +1,5 @@
 [project]
-name = "toy-autoresearch"
+name = "autoresearch"
 version = "0.1.0"
 description = "The smallest working version of an agent research loop, with guards against overfitting."
 requires-python = ">=3.12"
