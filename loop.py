@@ -489,8 +489,24 @@ def start() -> None:
     )
 
 
-def turn(t) -> None:
-    """One turn of the loop: steps 1-5 at the top of this file."""
+def turn(t, agent, judge) -> None:
+    """One turn of the loop: steps 1-5 at the top of this file.
+
+    The agent and the judge are handed over, so a test can hand over stand-ins and a turn
+    never starts the real ones by accident.
+
+    Parameters
+    ----------
+    t : int
+        The turn's number.
+    agent : Callable[[Path, str], dict]
+        Runs the agent on the workspace under the as-of date and returns Claude Code's
+        response: run_agent(), or a test's stand-in.
+    judge : Callable[..., dict]
+        Answers the two questions a turn asks, "practice" and "compare", as judge() does:
+        judge() itself, or a test's stand-in. Whatever is handed over here, brief(),
+        try_count() and log() still ask judge() for the periods and the next bar.
+    """
     as_of = read_as_of()  # read once, so the whole turn is measured under one as-of date
 
     # 1. copy the lab files into a fresh, empty workspace (a new temp folder), the brief with its dates filled in
@@ -502,7 +518,7 @@ def turn(t) -> None:
 
     # 2. the agent changes model.py in the agent sandbox, and finishes with a structured reply
     began = time.time()
-    result = run_agent(work, as_of)
+    result = agent(work, as_of)
     reply = result.get("structured_output")  # missing if the run ended without a valid one
     valid = jsonschema.Draft202012Validator(REPLY_SCHEMA).is_valid(reply)
 
@@ -686,7 +702,7 @@ if __name__ == "__main__":
             start()
         last = ledger.last_turn(ledger.read(LEDGER))
         for t in range(last + 1, last + 1 + int(sys.argv[2] if len(sys.argv) > 2 else 5)):
-            turn(t)
+            turn(t, run_agent, judge)
     elif cmd == "advance":
         store.need()
         build()
