@@ -445,9 +445,8 @@ def play(model_code) -> tuple[dict[str, str], str]:
             }
         }
 
-    with pytest.MonkeyPatch.context() as patch:  # the real run_agent is back when the turn is done
-        patch.setattr(loop, "run_agent", stand_in)
-        loop.turn(ledger.last_turn(ledger.read(loop.LEDGER)) + 1)
+    # the turn is handed the stand-in agent and the real judge
+    loop.turn(ledger.last_turn(ledger.read(loop.LEDGER)) + 1, stand_in, loop.judge)
     return ledger.read(loop.LEDGER)[-1], found["brief"]
 
 

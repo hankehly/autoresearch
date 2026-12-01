@@ -60,8 +60,11 @@ checks in full. `CLAUDE.md` has the short version.
   `tests/test_ledger.py` first: under a second, with no data store, and it passes with
   Docker stopped. It holds the try count's table (8 tries, then 1, 6, 12 and 13 months on),
   checked from rows typed into the test.
-- If you change `turn()`, `log()` or the reply schema, run `tests/test_loop.py` (about 1.5
-  minutes; real judge and model sandbox, a stand-in agent, no token needed).
+- If you change `turn()`, `log()` or the reply schema, run `tests/test_loop.py` (about 1
+  minute; a stand-in agent, no token needed). `turn()` is handed its agent and its judge. In
+  that file, turn 1 (kept) and turn 11 (a crash in the judge's run) are handed the real judge
+  and use the model sandbox. The other 12 turns are handed a stand-in judge with fixed,
+  made-up answers: they prove the loop's rules, not the judge.
 - `lab/practice.py` carries its own copy of the judge's walk and reshuffle, typed out again,
   because no code the judge runs is ever in the agent's workspace (reasons in
   `docs/adr/0003`). Its practice period is the newest 12 months mounted at

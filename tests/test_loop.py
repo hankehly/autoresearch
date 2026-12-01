@@ -2,12 +2,22 @@
 
     uv run pytest tests/test_loop.py
 
-Every turn here is a real loop.turn() on a temporary copy of lab/, with the real judge and
-the real model sandbox. Only the agent is replaced: a stand-in that changes model.py and
-returns a reply, as Claude Code would. So no login token is needed, and nothing in lab/,
-history/ or the ledgers is touched. The as-of date is held at 2025-12 in a temporary file
-(see as_of_file in conftest.py), so the scores expected here stay right after the real one
-has advanced. About 1.5 minutes.
+Every turn here is a real loop.turn() on a temporary copy of lab/. A turn is handed its
+agent and its judge, and the agent is always a stand-in that changes model.py and returns a
+reply, as Claude Code would. So no login token is needed, and nothing in lab/, history/ or
+the ledgers is touched.
+
+On 2 of the 14 turns the judge is the real one, with the real model sandbox: turn 1 (kept)
+and turn 11 (model.py crashes in the judge's run). They prove that the loop asks the real
+judge the right way and reads its answers. On the other 12 turns the judge is a stand-in
+too: it gives fixed, made-up answers, and it stops the test if a turn asks a question it
+should not. Those turns prove the loop's own rules: which verdict and which ledger row
+follow from a reply and the judge's numbers. They do not prove the judge, which the first
+tests in this file do. Whatever a turn is handed, loop.start() and loop.log() ask the real
+judge for the periods and the bar: neither question needs the model sandbox.
+
+The as-of date is held at 2025-12 in a temporary file (see as_of_file in conftest.py), so
+the scores expected here stay right after the real one has advanced. About 1 minute.
 
 The 14 turns are played once, in order, by the `turns` fixture, which records what each
 turn left behind. Each test then reads one turn's record, so any test can run alone.
@@ -323,6 +333,9 @@ class After:
         The names of the files the stand-in agent found in its workspace.
     workspace_ledger : str
         The text of the ledger.tsv it found there.
+    asked : list[tuple]
+        Each question the turn put to the stand-in judge: the command, then what followed
+        it. Empty for a turn that was handed the real judge.
     """
 
     row: dict[str, str]
@@ -331,15 +344,18 @@ class After:
     champion: str
     workspace_files: list[str]
     workspace_ledger: str
+    asked: list[tuple]
 
 
-def after(workspace=None) -> After:
+def after(workspace=None, asked=None) -> After:
     """Record what the loop has left behind so far.
 
     Parameters
     ----------
     workspace : dict, optional
         What the stand-in agent found in its workspace this turn: "files" and "ledger".
+    asked : list[tuple], optional
+        The questions the turn put to the stand-in judge.
 
     Returns
     -------
@@ -354,6 +370,7 @@ def after(workspace=None) -> After:
         champion=(loop.LAB / "model.py").read_text(),
         workspace_files=workspace["files"],
         workspace_ledger=workspace["ledger"],
+        asked=asked or [],
     )
 
 
@@ -455,8 +472,27 @@ CRASHES_LATER = WITH_YESTERDAY.replace(
     X = _features([today""",
 )
 
+REAL_JUDGE = "the real judge"  # in TURNS: the turn is handed loop.judge
+
+# The stand-in judge's answers. They are made up, and round so that nobody takes them for
+# measured numbers. The first two are answers about the practice period.
+SMALL_GAIN = {"champion_mae": 5.0, "candidate_mae": 4.0, "win_pct": 99.0}  # enough to be judged
+NO_GAIN = {"champion_mae": 5.0, "candidate_mae": 6.0, "win_pct": 0.0}
+# what loop.judge() returns when model.py fails: the last line of the error text
+CRASHED = {"error": "ValueError: SECRET-ERROR-TEXT"}
+# on the validation period, as the 2nd idea judged
+MISSES_THE_BAR = {
+    "champion_mae": 5.5,
+    "candidate_mae": 4.5,
+    "win_pct": 60.0,
+    "bar_pct": 97.5,
+    "keep": False,
+}
+
 # The turns, by number. Each is what the stand-in agent writes over model.py (None: it leaves
-# model.py alone; MISSING: it deletes it) and what Claude Code returns.
+# model.py alone; MISSING: it deletes it), what Claude Code returns, and the judge: REAL_JUDGE,
+# or the stand-in judge's answer to each question the turn may ask ("practice", "compare").
+# A question with no answer here is one the turn must not ask.
 TURNS = {
     # a clear gain, submitted with the right practice numbers
     1: (
@@ -471,33 +507,47 @@ TURNS = {
                 lesson="Weekdays and temperature explain most of the load.",
             ),
         },
+        REAL_JUDGE,
     ),
     # a changed model.py with submit false, and a practice number the agent got wrong
-    2: (WITH_YESTERDAY, {"structured_output": reply((3.036, 2.5, 100.0), submit=False)}),
+    2: (
+        WITH_YESTERDAY,
+        {"structured_output": reply((5.0, 2.5, 99.0), submit=False)},
+        {"practice": SMALL_GAIN},
+    ),
     # Claude Code gave up on the structured reply, but model.py changed
-    3: (WITH_YESTERDAY, GAVE_UP),
+    3: (WITH_YESTERDAY, GAVE_UP, {"practice": SMALL_GAIN}),
     # turns 4 to 8: the five replies the schema refuses, in BAD_REPLIES's order
     **{
-        4 + i: (WITH_YESTERDAY, {"structured_output": bad})
+        4 + i: (WITH_YESTERDAY, {"structured_output": bad}, {"practice": SMALL_GAIN})
         for i, bad in enumerate(BAD_REPLIES.values())
     },
     # a valid reply that asks to submit, but model.py is the champion
-    9: (None, {"structured_output": reply(None, submit=True, idea="tabs\tand\nnew lines")}),
+    9: (None, {"structured_output": reply(None, submit=True, idea="tabs\tand\nnew lines")}, {}),
     # model.py crashes in the loop's practice run
-    10: (CRASHES, {"structured_output": reply(None, submit=True)}),
+    10: (CRASHES, {"structured_output": reply(None, submit=True)}, {"practice": CRASHED}),
     # model.py wins enough on the practice year to be judged, then crashes on the judge's
-    11: (CRASHES_LATER, {"structured_output": reply(None, submit=True)}),
+    11: (CRASHES_LATER, {"structured_output": reply(None, submit=True)}, REAL_JUDGE),
     # the same small gain as turn 2, submitted this time. It is only the 2nd idea judged
-    12: (WITH_YESTERDAY, {"structured_output": reply(None, submit=True)}),
+    12: (
+        WITH_YESTERDAY,
+        {"structured_output": reply(None, submit=True)},
+        {"practice": SMALL_GAIN, "compare": MISSES_THE_BAR},
+    ),
     # no model.py comes back at all
-    13: (MISSING, {"structured_output": reply(None, submit=True)}),
+    13: (MISSING, {"structured_output": reply(None, submit=True)}, {}),
     # submitted, with practice numbers that would pass, but the loop measures 0% of reshuffles
-    14: (BASELINE, {"structured_output": reply((3.036, 2.9, 95.0), submit=True)}),
+    14: (
+        BASELINE,
+        {"structured_output": reply((5.0, 4.1, 95.0), submit=True)},
+        {"practice": NO_GAIN},
+    ),
 }
 
 
 def stand_in_agent(model_code, response, workspace) -> Callable[[Path, str], dict]:
     """Make one turn's stand-in for loop.run_agent(): what the agent does in its workspace.
+    The turn is handed it in run_agent()'s place.
 
     Parameters
     ----------
@@ -512,7 +562,7 @@ def stand_in_agent(model_code, response, workspace) -> Callable[[Path, str], dic
     -------
     Callable[[Path, str], dict]
         The stand-in. The loop calls it with the workspace's folder and the as-of date, as it
-        calls run_agent().
+        calls the agent it is handed.
     """
 
     def stand_in(work, as_of) -> dict:
@@ -529,28 +579,56 @@ def stand_in_agent(model_code, response, workspace) -> Callable[[Path, str], dic
     return stand_in
 
 
+def stand_in_judge(answers, asked) -> Callable[..., dict]:
+    """Make one turn's stand-in for loop.judge(): fixed answers, and a record of the questions.
+
+    Parameters
+    ----------
+    answers : dict[str, dict]
+        The answer to each command the turn may ask, by the command's name.
+    asked : list[tuple]
+        Filled in with each question the turn asks: the command, then what followed it.
+
+    Returns
+    -------
+    Callable[..., dict]
+        The stand-in. The loop calls it as it calls judge(). It stops the test if the turn
+        asks a command that has no answer.
+    """
+
+    def stand_in(command, *args) -> dict:
+        assert command in answers, f"this turn must not ask the judge for {command!r}"
+        asked.append((command, *args))
+        return answers[command]
+
+    return stand_in
+
+
 @pytest.fixture(scope="module")
-def turns(started) -> Iterator[dict[int, After]]:
-    """Play the 14 turns of TURNS on the temporary lab, in order, with a stand-in for the agent.
+def turns(started) -> dict[int, After]:
+    """Play the 14 turns of TURNS on the temporary lab, in order.
+
+    Each turn is handed a stand-in for the agent, and the judge its entry in TURNS names:
+    the real one, or a stand-in with that turn's answers.
 
     Parameters
     ----------
     started : After
         The temporary lab, with the baseline's row in its ledgers.
 
-    Yields
-    ------
+    Returns
+    -------
     dict[int, After]
         What each turn left behind, by the turn's number.
     """
     played = {}
-    with pytest.MonkeyPatch.context() as patch:  # undoes its change when the test file is done
-        for number, (model_code, response) in TURNS.items():
-            workspace = {}  # what the stand-in agent finds in its workspace this turn
-            patch.setattr(loop, "run_agent", stand_in_agent(model_code, response, workspace))
-            loop.turn(number)
-            played[number] = after(workspace)
-        yield played
+    for number, (model_code, response, answers) in TURNS.items():
+        workspace = {}  # what the stand-in agent finds in its workspace this turn
+        asked = []  # what the stand-in judge is asked this turn
+        judge = loop.judge if answers == REAL_JUDGE else stand_in_judge(answers, asked)
+        loop.turn(number, stand_in_agent(model_code, response, workspace), judge)
+        played[number] = after(workspace, asked)
+    return played
 
 
 def cells(row, *names) -> list[str]:
@@ -694,7 +772,7 @@ def test_turn_2_a_changed_model_py_with_submit_false_is_dropped_on_practice(turn
 
 
 def test_turn_2_its_practice_numbers_are_the_loops_not_the_agents_2_5(turns):
-    assert cells(turns[2].row, *PRACTICE) == ["3.036", "2.88", "99.9"]
+    assert cells(turns[2].row, *PRACTICE) == ["5.0", "4.0", "99.0"]
 
 
 def test_turn_2_reply_check_flags_the_agents_wrong_number(turns):
@@ -703,6 +781,7 @@ def test_turn_2_reply_check_flags_the_agents_wrong_number(turns):
 
 def test_turn_2_it_never_reached_the_judge(turns):
     assert cells(turns[2].row, *VALIDATION) == ["-", "-", "-"]
+    assert [command for command, *_ in turns[2].asked] == ["practice"]
 
 
 def test_turn_2_the_bar_doesnt_rise(turns):
@@ -727,11 +806,12 @@ def test_turn_3_no_structured_output_is_an_invalid_reply(turns):
 
 
 def test_turn_3_practice_is_still_measured_so_the_ideas_result_isnt_lost(turns):
-    assert cells(turns[3].row, *PRACTICE) == ["3.036", "2.88", "99.9"]
+    assert cells(turns[3].row, *PRACTICE) == ["5.0", "4.0", "99.0"]
 
 
 def test_turn_3_it_never_reached_the_judge(turns):
     assert cells(turns[3].row, *VALIDATION) == ["-", "-", "-"]
+    assert [command for command, *_ in turns[3].asked] == ["practice"]
 
 
 def test_turn_3_the_bar_doesnt_rise(turns):
@@ -764,6 +844,7 @@ def test_turn_9_submit_true_with_an_unchanged_model_py_is_no_change(turns):
 
 def test_turn_9_nothing_is_measured_or_judged(turns):
     assert cells(turns[9].row, *PRACTICE, *VALIDATION) == ["-"] * 6
+    assert turns[9].asked == []
 
 
 def test_turn_9_reply_check_says_the_agent_didnt_run_practice_py(turns):
@@ -813,9 +894,14 @@ def test_turn_12_a_submitted_idea_that_misses_the_bar_is_thrown_away(turns):
     assert turns[12].row["verdict"] == "thrown away"
 
 
-def test_turn_12_it_faced_the_2nd_ideas_bar_97_5(turns):
-    # nothing since turn 1 counted as a try
-    assert cells(turns[12].row, *VALIDATION) == ["2.893", "67.91", "97.5"]
+def test_turn_12_it_is_judged_as_the_2nd_idea(turns):
+    # nothing since turn 1 counted as a try, so the loop asks with the try count 1.0 plus one
+    command, _champion, _candidate, number, *_ = turns[12].asked[-1]
+    assert (command, number) == ("compare", 2.0)
+
+
+def test_turn_12_the_full_ledger_has_the_judges_answer(turns):
+    assert cells(turns[12].row, *VALIDATION) == ["4.5", "60.0", "97.5"]
 
 
 def test_turn_12_reply_check_is_not_run_when_the_replys_practice_is_null(turns):
@@ -846,10 +932,11 @@ def test_turn_14_a_submitted_idea_that_wins_too_few_practice_reshuffles_is_dropp
     # too few: less than loop.SUBMIT_PCT percent
     assert cells(turns[14].row, "verdict", *PRACTICE) == [
         "dropped on practice",
-        "3.036",
-        "5.656",
+        "5.0",
+        "6.0",
         "0.0",
     ]
+    assert [command for command, *_ in turns[14].asked] == ["practice"]
 
 
 def test_turn_14_the_agents_own_practice_numbers_cant_get_it_judged(turns):
@@ -862,8 +949,9 @@ def test_turn_14_the_bar_stays_where_turn_12_left_it(turns):
 
 # --- After 14 turns: nothing from the validation period has reached the agent ----------
 
-# every validation score and win share the judge gave above
-VAL_NUMBERS = ["5.782", "2.915", "2.893", "67.91"]
+# every validation score and win share the judge gave above: the real judge for the baseline
+# and turn 1, the stand-in for turn 12
+VAL_NUMBERS = ["5.782", "2.915", "4.5", "60.0"]
 
 
 def test_after_14_turns_the_full_ledger_holds_the_validation_numbers(turns):
@@ -886,7 +974,7 @@ def test_after_14_turns_the_agents_copy_has_one_row_per_turn_with_the_verdicts(t
 
 def test_after_14_turns_the_ledger_the_agent_reads_is_that_copy_not_the_full_ledger(turns):
     assert turns[14].workspace_ledger.splitlines()[3].split("\t") == ledger.AGENT_COLUMNS
-    assert "67.91" not in turns[14].workspace_ledger
+    assert "60.0" not in turns[14].workspace_ledger
 
 
 # --- The schema Claude Code gets is the schema the loop checks -------------------------

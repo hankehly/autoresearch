@@ -48,7 +48,7 @@ The lessons are meant to carry over to real problems like these.
   |---|---|---|
   | `ledger.py` | `tests/test_ledger.py` | Under 1 s, no Docker |
   | `periods()` in the judge, or its command line | `tests/test_periods.py` | Under 1 s, no Docker |
-  | `turn()`, `log()` or the reply schema | `tests/test_loop.py` | About 1.5 min |
+  | `turn()`, `log()` or the reply schema | `tests/test_loop.py` | About 1 min |
   | The periods, `advance`, `reset`, `holdout` or the brief's template | `tests/test_as_of.py` | About 1 min |
   | A sandbox or the messages | `tests/test_sandboxes.py` | About 30 s |
   | `store.py`, `scripts/make_data.py` or `scripts/ingest.py` | `tests/test_store.py` | About 30 s |

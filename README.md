@@ -48,7 +48,7 @@ The smallest working version of an agent research loop, with guards against over
                 test_ledger.py     proves the ledger's rules from rows typed into the test: what
                                    each verdict means, and that old tries count for less after
                                    an advance (under a second; it passes with Docker stopped)
-                test_loop.py       proves each kind of turn is logged as promised (about 1.5 minutes)
+                test_loop.py       proves each kind of turn is logged as promised (about 1 minute)
                 test_as_of.py      proves the periods follow the as-of date, that an advance
                                    moves them, and that no date is written into the code (about 1 minute)
                 test_store.py      proves the store holds the same days as ever, and that only
