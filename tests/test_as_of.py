@@ -3,10 +3,10 @@
     uv run pytest tests/test_as_of.py
 
 Everything here happens in temporary folders: the test file's own data folder and as-of file
-(see data_folder and as_of_file in conftest.py) and a copy of agent/. So data/, as_of.txt,
-agent/, history/ and the ledgers are never touched. The judge and the model sandbox are the
-real ones. Only the agent is replaced: a stand-in that changes model.py and returns a reply,
-as Claude Code would, so no login token is needed. About 1 minute.
+(see data_folder and as_of_file in conftest.py) and a copy of agent/. So data/, state/ and
+agent/ are never touched. The judge and the model sandbox are the real ones. Only the agent
+is replaced: a stand-in that changes model.py and returns a reply, as Claude Code would, so
+no login token is needed. About 1 minute.
 
 The sections follow one store and one as-of date through time, step by step, as a person
 would: make_data.py, a turn, six months arrive, an advance, a turn, one more month arrives,
@@ -214,7 +214,7 @@ def models(tmp_path_factory) -> dict[str, Path]:
 
 
 # The scores a model should get under each as-of date. Those for 2025-12 are the example run's
-# (ledger.tsv and the README's table). The later ones were worked out once, by a separate
+# (state/ledger.tsv and the README's table). The later ones were worked out once, by a separate
 # script that had each period's months typed in by hand and never called the judge.
 #                       practice  val    holdout
 EXPECTED = {
@@ -397,7 +397,7 @@ def agent_folder(tmp_path_factory) -> Iterator[None]:
 
     The baseline is its model.py.
 
-    The loop's folders are pointed at copies, so the real agent/, history/ and ledgers stay
+    The loop's folders are pointed at copies, so the real agent/, state/history/ and ledgers stay
     as they are. They point back when the test file is done.
 
     Parameters
@@ -1107,7 +1107,7 @@ def after_reset(holdout_printed, as_of_file) -> dict:
     -------
     dict
         "as_of", the text of the as-of file; "newest", the store's newest month; "model",
-        agent/model.py; and "left_behind", which of the ledgers and history/ still exist.
+        agent/model.py; and "left_behind", which of the ledgers and the history folder still exist.
     """
     loop.reset()
     return {

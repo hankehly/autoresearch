@@ -8,8 +8,6 @@ The smallest working version of an agent research loop, with guards against over
                 not a file here: see data/
     judge/      the frozen judge. It works out the four periods from the as-of date, which
                 it is told with every question (`--as-of 2025-12`)
-    as_of.txt   the as-of date: one month, the last one the research may use. Only
-                `loop.py` reads it, and only `loop.py advance` and `loop.py reset` write it
     store.py    the data store's functions: list months, read months, write a month.
                 The loop, the judge and the scripts reach the data only through them
     data/       not in git; `uv run scripts/make_data.py` builds it:
@@ -21,9 +19,13 @@ The smallest working version of an agent research loop, with guards against over
                 measures it on the practice period -> judge compares -> keep or throw away -> ledgers
     ledger.py   the two ledgers' formats, the eight verdicts and what each one means, and the
                 questions the loop asks of the ledger: the champion, the newest turn, the try count
-    ledger.tsv  the full ledger, validation scores included; the agent never sees it
-    history/    every model the agent wrote, plus Claude Code's whole response for the turn
-                (the reply and the cost, or the errors if the run failed)
+    state/      what the loop writes as the research runs:
+                as_of.txt   the as-of date: one month, the last one the research may use. Only
+                            `loop.py` reads it, and only `loop.py advance` and `loop.py reset`
+                            write it
+                ledger.tsv  the full ledger, validation scores included; the agent never sees it
+                history/    every model the agent wrote, plus Claude Code's whole response for
+                            the turn (the reply and the cost, or the errors if the run failed)
     docker/     the two sandboxes and the proxy (Docker images), see "Isolation" below:
                 model-sandbox  where judge.py runs model.py: no internet, and nothing from your
                                Mac but model.py and the months before the ones being scored
@@ -40,7 +42,7 @@ The smallest working version of an agent research loop, with guards against over
     tests/      the tests (pytest). `uv run pytest` runs them all, in about 3.5 minutes:
                 conftest.py        what the test files share: the Docker images, and for each test
                                    file a temporary data folder and as-of file, so data/ and
-                                   as_of.txt are never touched
+                                   state/as_of.txt are never touched
                 test_periods.py    proves the judge counts the periods back from the as-of date
                                    it is told, from dates typed into the test (under a second;
                                    it passes with Docker stopped)
@@ -70,7 +72,7 @@ The diagram is a `.drawio.png`: it displays as an image and also opens for editi
 
 ## Who sees which months
 
-No period is written into the code as dates. One file, `as_of.txt`, holds one month: the
+No period is written into the code as dates. One file, `state/as_of.txt`, holds one month: the
 as-of date, the last month the research may use. The judge counts the four periods back
 from it (`uv run judge/judge.py periods --as-of 2025-12` prints them):
 
@@ -84,7 +86,7 @@ The agent has the training and practice periods. It never sees the validation pe
 the judge decides what is kept, and the holdout period is scored once, at the end. The
 three lengths are settings at the top of `judge/judge.py`.
 
-The judge never reads `as_of.txt`. `loop.py` reads it and tells the judge the date with
+The judge never reads `state/as_of.txt`. `loop.py` reads it and tells the judge the date with
 every question, and so does a person who runs the judge by hand: every command but `bar`
 needs `--as-of`. So the judge can be asked about any as-of date the store reaches.
 
@@ -130,7 +132,7 @@ Needs Docker Desktop (running), Claude Code and [uv](https://docs.astral.sh/uv/)
     uv run scripts/loop_sim.py        # simulated batches of 300 ideas, no agent needed (about 5 minutes)
     uv run scripts/loop_sim.py advance   # the same 300 ideas over 12 batches with advances (about 16 minutes)
 
-The ledgers and history/ in this folder are from the example run below (agent: Claude Sonnet
+The ledgers and state/history/ are from the example run below (agent: Claude Sonnet
 via `claude -p`; change the model in loop.py). `uv run loop.py reset` clears them.
 
 ## Code checks
@@ -147,7 +149,7 @@ every pull request, next to the tests; the rule lists are in `pyproject.toml`.
 | hadolint | In `.github/workflows/ci.yml` | Common Dockerfile mistakes |
 | gitleaks | By itself, before each commit | A commit that holds a secret, such as the login token in `.env` |
 
-Ruff and pyright skip `agent/model.py` and `history/`. The agent writes those files, and its
+Ruff and pyright skip `agent/model.py` and `state/history/`. The agent writes those files, and its
 ideas are judged on their scores alone.
 
 Gitleaks is the one check that runs on your Mac only, because a secret must be stopped before
@@ -193,7 +195,7 @@ at 2% of practice reshuffles, the same numbers the agent reported, and it wasn't
 
 ## Two ledgers
 
-Every turn adds a row to the full ledger, `ledger.tsv`, which stays on the host. The agent's
+Every turn adds a row to the full ledger, `state/ledger.tsv`, which stays on the host. The agent's
 copy, `agent/ledger.tsv`, is rewritten from it after every turn without the validation columns
 (`ledger.py` holds both formats, and one table of the verdicts and what each one means):
 

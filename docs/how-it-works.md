@@ -20,9 +20,9 @@ cited by number are in `docs/findings.md`.
 - Two ledgers (`ledger.py`). That file holds both formats, the eight verdicts with what
   each one means (one table, `VERDICTS`), and the questions the loop asks of the ledger: the
   champion, the newest turn, the try count. It never starts the judge and never reads
-  `as_of.txt`: `loop.py` hands it the as-of date, the validation period's length and the
+  `state/as_of.txt`: `loop.py` hands it the as-of date, the validation period's length and the
   bar. `add()` stops on a verdict that is not in the table.
-  `ledger.tsv` at the repo root is the full record, validation scores
+  `state/ledger.tsv` is the full record, validation scores
   included, and the try count behind the bar comes from its verdicts and its `as_of`
   column. `agent/ledger.tsv` is the agent's
   copy, rewritten from it after every turn: practice numbers, verdict and lesson, and no
@@ -56,10 +56,10 @@ cited by number are in `docs/findings.md`.
   isolation holds.
 - Periods and the as-of date (issue #4; words in `GLOSSARY.md`, reasons in `docs/adr/0001`).
   Every score walks forward a month at a time, training on everything before it. No period
-  is written down as dates: `as_of.txt` in the repo root holds one month, the as-of date, and
+  is written down as dates: `state/as_of.txt` holds one month, the as-of date, and
   `periods()` in `judge/judge.py` counts the periods back from it with three settings there.
   `uv run judge/judge.py periods --as-of 2025-12` prints them; `loop.py` asks the judge the same way.
-- The judge is told the as-of date; it never reads `as_of.txt`. Every judge command but
+- The judge is told the as-of date; it never reads `state/as_of.txt`. Every judge command but
   `bar` needs `--as-of`, and `loop.py` is the one reader of the file: `start()`, `turn()`,
   `advance()` and `holdout()` each read it once (`read_as_of()`) and hand the date to every
   function they call. Inside the judge, `periods(as_of, stored)` is a plain function of the

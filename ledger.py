@@ -2,9 +2,9 @@
 
 It has the baseline's row, one row per turn and one row per advance. Two files hold it:
 
-    ledger.tsv        the full ledger: every score, validation scores included
+    state/ledger.tsv    the full ledger: every score, validation scores included
     agent/ledger.tsv    the agent's ledger: practice numbers, verdicts and lessons, and no
-                      number from the validation period
+                        number from the validation period
 
 The full ledger is never copied into the agent's workspace. An agent that could read
 validation scores could pick and combine near-misses by them, which is tuning on the judge's
@@ -12,7 +12,7 @@ period. Practice scores are safe to show: the agent has that period.
 
 This file knows the two formats, the verdicts and what each one means, and how to answer the
 questions the loop asks of the ledger: who is the champion, which turn is the newest, what
-the try count is. It never starts the judge and never reads as_of.txt. The loop hands it the
+the try count is. It never starts the judge and never reads state/as_of.txt. The loop hands it the
 as-of date, the validation period's length and the bar as plain values, so everything here
 can be checked from a few rows of text, with no data store and no Docker.
 

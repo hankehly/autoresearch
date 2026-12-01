@@ -7,7 +7,7 @@ Run the tests from the repo root (Docker must be running; no login token is need
     uv run pytest -k proxy               # the tests with "proxy" in their names
     uv run pytest -v                     # one line per test, by name
 
-No test touches data/ or as_of.txt, and none changes agent/, history/ or the ledgers. Each
+No test touches data/ or state/, and none changes agent/. Each
 test file gets an empty data folder of its own (the data_folder fixture below), so a fresh
 checkout needs no `make_data.py` first, and an as-of file of its own that says 2025-12 (the
 as_of_file fixture), so the scores a test expects stay right after the real as-of date has
@@ -68,8 +68,8 @@ def data_folder(tmp_path_factory) -> Iterator[Path]:
 
 @pytest.fixture(scope="module", autouse=True)
 def as_of_file(tmp_path_factory) -> Iterator[Path]:
-    """Give a test file an as-of file of its own, in place of as_of.txt. It says 2025-12,
-    as as_of.txt does on a fresh checkout.
+    """Give a test file an as-of file of its own, in place of state/as_of.txt. It says 2025-12,
+    as state/as_of.txt does on a fresh checkout.
 
     TOY_AS_OF points the loop at the file, and a loop.py that a test starts as a separate
     program follows TOY_AS_OF too, because it inherits it. The judge has no as-of file: it
@@ -83,7 +83,7 @@ def as_of_file(tmp_path_factory) -> Iterator[Path]:
     Yields
     ------
     Path
-        The file. A test that advances the as-of date changes this file, never as_of.txt.
+        The file. A test that advances the as-of date changes this file, never state/as_of.txt.
     """
     path = tmp_path_factory.mktemp("as-of") / "as_of.txt"
     path.write_text("2025-12\n")

@@ -105,7 +105,7 @@ def test_the_judge_scores_the_baseline_on_the_validation_period_with_every_colum
 
     assert scored.returncode == 0, scored.stderr[-300:]
     # 2023-01 to 2025-12 are the toy's own days whatever the settings, and the baseline reads only
-    # the last 7 loads, so its score is the one in ledger.tsv: 5.782.
+    # the last 7 loads, so its score is the one in state/ledger.tsv: 5.782.
     assert json.loads(scored.stdout)["mae"] == 5.782
     print(
         f"\nTIME  scoring the validation period (one year) took {seconds:.1f} seconds: 365 predictions, each with a history of about 6,900 rows by 303 columns"

@@ -26,9 +26,9 @@ The lessons are meant to carry over to real problems like these.
   If the agent submitted it and it won at least `SUBMIT_PCT` (90%) of practice reshuffles,
   `judge/judge.py` compares it with the champion on the validation period, in the model
   sandbox, and it is kept or thrown away.
-- Two ledgers (`ledger.py`): `ledger.tsv` is the full record. `agent/ledger.tsv` is the
+- Two ledgers (`ledger.py`): `state/ledger.tsv` is the full record. `agent/ledger.tsv` is the
   agent's copy, with no number from the validation period.
-- `as_of.txt` holds the as-of date, and only `loop.py` reads it. The judge is told the date
+- `state/as_of.txt` holds the as-of date, and only `loop.py` reads it. The judge is told the date
   and counts the periods back from it: holdout 6 months, validation 12, practice 12, and
   training every earlier month. `loop.py advance` moves the date, by hand, between batches.
 - The data is reached only through `store.py`. No sandbox is shown a month after the as-of
@@ -66,7 +66,7 @@ The lessons are meant to carry over to real problems like these.
   test fails on a written-out date. Everywhere else write dates in ISO 8601 (`2025-12`).
 - `agent/program.md` is filled in with `str.format`: a brace meant to reach the agent as text
   must be doubled (`{{`), and a misspelt name stops the turn.
-- Ruff and pyright skip `agent/model.py` and `history/`: the agent writes those.
+- Ruff and pyright skip `agent/model.py` and `state/history/`: the agent writes those.
 
 ## How Hank likes explanations
 When using math or formulas, give a plain-English interpretation, a small numeric example

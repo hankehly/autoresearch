@@ -43,7 +43,7 @@ pythonpath = [".", "judge"]  # so a test file can `import loop`, `import store` 
 line-length = 100
 # Code the agent wrote, not a human: the champion and every turn's model. The agent's code
 # is judged on its score, not its style, so a kept idea must never fail a style check.
-extend-exclude = ["agent/model.py", "history"]
+extend-exclude = ["agent/model.py", "state/history"]
 # The folders whose files import each other by bare name (`import store`, `import model`).
 src = [".", "judge", "agent", "scripts"]
 

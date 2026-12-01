@@ -12,9 +12,10 @@ It rebuilds two folders from nothing (see store.py for the layout):
                 read these. scripts/ingest.py adds later months, which is how time passes.
 
 We write the recipe ourselves, so we know the best score any model could get
-(scripts/answer_key.py). The days 2023-01-01 to 2025-12-31 are the ones the ledger, history/
-and the findings in docs/findings.md describe, so they must never change, whatever the settings:
-they come from their own random generator, in the same order of draws as always.
+(scripts/answer_key.py). The days 2023-01-01 to 2025-12-31 are the ones the ledger,
+state/history/ and the findings in docs/findings.md describe, so they must never change,
+whatever the settings: they come from their own random generator, in the same order of
+draws as always.
 tests/test_store.py checks them.
 """
 
