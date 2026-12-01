@@ -4,7 +4,7 @@ The loop, the two ledgers, the data store, the sandboxes, the periods, the keep 
 the try count and the simulations. `CLAUDE.md` has the short version. The findings
 cited by number are in `docs/findings.md`.
 
-- `loop.py run N`: each turn copies `lab/` to a temp folder, where a fresh `claude -p` agent
+- `loop.py run N`: each turn copies `agent/` to a temp folder, where a fresh `claude -p` agent
   reads `program.md` and `ledger.tsv`, changes only `model.py` and scores it against the
   champion on the practice period with `practice.py`, which also shows a crash. It finishes with a
   structured reply (idea, lesson, practice numbers, submit or not), which the loop checks
@@ -13,7 +13,7 @@ cited by number are in `docs/findings.md`.
   submitted it and the loop measured at least `SUBMIT_PCT` (90%) of practice reshuffles won,
   `judge/judge.py` compares it with the champion on the validation period, and it is kept or
   thrown away.
-- `lab/program.md` is a template: it names no date. Each turn `brief()` in `loop.py` fills
+- `agent/program.md` is a template: it names no date. Each turn `brief()` in `loop.py` fills
   in the `{names}` (the agent's months, the practice period, the period lengths) and writes
   the result into the workspace. It uses Python's `str.format`, so a brace meant to reach
   the agent as text must be doubled (`{{`), and a misspelt name stops the turn.
@@ -24,7 +24,7 @@ cited by number are in `docs/findings.md`.
   bar. `add()` stops on a verdict that is not in the table.
   `ledger.tsv` at the repo root is the full record, validation scores
   included, and the try count behind the bar comes from its verdicts and its `as_of`
-  column. `lab/ledger.tsv` is the agent's
+  column. `agent/ledger.tsv` is the agent's
   copy, rewritten from it after every turn: practice numbers, verdict and lesson, and no
   number from the validation period. Verdicts: `KEPT` and `thrown away` were judged and count
   as tries; `dropped on practice` (changed, but not submitted or under `SUBMIT_PCT`),

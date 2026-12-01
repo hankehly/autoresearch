@@ -4,7 +4,7 @@ status: accepted
 
 # No code the judge runs is in the agent's folder
 
-The agent scores its own ideas with `lab/practice.py`, which walks the practice period and
+The agent scores its own ideas with `agent/practice.py`, which walks the practice period and
 reshuffles its weeks the way the judge does on the validation period. Those two rules are
 written twice: once in `judge/judge.py`, and once, typed out again, in `practice.py`. We
 decided to keep the second copy rather than put the rules in one file that both the judge
@@ -30,14 +30,15 @@ a copy that drifts fails a test.
 ## Consequences
 
 - A change to the walk or the reshuffle is made in two places: `judge/judge.py` (with
-  `docker/model-sandbox/runner.py`) and `lab/practice.py`. The tests above fail if only one
+  `docker/model-sandbox/runner.py`) and `agent/practice.py`. The tests above fail if only one
   is changed.
 - The practice period's length is a setting in both files (`PRACTICE_MONTHS`) for the same
   reason.
 - Code that never reaches the agent's folder has no such limit. `scripts/loop_sim.py` calls
   the judge's own period rule, reshuffle and bar. It keeps a walk of its own only because
   it scores settings in bulk, not a `model.py`.
-- `lab/check.py`, a crash check on the newest two months, was deleted on 2026-12-01.
+- `check.py` in the agent's folder, a crash check on the newest two months, was deleted on
+  2026-12-01.
   `practice.py` runs the same model on those two months and ten more, and stops with the
   model's own error, so it is the crash check too. On the toy's data `check.py` saved under
   a tenth of a second. If a practice run on real data takes minutes, a quick crash check

@@ -3,8 +3,8 @@
     uv run pytest tests/test_as_of.py
 
 Everything here happens in temporary folders: the test file's own data folder and as-of file
-(see data_folder and as_of_file in conftest.py) and a copy of lab/. So data/, as_of.txt,
-lab/, history/ and the ledgers are never touched. The judge and the model sandbox are the
+(see data_folder and as_of_file in conftest.py) and a copy of agent/. So data/, as_of.txt,
+agent/, history/ and the ledgers are never touched. The judge and the model sandbox are the
 real ones. Only the agent is replaced: a stand-in that changes model.py and returns a reply,
 as Claude Code would, so no login token is needed. About 1 minute.
 
@@ -245,15 +245,15 @@ PERIODS = {
 # --- No date is written into the code or the brief ----------------------------------------
 # The periods come from the as-of date, so a date typed into these files would go stale at the
 # next advance. A written-out date is a four-digit year, or two month names side by side.
-# lab/ledger.tsv is not searched: it is a record, and its as_of column holds months.
+# agent/ledger.tsv is not searched: it is a record, and its as_of column holds months.
 
 MONTH = "(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)"
 WRITTEN_DATE = re.compile(rf"\b(?:19|20)\d\d\b|\b{MONTH}\W{{0,3}}{MONTH}\b")
 
 
-def test_no_written_out_date_in_loop_py_judge_lab_or_docker():
+def test_no_written_out_date_in_loop_py_judge_agent_or_docker():
     searched = [ROOT / "loop.py"]
-    for folder in ("judge", "lab", "docker"):
+    for folder in ("judge", "agent", "docker"):
         # the code, the brief and the sandboxes' files. Nothing else: a stray file that isn't text would stop the search
         searched += [
             path
@@ -385,17 +385,19 @@ def test_the_judge_stops_with_one_line_if_the_store_has_no_month_before_the_prac
     assert "before the practice period, 2023-01 to 2023-12" in stopped
 
 
-# --- A temporary lab for the loop to work on, and a stand-in for the agent -----------------
+# --- A temporary agent folder for the loop to work on, and a stand-in for the agent --------
 
 PRACTICE = ("practice_champion", "practice", "practice_wins")
 VALIDATION = ("val_mae", "win_pct", "bar_pct")
 
 
 @pytest.fixture(scope="module")
-def lab(tmp_path_factory) -> Iterator[None]:
-    """Point the loop at a temporary lab, history and ledgers, with the baseline as model.py.
+def agent_folder(tmp_path_factory) -> Iterator[None]:
+    """Point the loop at a temporary agent folder, history and ledgers.
 
-    The loop's folders are pointed at copies, so the real lab/, history/ and ledgers stay
+    The baseline is its model.py.
+
+    The loop's folders are pointed at copies, so the real agent/, history/ and ledgers stay
     as they are. They point back when the test file is done.
 
     Parameters
@@ -405,14 +407,14 @@ def lab(tmp_path_factory) -> Iterator[None]:
     """
     folder = tmp_path_factory.mktemp("loop")
     with pytest.MonkeyPatch.context() as patch:  # undoes its changes when the test file is done
-        patch.setattr(loop, "LAB", folder / "lab")
+        patch.setattr(loop, "AGENT_FOLDER", folder / "agent")
         patch.setattr(loop, "HISTORY", folder / "history")
         patch.setattr(loop, "LEDGER", folder / "ledger.tsv")
-        patch.setattr(loop, "AGENT_LEDGER", folder / "lab" / "ledger.tsv")
-        loop.LAB.mkdir()
+        patch.setattr(loop, "AGENT_LEDGER", folder / "agent" / "ledger.tsv")
+        loop.AGENT_FOLDER.mkdir()
         for name in ("program.md", "practice.py"):
-            shutil.copy(ROOT / "lab" / name, loop.LAB / name)
-        (loop.LAB / "model.py").write_text(BASELINE)
+            shutil.copy(ROOT / "agent" / name, loop.AGENT_FOLDER / name)
+        (loop.AGENT_FOLDER / "model.py").write_text(BASELINE)
         yield
 
 
@@ -518,7 +520,7 @@ def in_agent_sandbox(work, *command) -> str:
     # pytest makes its folders readable by you alone. On Linux the sandbox's user is not you
     # (Docker on a Mac lets it in anyway), so let others read this one.
     work.chmod(0o755)
-    shutil.copy(ROOT / "lab" / "practice.py", work / "practice.py")
+    shutil.copy(ROOT / "agent" / "practice.py", work / "practice.py")
     (work / "champion.py").write_text(REGRESSION)
     (work / "model.py").write_text(WITH_YESTERDAY)
     ran = subprocess.run(
@@ -546,22 +548,22 @@ def in_agent_sandbox(work, *command) -> str:
 
 
 @pytest.fixture(scope="module")
-def turn_1(judge_stopped, lab) -> dict:
+def turn_1(judge_stopped, agent_folder) -> dict:
     """Start the ledgers (loop.start()) and play turn 1: the regression, under 2025-12.
 
     Parameters
     ----------
     judge_stopped : dict
         The step before: the as-of date is 2025-12 again.
-    lab : None
-        The temporary lab.
+    agent_folder : None
+        The temporary agent folder.
 
     Returns
     -------
     dict
         "row", turn 1's row in the full ledger; "rows", the full ledger; "agent_ledger", the
         lines of the agent's copy; "brief", the program.md in the agent's workspace; and
-        "template", lab/program.md itself.
+        "template", agent/program.md itself.
     """
     loop.start()
     row, brief = play(REGRESSION)
@@ -570,7 +572,7 @@ def turn_1(judge_stopped, lab) -> dict:
         "rows": ledger.read(loop.LEDGER),
         "agent_ledger": agent_ledger(),
         "brief": brief,
-        "template": (loop.LAB / "program.md").read_text(),
+        "template": (loop.AGENT_FOLDER / "program.md").read_text(),
     }
 
 
@@ -602,7 +604,7 @@ def test_the_brief_in_the_workspace_has_its_dates_filled_in(turn_1):
     assert [line for line in brief.splitlines() if "{" in line] == []  # no {name} is left unfilled
 
 
-def test_lab_program_md_itself_is_a_template_and_names_no_date(turn_1):
+def test_agent_program_md_itself_is_a_template_and_names_no_date(turn_1):
     assert "{data_first} to {data_last}" in turn_1["template"]
 
 
@@ -696,10 +698,10 @@ def advances_cut_short(six_months_arrived, as_of_file) -> dict:
     """
     seen: dict[str, Any] = {"before": files_an_advance_writes(as_of_file)}
 
-    (loop.LAB / "model.py").write_text(CRASHES)
+    (loop.AGENT_FOLDER / "model.py").write_text(CRASHES)
     seen["crashed"] = stops(loop.advance)
     seen["after_crashed"] = files_an_advance_writes(as_of_file)
-    (loop.LAB / "model.py").write_text(REGRESSION)
+    (loop.AGENT_FOLDER / "model.py").write_text(REGRESSION)
 
     def interrupted_while_measuring(as_of) -> dict[str, float]:
         """Stands in for loop.champion_scores() when Ctrl-C arrives while the champion is measured."""
@@ -760,7 +762,7 @@ def advanced_to_2026_06(advances_cut_short, as_of_file) -> dict:
     dict
         "stopped", the line the advance stopped with ("" if it ran to the end); "as_of", the
         text of the as-of file; "periods", what `judge.py periods` printed; "rows", the full
-        ledger; "agent_ledger", the lines of the agent's copy; and "champion", lab/model.py.
+        ledger; "agent_ledger", the lines of the agent's copy; and "champion", agent/model.py.
     """
     stopped = stops(loop.advance)
     return {
@@ -769,7 +771,7 @@ def advanced_to_2026_06(advances_cut_short, as_of_file) -> dict:
         "periods": periods(loop.read_as_of()),
         "rows": ledger.read(loop.LEDGER),
         "agent_ledger": agent_ledger(),
-        "champion": (loop.LAB / "model.py").read_text(),
+        "champion": (loop.AGENT_FOLDER / "model.py").read_text(),
     }
 
 
@@ -1105,13 +1107,13 @@ def after_reset(holdout_printed, as_of_file) -> dict:
     -------
     dict
         "as_of", the text of the as-of file; "newest", the store's newest month; "model",
-        lab/model.py; and "left_behind", which of the ledgers and history/ still exist.
+        agent/model.py; and "left_behind", which of the ledgers and history/ still exist.
     """
     loop.reset()
     return {
         "as_of": as_of_file.read_text(),
         "newest": store.months()[-1],
-        "model": (loop.LAB / "model.py").read_text(),
+        "model": (loop.AGENT_FOLDER / "model.py").read_text(),
         "left_behind": [
             path.name for path in (loop.LEDGER, loop.AGENT_LEDGER, loop.HISTORY) if path.exists()
         ],
@@ -1155,13 +1157,13 @@ def advanced_with_no_ledger(after_reset, as_of_file) -> dict:
         the second advance stopped with ("" if it ran to the end), and "rows", the full
         ledger after it. "as_of_after_reset", the as-of file after the reset that follows.
     """
-    (loop.LAB / "model.py").write_text(CRASHES)
+    (loop.AGENT_FOLDER / "model.py").write_text(CRASHES)
     seen = {
         "crashed": stops(loop.advance),
         "left_behind": [path.name for path in (loop.LEDGER, loop.AGENT_LEDGER) if path.exists()],
         "as_of_after_crashed": as_of_file.read_text(),
     }
-    (loop.LAB / "model.py").write_text(BASELINE)
+    (loop.AGENT_FOLDER / "model.py").write_text(BASELINE)
 
     seen["stopped"] = stops(loop.advance)
     seen["rows"] = ledger.read(loop.LEDGER)

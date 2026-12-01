@@ -17,16 +17,16 @@ new detail goes into one of them.
 Hank wants AI agents to run the iterative research and model-building for predictive
 problems that use traditional ML, such as next-day electricity load and horse racing. This
 folder is the smallest working version: a made-up town's daily electricity use, an agent that
-improves `lab/model.py` one idea per turn, and a frozen judge that decides what's kept.
+improves `agent/model.py` one idea per turn, and a frozen judge that decides what's kept.
 The lessons are meant to carry over to real problems like these.
 
 ## The loop in short
-- `loop.py run N`: each turn, a fresh agent in the agent sandbox changes `lab/model.py` and
-  scores it on the practice period with `lab/practice.py`. The loop then measures it itself.
+- `loop.py run N`: each turn, a fresh agent in the agent sandbox changes `agent/model.py` and
+  scores it on the practice period with `agent/practice.py`. The loop then measures it itself.
   If the agent submitted it and it won at least `SUBMIT_PCT` (90%) of practice reshuffles,
   `judge/judge.py` compares it with the champion on the validation period, in the model
   sandbox, and it is kept or thrown away.
-- Two ledgers (`ledger.py`): `ledger.tsv` is the full record. `lab/ledger.tsv` is the
+- Two ledgers (`ledger.py`): `ledger.tsv` is the full record. `agent/ledger.tsv` is the
   agent's copy, with no number from the validation period.
 - `as_of.txt` holds the as-of date, and only `loop.py` reads it. The judge is told the date
   and counts the periods back from it: holdout 6 months, validation 12, practice 12, and
@@ -57,16 +57,16 @@ The lessons are meant to carry over to real problems like these.
 
   | If you change | Change with it |
   |---|---|
-  | The judge's walk or reshuffle | `lab/practice.py` (tests compare the two) and `errors()` in `scripts/loop_sim.py` (no test compares them) |
-  | `PRACTICE_MONTHS` in the judge | The same setting in `lab/practice.py` |
+  | The judge's walk or reshuffle | `agent/practice.py` (tests compare the two) and `errors()` in `scripts/loop_sim.py` (no test compares them) |
+  | `PRACTICE_MONTHS` in the judge | The same setting in `agent/practice.py` |
   | The numpy, pandas or pyarrow version | `pyproject.toml` and both sandbox Dockerfiles |
 
 - No code the judge runs goes in the agent's folder (`docs/adr/0003`).
-- In `loop.py`, `judge/`, `lab/` and `docker/`, write periods as rules, never as dates: a
+- In `loop.py`, `judge/`, `agent/` and `docker/`, write periods as rules, never as dates: a
   test fails on a written-out date. Everywhere else write dates in ISO 8601 (`2025-12`).
-- `lab/program.md` is filled in with `str.format`: a brace meant to reach the agent as text
+- `agent/program.md` is filled in with `str.format`: a brace meant to reach the agent as text
   must be doubled (`{{`), and a misspelt name stops the turn.
-- Ruff and pyright skip `lab/model.py` and `history/`: the agent writes those.
+- Ruff and pyright skip `agent/model.py` and `history/`: the agent writes those.
 
 ## How Hank likes explanations
 When using math or formulas, give a plain-English interpretation, a small numeric example

@@ -7,7 +7,7 @@ Run the tests from the repo root (Docker must be running; no login token is need
     uv run pytest -k proxy               # the tests with "proxy" in their names
     uv run pytest -v                     # one line per test, by name
 
-No test touches data/ or as_of.txt, and none changes lab/, history/ or the ledgers. Each
+No test touches data/ or as_of.txt, and none changes agent/, history/ or the ledgers. Each
 test file gets an empty data folder of its own (the data_folder fixture below), so a fresh
 checkout needs no `make_data.py` first, and an as-of file of its own that says 2025-12 (the
 as_of_file fixture), so the scores a test expects stay right after the real as-of date has

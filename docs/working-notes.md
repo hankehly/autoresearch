@@ -36,7 +36,7 @@ checks in full. `CLAUDE.md` has the short version.
 
   The rules, and each rule left out with its reason, are in `pyproject.toml` (`[tool.ruff]`,
   `[tool.pyright]`), `.hadolint.yaml` and `.gitleaks.toml`. Ruff and pyright skip
-  `lab/model.py` and `history/`: the agent writes those, and a kept idea must never fail a
+  `agent/model.py` and `history/`: the agent writes those, and a kept idea must never fail a
   style check. Three docker argument lists sit between `# fmt: off` and `# fmt: on`, so each
   setting keeps its reason beside it. The actions in `ci.yml` are pinned to commit hashes:
   to update one, change the hash and the version in the comment beside it.
@@ -65,20 +65,21 @@ checks in full. `CLAUDE.md` has the short version.
   that file, turn 1 (kept) and turn 11 (a crash in the judge's run) are handed the real judge
   and use the model sandbox. The other 12 turns are handed a stand-in judge with fixed,
   made-up answers: they prove the loop's rules, not the judge.
-- `lab/practice.py` carries its own copy of the judge's walk and reshuffle, typed out again,
+- `agent/practice.py` carries its own copy of the judge's walk and reshuffle, typed out again,
   because no code the judge runs is ever in the agent's workspace (reasons in
   `docs/adr/0003`). Its practice period is the newest 12 months mounted at
   `/data` (`PRACTICE_MONTHS`, the same setting as the judge's). Change them together;
   `tests/test_loop.py` checks that they print the same numbers, and `tests/test_as_of.py`
   checks it again after an advance. It is the agent's crash check too: a model that fails
-  stops it with the model's own error. A separate `lab/check.py` did that until 2026-12-01.
+  stops it with the model's own error. A separate `check.py` in the agent's folder did that
+  until 2026-12-01.
 - If you change `periods()` in `judge/judge.py` or the judge's command line, run
   `tests/test_periods.py` first: under a second, with no data store, and it passes with
   Docker stopped. It holds the periods table in `docs/how-it-works.md`, checked from dates
   typed into the test.
 - If you change the periods, `advance`, `reset`, `holdout` or the brief's template, run
-  `tests/test_as_of.py` (about 1 minute; a temporary store, as-of file and lab). It also
-  searches `loop.py`, `judge/`, `lab/` and `docker/` for written-out dates and fails if it
+  `tests/test_as_of.py` (about 1 minute; a temporary store, as-of file and agent folder). It also
+  searches `loop.py`, `judge/`, `agent/` and `docker/` for written-out dates and fails if it
   finds one: write periods as rules there, and dates in ISO 8601 (`2025-12`) everywhere else.
 - If you change `store.py`, `scripts/make_data.py` or `scripts/ingest.py`, run
   `tests/test_store.py` (about 30 s). It holds the SHA-256 of the old `judge/full_data.csv`,
@@ -86,6 +87,6 @@ checks in full. `CLAUDE.md` has the short version.
   20-year, 303-column store; run it with `-s` to see the time printed (about 12 s for the
   validation period, one year).
 - A model gets its `history` without a copy being made (pandas copy-on-write, switched on
-  in `runner.py` and `lab/practice.py`). Writing to `history` is safe: the
+  in `runner.py` and `agent/practice.py`). Writing to `history` is safe: the
   next call still sees the original table. Known cost that stays: the runner rebuilds its
   table once per revealed day.
