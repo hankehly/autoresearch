@@ -5,6 +5,19 @@ what is kept. This glossary fixes the words used for the data and how it moves o
 
 ## Language
 
+### The task
+
+**Task**:
+One thing to predict, together with its data and its rule for what is known when a
+prediction is made. Each task has its own ledger. The made-up town's daily electricity use
+is one task.
+_Avoid_: problem, use case, dataset, project
+
+**Prediction time**:
+The moment by which a day's prediction must be finished. A model may use only what is known
+by then.
+_Avoid_: send time, decision time, cutoff, deadline
+
 ### Models
 
 **Baseline**:
@@ -56,6 +69,15 @@ _Avoid_: k, number of ideas
 **Bundle**:
 Several ideas submitted together as one try.
 _Avoid_: batch, stack, combination
+
+**Margin of error**:
+How much of a measured gain could be chance, at the bar the idea is judged against. An idea
+is kept when its gain is bigger than its margin of error.
+_Avoid_: luck, chance, noise
+
+**False positive**:
+An idea the judge kept that is not truly better than the champion it replaced.
+_Avoid_: lucky keep, fluke
 
 **Holdout score**:
 A model's average miss on the holdout period.
