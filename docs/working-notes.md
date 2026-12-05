@@ -10,6 +10,15 @@ checks in full. `CLAUDE.md` has the short version.
 - A fresh checkout has no data: run `uv run tasks/town/scripts/make_data.py --task tasks/town` once. It
   makes the same days every time, and `loop.py` and `judge.py` stop with one line asking for
   it if the store is missing.
+- The TEPCO task's store is built from the internet, by hand:
+  `uv run tasks/tepco/scripts/fetch.py --task tasks/tepco` (about 60 downloads and 2 minutes
+  the first time; later, one for the temperatures and one for each month that has ended).
+  It stops with one line if a source cannot give a whole month, for example when TEPCO
+  answers 404 for a month it has not published. The months before that one stay written.
+  It downloads with `curl`, not Python's `urllib`: on 2026-12-05 Python could not check the
+  certificate of the Cabinet Office's site on Hank's Mac (its list of trusted certificates
+  was too old), and `curl`, which uses the Mac's Keychain, could.
+  `tasks/tepco/README.md` has the columns and the sources.
 - Every command that works on a task needs `--task` and the task's folder. There is no
   default, and no environment variable names one: a command given no task, or a folder that
   is not there, stops with one line. The tests use this: each test file gets a temporary
@@ -127,6 +136,16 @@ checks in full. `CLAUDE.md` has the short version.
   so the days 2023-01-01 to 2025-12-31 can't change unnoticed. `tests/test_size.py` scores a
   20-year, 303-column store; run it with `-s` to see the time printed (about 12 s for the
   validation period, one year).
+- If you change `tasks/tepco/scripts/fetch.py`, run `tests/test_tepco.py` (about 2 s). It
+  reads made-up files in TEPCO's two layouts, typed into the test in Shift-JIS, and builds
+  a store in a temporary task folder from stand-in sites: `build()` is handed the function
+  it downloads with. It checks that only whole months are written, that a later run
+  changes no month and asks only for the new one, that a file with a day missing is not
+  kept, and that TEPCO's forecast stays outside the store. The test file makes `curl` fail
+  for itself, so no test can download anything, and it passes with Docker stopped. The real files are not tested: after a
+  change, run the command above by hand on a copy of the task's folder with an empty
+  `data/`. `fetch.py` is on pytest's path, pyright's `extraPaths` and ruff's `src`
+  (`pyproject.toml`), so the test can `import fetch`.
 - A model gets its `history` without a copy being made (pandas copy-on-write, switched on
   in `runner.py` and `agent/practice.py`). Writing to `history` is safe: the
   next call still sees the original table. Known cost that stays: the runner rebuilds its

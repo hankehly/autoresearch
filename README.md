@@ -5,7 +5,9 @@ The smallest working version of an agent research loop, with guards against over
 A task is one thing to predict, and it is a folder. The made-up town is the first task,
 `tasks/town`. Every command is told which task it works on, with `--task tasks/town`: there is
 no default (`docs/adr/0004-a-task-is-a-folder-in-one-repo.md`). A task's folder may also sit
-outside this repo.
+outside this repo. The second task, `tasks/tepco`, is each day's peak electricity demand in
+the Tokyo area, from published files. So far it has its settings and its data store
+(`tasks/tepco/README.md`).
 
     tasks/      one folder per task
       town/     the made-up town:
@@ -37,6 +39,21 @@ outside this repo.
                   loop_sim.py    simulates whole batches of 300 ideas, in one batch or over 12
                                  batches with advances, and checks every keep against the truth
                   bundle_sim.py  tests whether small changes add up when submitted together
+      tepco/    each day's peak electricity demand in the Tokyo area. So far:
+        task.toml  its settings: the target column (peak), its unit (GW) and periods of
+                   6, 12 and 12 months
+        README.md  how its store is built, what each column holds and where the data
+                   comes from
+        data/   not in git; `uv run tasks/tepco/scripts/fetch.py --task tasks/tepco` builds it:
+                store/      the data store, month=2021-04/part.parquet onward (date, peak,
+                            three forecast temperatures, holiday)
+                reference/  TEPCO's own forecast of each day's peak, kept outside the
+                            store so that no sandbox is shown it
+                downloads/  the files as they were downloaded, so none is asked for twice
+        scripts/
+                  fetch.py   downloads TEPCO's hourly values, Open-Meteo's earlier
+                             forecasts and the list of public holidays, and adds every
+                             whole month the store lacks
     agent/      what every task's agent is shown: practice.py (scores a change on the practice
                 period, and shows a crash) and rules.md (the loop's rules: the agent's files,
                 how it is judged, the steps of a turn). Each turn the loop puts the rules
@@ -88,6 +105,9 @@ outside this repo.
                 test_size.py       scores a 20-year, 303-column store (about 30 seconds)
                 test_pins.py       proves the Mac and both sandboxes install the same numpy,
                                    pandas and pyarrow (under a second)
+                test_tepco.py      proves the TEPCO task's fetch script reads TEPCO's two
+                                   file layouts and builds its store a whole month at a
+                                   time, from made-up files with no network (about 2 seconds)
     .github/    GitHub runs the tests and the code checks on every pull request and every push to main
     docs/       the diagrams below; the notes CLAUDE.md points to (how-it-works.md,
                 findings.md, open-threads.md, working-notes.md, research.md); and adr/:
@@ -167,6 +187,7 @@ Needs Docker Desktop (running), Claude Code and [uv](https://docs.astral.sh/uv/)
     uv run tasks/town/scripts/loop_sim.py           # simulated batches of 300 ideas, no agent needed (about 5 minutes)
     uv run tasks/town/scripts/loop_sim.py advance   # the same 300 ideas over 12 batches with advances (about 16 minutes)
     uv run tasks/town/scripts/bundle_sim.py         # whether ten small changes add up when submitted together (about 30 seconds)
+    uv run tasks/tepco/scripts/fetch.py --task tasks/tepco   # build the TEPCO task's store from published files, or add the months that have ended since (about 60 downloads the first time)
 
 Every command that works on a task stops with one line if `--task` is left out, or names a
 folder that is not there. `build` and the two simulations work on no task: the simulations

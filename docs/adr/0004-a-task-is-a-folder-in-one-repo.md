@@ -40,6 +40,7 @@ that folder, and is run the same way with that path.
 - The framework imports nothing from `tasks/`.
 - The automatic tests run on the town only, because its data is made in seconds and needs
   no network. A task whose data comes from outside is checked by a command run by hand.
+  The code that reads its files may still be tested, on made-up files with no network.
 - This repo is public, so everything committed under `tasks/` is public. A private task
   lives outside it, as in the example above.
 - A private task's ledger does not record which version of the framework produced it. Add

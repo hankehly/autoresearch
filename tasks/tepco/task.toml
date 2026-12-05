@@ -1,0 +1,15 @@
+# The TEPCO task's settings: each day's peak electricity demand in the Tokyo area. A folder
+# is a task when it has this file. So far the task has these settings and its data store:
+# README.md, beside this file, says how the store is built.
+
+# The column a model predicts: the highest of the day's 24 hourly average demands. Every
+# other column of the data store is an input. scripts/fetch.py gives the column this name.
+target = "peak"
+# The target's unit. It is used in printed text only: no number depends on it.
+unit = "GW"
+
+# How long each period is, in months, counted back from the as-of date as for every task
+# (docs/how-it-works.md). They are fixed once the ledger is started.
+holdout_months = 6
+validation_months = 12
+practice_months = 12

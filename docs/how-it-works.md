@@ -27,7 +27,8 @@ cited by number are in `docs/findings.md`.
   A task's scripts may import the framework: the town's put the repo root on Python's path,
   three folders up from their own file. The other way round is not allowed: no Python file
   outside `tasks/` and `tests/` imports from a task's folder, and `tests/test_task.py` fails
-  if one does. The tests are not searched: they run the town's scripts as programs.
+  if one does. The tests are not searched: they run the town's scripts as programs, and
+  `tests/test_tepco.py` imports the TEPCO task's `fetch.py` to read made-up files with it.
 - `loop.py run N --task tasks/town`: each turn puts the agent's five files in a temp folder
   (`practice.py` with `settings.json`, and the task's brief, champion and ledger), where a
   fresh `claude -p` agent reads `program.md` and `ledger.tsv`, changes only `model.py` and
@@ -78,6 +79,16 @@ cited by number are in `docs/findings.md`.
   `uv run tasks/town/scripts/ingest.py --through 2026-06 --task tasks/town` moves later
   months from the future into the store: whole months, never changing one already there.
   Nothing reads a month after the as-of date, and no sandbox is shown one.
+- The TEPCO task's store (`tasks/tepco`: each day's peak electricity demand in the Tokyo
+  area) is built from published files. `uv run tasks/tepco/scripts/fetch.py --task tasks/tepco`
+  adds every whole month the store lacks, from 2021-04 to the newest month that has ended,
+  and never changes a month already there: it is this task's `make_data.py` and `ingest.py`
+  in one. A row holds the day's peak (the target, in GW) and inputs known at the
+  prediction time, 10:00 the day before: the temperatures as forecast 48 hours before each
+  hour, and a holiday flag. TEPCO's own forecast of each peak goes to `data/reference/`,
+  beside the store: a sandbox is shown month folders of `data/store/` and nothing else, so
+  it can never be an input. `tasks/tepco/README.md` has the columns, the sources and what
+  was checked by hand. The task has no brief, baseline or as-of date yet.
 - Isolation (`docker/`). The host runs only code a human wrote (`loop.py`, `judge.py`) and
   holds the whole data store. The agent works in the agent sandbox, a container that sees
   only the turn's temp folder and, read-only at `/data`, the month folders up to the end of
