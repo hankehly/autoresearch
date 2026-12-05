@@ -5,7 +5,11 @@ What is undecided or unproven. The findings cited by number are in `docs/finding
 - The judge's limit (finding 9): under as-of date 2025-12 it can certify no gain that is
   left in this town. Measure the smallest gain a judge can certify before running batches,
   here and on the real data, and try a longer validation period: the pretend future has
-  the months, after an advance.
+  the months, after an advance. Since issue #32 the loop prints and records each judged
+  idea's margin of error, which is that measurement for one idea at its own bar. The
+  town's ledger has none yet: its 16 judged rows were written before. Unproven: how many
+  judged ideas it takes before the margins in a ledger say whether a validation period is
+  long enough, since a margin read off one period is rough itself.
 - Practice-period bundles: the agent already submits them without being asked (finding 9),
   and the best one (turn 33) holds turn 3's real gain and was still thrown away. Open: no
   rule says how a bundle of pieces that were each judged alone should count as a try.

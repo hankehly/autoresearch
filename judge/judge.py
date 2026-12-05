@@ -267,20 +267,92 @@ def re_deals(blocks) -> np.ndarray:
     return np.random.default_rng(0).integers(0, blocks, size=(RESHUFFLES, blocks))
 
 
-def win_share(old, new) -> float:
-    """Re-deal the period's weeks 10,000 times and return the share the new model wins.
+def re_dealt_gains(old, new) -> np.ndarray:
+    """Re-deal the period's weeks 10,000 times and return the new model's gain in each re-deal.
 
     A re-deal draws as many weeks as the period has (weeks() above), some twice and some not
-    at all. The new model wins a re-deal when its average miss is the lower one.
+    at all. The gain in a re-deal is the old model's average miss over the days drawn, minus
+    the new model's: above zero where the new model is the better one.
     Whole weeks move together because neighbouring days share weather.
-    agent/practice.py carries a copy of this function, weeks() and re_deals(). Change them
-    together. The town's simulation (tasks/town/scripts/loop_sim.py) calls this function itself.
+    The verdict (win_share()) and the margin of error (margin_of_error()) are two readings
+    of these gains.
+    win_share() in agent/practice.py is a copy of this function and win_share() below, in
+    one, and it carries copies of weeks() and re_deals() too. Change them together.
+
+    Parameters
+    ----------
+    old : np.ndarray
+        The old model's miss on each day of the period, oldest day first.
+    new : np.ndarray
+        The new model's, on the same days.
+
+    Returns
+    -------
+    np.ndarray
+        One gain per re-deal, in the task's unit.
     """
     week, blocks = weeks(len(old)), len(old) // 7
     picks = re_deals(blocks)
-    gaps = np.bincount(week, weights=new - old, minlength=blocks)
+    gaps = np.bincount(week, weights=old - new, minlength=blocks)
     days = np.bincount(week, minlength=blocks)
-    return float((gaps[picks].sum(axis=1) / days[picks].sum(axis=1) < 0).mean())
+    return gaps[picks].sum(axis=1) / days[picks].sum(axis=1)
+
+
+def win_share(old, new) -> float:
+    """Re-deal the period's weeks 10,000 times and return the share the new model wins.
+
+    The new model wins a re-deal when its average miss is the lower one: when its gain
+    there (re_dealt_gains() above) is above zero.
+    The town's simulation (tasks/town/scripts/loop_sim.py) calls this function itself.
+
+    Parameters
+    ----------
+    old : np.ndarray
+        The old model's miss on each day of the period, oldest day first.
+    new : np.ndarray
+        The new model's, on the same days.
+
+    Returns
+    -------
+    float
+        The share, from 0 to 1.
+    """
+    return float((re_dealt_gains(old, new) > 0).mean())
+
+
+def margin_of_error(old, new, bar) -> float:
+    """Work out how much of an idea's measured gain could be chance, at a bar.
+
+    It is a second reading of the re-deals the verdict counts. Line the 10,000 re-dealt
+    gains up, smallest first. At a 95% bar, take the gain that 9,500 of them reach: only 5%
+    fall below it. The margin of error is the measured gain minus that one.
+
+    Read "gain ± margin" as: chance alone could have added this much to the gain. A gain
+    bigger than its margin is still above zero in the bar's share of the re-deals, which is
+    what the verdict counts. So an idea is kept exactly when its gain is bigger than its
+    margin of error, and the two numbers say how close it came.
+
+    Parameters
+    ----------
+    old : np.ndarray
+        The champion's miss on each day of the period, oldest day first.
+    new : np.ndarray
+        The idea's, on the same days.
+    bar : float
+        The share of re-deals the idea must win, from 0.95 up to almost 1 (bar() below).
+
+    Returns
+    -------
+    float
+        The margin of error, in the task's unit. It grows with the bar.
+    """
+    gains = np.sort(re_dealt_gains(old, new))  # smallest first
+    # The fewest re-deals an idea can win and clear the bar. It is found with compare()'s own
+    # comparison, a share against the bar, so both readings stand on one count: working it
+    # out as (1 - bar) x 10,000 is one re-deal off for the 4th idea, the 20th and the 100th.
+    needed = int(np.argmax(np.arange(RESHUFFLES + 1) / RESHUFFLES >= bar))
+    reached = gains[RESHUFFLES - needed]  # `needed` of the re-deals gain this much or more
+    return float(old.mean() - new.mean() - reached)
 
 
 def bar(number) -> float:
@@ -308,7 +380,9 @@ def compare(store_folder, champion_path, candidate_path, number, months, target)
     """Give the verdict on the validation period.
 
     An idea is kept only if its average miss is the lower one in at least bar(number) of the
-    re-deals.
+    re-deals. The verdict comes from that count alone. The gain and its margin of error are
+    reported beside it, so a person can see how close the idea came: it is kept exactly when
+    its gain is the bigger of the two (margin_of_error() above).
 
     Parameters
     ----------
@@ -329,18 +403,24 @@ def compare(store_folder, champion_path, candidate_path, number, months, target)
     -------
     dict
         "champion_mae" and "candidate_mae", the two average misses in the task's unit.
+        "gain", the champion's average miss minus the idea's, and "margin", the gain's
+        margin of error at the idea's bar, in the same unit. Each of the four is rounded to
+        three decimals by itself. So a call closer than that can show the same number for
+        the gain and the margin, and the gain can be 0.001 off the two misses shown.
         "win_pct", the share of re-deals the idea won, and "bar_pct", the share it needed,
         both in %. "keep", the verdict.
     """
     old = daily_misses(store_folder, champion_path, months, target)
     new = daily_misses(store_folder, candidate_path, months, target)
-    share = win_share(old, new)
+    share, must_win = win_share(old, new), bar(number)
     return {
         "champion_mae": round(float(old.mean()), 3),
         "candidate_mae": round(float(new.mean()), 3),
+        "gain": round(float(old.mean() - new.mean()), 3),
+        "margin": round(margin_of_error(old, new, must_win), 3),
         "win_pct": round(100 * share, 2),
-        "bar_pct": round(100 * bar(number), 2),
-        "keep": share >= bar(number),
+        "bar_pct": round(100 * must_win, 2),
+        "keep": share >= must_win,
     }
 
 

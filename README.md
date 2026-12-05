@@ -93,6 +93,9 @@ the Tokyo area, from published files. So far it has its settings and its data st
                                    it is told, for the town's lengths and others, from dates
                                    typed into the test (under a second; it passes with Docker
                                    stopped)
+                test_margin.py     proves an idea is kept exactly when its gain is bigger than
+                                   its margin of error, from misses made up in the test (about
+                                   a second; it passes with Docker stopped)
                 test_sandboxes.py  proves the isolation holds (about 30 seconds)
                 test_ledger.py     proves the ledger's rules from rows typed into the test: what
                                    each verdict means, and that old tries count for less after
@@ -264,7 +267,7 @@ every turn without the validation columns
 (`ledger.py` holds both formats, and one table of the verdicts and what each one means):
 
     full ledger    turn, as_of, idea, practice_champion, practice, practice_wins,
-                   val_mae, win_pct, bar_pct, verdict, lesson, reply_check
+                   val_mae, win_pct, bar_pct, verdict, lesson, reply_check, margin
     agent's copy   turn, as_of, idea, practice_champion, practice, practice_wins, verdict, lesson
 
 The agent sees practice numbers, which come from months it already has, and the judge's
@@ -282,6 +285,11 @@ reply (its idea, a lesson, the numbers `practice.py` printed, and whether to sub
 the loop checks against a JSON schema. `reply_check` records whether the agent's practice
 numbers match the loop's: `ok`, `practice mismatch`, `not run` (the agent reported none), or
 `-` when the loop had nothing to compare them with.
+
+`margin` is the margin of error of a judged idea's gain (see "The keep rule"). It is
+measured on the validation period, so it is not in the agent's copy. It is the last column
+because it is the newest: rows written before it existed, the example run's among them, have
+one cell fewer and are never measured again.
 
     verdict              when                                                        a try?
     KEPT                 judged, and cleared the bar                                 yes
@@ -366,6 +374,24 @@ re-deals. So the 1st idea must win 95%, the 10th 99.5%, the 100th 99.95%.
 Added up over a batch of 300 ideas, that keeps the expected number of false positives below
 one.
 Whole weeks are re-dealt together because neighbouring days share weather.
+
+For each judged idea the loop prints how close it came:
+
+    Gain 0.068 ± 0.141 MWh at the 99.69% bar: thrown away
+
+The first number is the gain: the champion's average miss on the validation period minus
+the idea's. The second is the gain's margin of error: how much of the gain could be chance,
+at the bar this idea is judged against. It is the ± of an opinion poll, which says how far
+the result could move if other people had been asked. This one says how far the gain could
+move if other weeks had been scored. An idea is kept exactly when its gain is bigger than its
+margin of error.
+
+The margin is read off the same 10,000 re-deals: it is the measured gain, minus the gain that
+the bar's share of the re-deals reach. Turn 33 of the example run, at a 95% bar: the gain is
+0.068 MWh, and 9,500 of the re-deals gain -0.019 MWh or more, so the margin is
+0.068 + 0.019 = 0.087 MWh. At its own bar, 99.69%, it is 0.141. The margin goes into the full
+ledger. If good ideas keep losing to margins far bigger than their gains, the validation
+period is too short for the task (`docs/how-it-works.md` has the rule and the town's numbers).
 
 A try counts 1 until the next advance. An advance replaces some of the validation months
 the try was judged on, and from then on the try counts for the share of them that is left

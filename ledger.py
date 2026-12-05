@@ -40,8 +40,13 @@ COLUMNS = [
     "verdict",
     "lesson",
     "reply_check",
+    # The margin of error of a judged idea's gain, at its bar (margin_of_error() in judge.py).
+    # It is measured on the validation period, like val_mae, win_pct and bar_pct. A new column
+    # goes last: a row written before it existed is then a row with one cell fewer, which
+    # read() gives a "-", so no old row is written again.
+    "margin",
 ]
-# The agent's ledger: the same rows without the three validation columns and reply_check.
+# The agent's ledger: the same rows without the four validation columns and reply_check.
 AGENT_COLUMNS = [
     "turn",
     "as_of",
@@ -95,18 +100,22 @@ def read(path) -> list[dict[str, str]]:
     -------
     list[dict[str, str]]
         One row per line after the header, oldest first. Each row gives its cells by column
-        name, every cell as text.
+        name, every cell as text. A row written before the newest columns existed has "-"
+        in them, as a cell with nothing in it does.
     """
     lines = Path(path).read_text().strip().splitlines()[1:]
-    # strict=False: a row whose last cells are empty has fewer cells than there are columns
-    return [dict(zip(COLUMNS, line.split("\t"), strict=False)) for line in lines]
+    empty = dict.fromkeys(COLUMNS, "-")
+    # strict=False: an old row has fewer cells than there are columns
+    return [empty | dict(zip(COLUMNS, line.split("\t"), strict=False)) for line in lines]
 
 
 def add(path, turn, as_of, idea, verdict, **cells) -> dict[str, str]:
     """Add one row to the full ledger.
 
     If the file does not exist yet, the header line is written first, so a new ledger gets
-    its header and its first row together.
+    its header and its first row together. If the file is a ledger from before the newest
+    columns existed, its header line is brought up to date first, and its rows are left as
+    they were written.
 
     Parameters
     ----------
@@ -140,9 +149,13 @@ def add(path, turn, as_of, idea, verdict, **cells) -> dict[str, str]:
     # one line of text per cell, no tabs
     row = {column: " ".join(str(cells.get(column, "-")).split()) or "-" for column in COLUMNS}
     path = Path(path)
-    header = "" if path.exists() else "\t".join(COLUMNS) + "\n"
+    header = "\t".join(COLUMNS) + "\n"
+    written = path.read_text() if path.exists() else ""  # the ledger so far
+    if written and not written.startswith(header):
+        # a ledger from before the newest columns: today's header line over its rows as they are
+        path.write_text(header + written.split("\n", 1)[1])
     with path.open("a") as file:
-        file.write(header + "\t".join(row.values()) + "\n")
+        file.write(("" if written else header) + "\t".join(row.values()) + "\n")
     return row
 
 

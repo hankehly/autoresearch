@@ -78,7 +78,7 @@ _Avoid_: batch, stack, combination
 
 **Margin of error**:
 How much of a measured gain could be chance, at the bar the idea is judged against. An idea
-is kept when its gain is bigger than its margin of error.
+is kept exactly when its gain is bigger than its margin of error.
 _Avoid_: luck, chance, noise
 
 **False positive**:
