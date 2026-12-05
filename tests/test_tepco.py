@@ -332,7 +332,8 @@ COLD_DAY = [5.5] * 20 + [6.7] + [5.5] * 3
 
 def test_a_days_temperatures_are_the_highest_lowest_and_average_of_its_24_two_day_ahead_values():
     raw = forecast_file({"2021-04-01": MILD_DAY, "2021-04-02": COLD_DAY})
-    assert fetch.read_temperatures(raw).to_dict("list") == {
+    asked = pd.date_range("2021-04-01", "2021-04-02")
+    assert fetch.read_temperatures(raw, asked).to_dict("list") == {
         "date": [pd.Timestamp("2021-04-01"), pd.Timestamp("2021-04-02")],
         "temp_max_forecast": [22.0, 6.7],
         "temp_min_forecast": [8.0, 5.5],
@@ -342,8 +343,17 @@ def test_a_days_temperatures_are_the_highest_lowest_and_average_of_its_24_two_da
 
 def test_a_day_with_an_hour_that_has_no_forecast_is_refused_and_named():
     gap = [*COLD_DAY[:23], None]
+    asked = pd.date_range("2021-04-01", "2021-04-02")
     with pytest.raises(ValueError, match="2021-04-02"):
-        fetch.read_temperatures(forecast_file({"2021-04-01": MILD_DAY, "2021-04-02": gap}))
+        fetch.read_temperatures(forecast_file({"2021-04-01": MILD_DAY, "2021-04-02": gap}), asked)
+
+
+def test_a_reply_that_stops_before_the_last_day_asked_for_is_refused_and_the_day_named():
+    asked = pd.date_range("2021-04-01", "2021-04-03")
+    with pytest.raises(ValueError, match="no forecast for 2021-04-03"):
+        fetch.read_temperatures(
+            forecast_file({"2021-04-01": MILD_DAY, "2021-04-02": COLD_DAY}), asked
+        )
 
 
 # --- The holidays: the Cabinet Office's list ----------------------------------------------------
@@ -738,6 +748,12 @@ def test_a_month_with_a_day_that_has_no_forecast_is_not_written_and_the_day_is_n
     with pytest.raises(ValueError, match="2021-04-30"):
         fetch.build(task, pd.Timestamp("2021-05-15"), sites.download)
     assert store.months(store.of(task)) == []
+    # the short reply is not kept, so the next run asks Open-Meteo again and adds the month
+    downloads = store.of(task).parent / "downloads"
+    assert sorted(files(downloads)) == ["syukujitsu-2021.csv"]
+    later = Sites({})
+    assert fetch.build(task, pd.Timestamp("2021-05-15"), later.download) == ["2021-04"]
+    assert [url for url in later.asked if url.startswith(OPEN_METEO)] != []
 
 
 # --- The task's folder: its settings, and what stays out of git ----------------------------------

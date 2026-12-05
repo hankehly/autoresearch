@@ -18,7 +18,12 @@ From the repo root:
 
 - It writes whole months only, and never changes a month the store already holds.
 - If a source cannot give a whole month, it stops with one line that names the day or the
-  file. The months before that one are in the store, and that month is not. Run it again later.
+  file. Run it again later. What the run added by then:
+
+  | What was not whole | Months added | The file |
+  |---|---|---|
+  | A month's file from TEPCO | The months before that one | Not kept, so the next run asks for it again |
+  | Open-Meteo's reply: a day asked for is not in it, or one of a day's hours has no forecast | None | Not kept, so the next run asks for it again |
 - TEPCO posts a day's values at about 06:00 the next morning, Tokyo time. So a month can be
   added from about 06:00 on the 1st of the next month.
 - It needs `curl`, which every Mac has. Each request is a plain request for a public file

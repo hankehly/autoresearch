@@ -251,7 +251,7 @@ def read_month(raw, month) -> pd.DataFrame:
     return days.sort_values("date", ignore_index=True)
 
 
-def read_temperatures(raw) -> pd.DataFrame:
+def read_temperatures(raw, days) -> pd.DataFrame:
     """Read a reply from Open-Meteo's archive of earlier forecasts.
 
     Parameters
@@ -259,6 +259,8 @@ def read_temperatures(raw) -> pd.DataFrame:
     raw : bytes
         The reply as downloaded: JSON, with one value per hour of Tokyo time under the name
         in TEMPERATURE_48H_BEFORE.
+    days : pd.DatetimeIndex
+        The days that were asked for.
 
     Returns
     -------
@@ -270,7 +272,8 @@ def read_temperatures(raw) -> pd.DataFrame:
     Raises
     ------
     ValueError
-        If a day does not have a forecast for each of its 24 hours. The line names the day.
+        If a day does not have a forecast for each of its 24 hours, or a day that was asked
+        for is not in the reply. The line names the day.
     """
     hourly = json.loads(raw)["hourly"]
     hours = pd.DataFrame(
@@ -280,6 +283,9 @@ def read_temperatures(raw) -> pd.DataFrame:
     for day, found in by_day.count().items():  # count() leaves out the hours with no forecast
         if found != 24:
             raise ValueError(f"{day:%Y-%m-%d} has {found} hourly forecasts, not one per hour")
+    missing = days.difference(list(by_day.groups))
+    if len(missing):
+        raise ValueError(f"no forecast for {missing[0]:%Y-%m-%d}")
     return pd.DataFrame(
         {
             "temp_max_forecast": by_day.max(),
@@ -386,6 +392,7 @@ def build(named, today, download) -> list[str]:
     ValueError
         If a source cannot give a whole month: a file is missing or a day has no value. The
         months before that one have been written, and that month and the later ones have not.
+        If Open-Meteo's reply does not hold every day asked for, no month has been written.
     """
     target = settings.read(named)["target"]  # stops here if the folder is not a task
     store_folder = store.of(named)
@@ -405,7 +412,8 @@ def build(named, today, download) -> list[str]:
     holidays = cached(
         downloads / f"syukujitsu-{today.year}.csv", HOLIDAYS_URL, download, read_holidays
     )
-    # The temperatures: one request for all the days this run adds.
+    # The temperatures: one request for all the days this run adds. A reply that stops
+    # short of them is refused here, before any month is written, and is not kept.
     first_day, last_day = days_of(wanted[0])[0], days_of(wanted[-1])[-1]
     query = dict(
         latitude=TOKYO[0],
@@ -419,7 +427,7 @@ def build(named, today, download) -> list[str]:
         downloads / f"open-meteo_{wanted[0]}_{wanted[-1]}.json",
         f"{OPEN_METEO_URL}?{urllib.parse.urlencode(query)}",
         download,
-        read_temperatures,
+        lambda raw: read_temperatures(raw, pd.date_range(first_day, last_day)),
     )
 
     for month in wanted:
@@ -440,11 +448,11 @@ def build(named, today, download) -> list[str]:
         days = days.merge(peaks_found[["date", "peak"]], how="left", on="date")
         days = days.merge(temperatures, how="left", on="date")
         days["holiday"] = days["date"].isin(holidays["date"])
-        # No day goes into the store with a value missing: a file may be whole and still
-        # not reach this month.
-        missing = days["date"][days.isna().any(axis=1)]
+        # No day goes into the store without its peak: a yearly file may be whole and
+        # still not reach this month.
+        missing = days["date"][days["peak"].isna()]
         if len(missing):
-            raise ValueError(f"{missing.iloc[0]:%Y-%m-%d} has no peak or no temperatures")
+            raise ValueError(f"{missing.iloc[0]:%Y-%m-%d} has no peak")
         # TEPCO's forecast goes beside the store, never into it: a sandbox is shown the
         # store's month folders and nothing else. It is written first, so a run that stops
         # between the two writes leaves the month out of the store, and the next run
