@@ -17,10 +17,10 @@ comparison would mean anything.
   could be judged on different months.
 - **Never move the periods.** Simplest, but the agent's data and the validation period grow
   stale while new months pile up unused.
-- **Keep the validation period's start and let it grow.** A longer validation period has less
-  luck (about 0.049 MWh at 12 months, 0.035 at 24), but the agent never sees recent data and
-  judging gets slower. The validation length stays a setting, so this can still be done
-  later by raising it.
+- **Keep the validation period's start and let it grow.** A longer validation period has a
+  smaller margin of error (about 0.081 MWh at 12 months and 0.058 at 24, at a 95% bar), but
+  the agent never sees recent data and judging gets slower. The validation length stays a
+  setting, so this can still be done later by raising it.
 
 ## Consequences
 

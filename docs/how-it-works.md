@@ -118,8 +118,8 @@ cited by number are in `docs/findings.md`.
   model's validation score measured now, beside its holdout score.
 - Keep rule: reshuffle the 52 scored weeks 10,000 times. An idea must win at least
   1 - 5% / (try count + 1) of reshuffles (95% for the 1st idea, 99.5% for the 10th, 99.95%
-  for the 100th), which keeps the expected number of lucky keeps under one for a 300-idea
-  batch.
+  for the 100th), which keeps the expected number of false positives under one for a
+  300-idea batch.
 - Try count (issue #5; `try_count()` in `ledger.py`; reasons in `docs/adr/0002`). A try counts
   in proportion to how many of the months it was judged on are still in the validation
   period: for each judged row, `(12 - months between its as-of date and the current one) / 12`,

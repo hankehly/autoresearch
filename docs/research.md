@@ -12,8 +12,9 @@ brackets (see the list at the end); the design advice is our synthesis of them.
 - A two-day run of about 700 experiments kept about 20 tweaks, which also cut training time
   about 11% on a larger model.
 - Karpathy's framing: the code the agent writes is disposable; the brief you refine compounds.
-- Why it can skip our guards: its scored set is huge and fixed, so luck barely moves a score.
-  Training-run randomness still exists, and a bigger scored set doesn't remove it.
+- Why it can skip our guards: its scored set is huge and fixed, so a measured gain's
+  margin of error is tiny. Training-run randomness still exists, and a bigger scored set
+  doesn't remove it.
 
 ## Recommended design for forecasting (synthesis)
 1. Research brief: the decision time, what is knowable when, ideas worth trying, banned moves,
@@ -35,7 +36,7 @@ brackets (see the list at the end); the design advice is our synthesis of them.
    day). Build the evaluator, leakage tests and noise floor; run 20-30
    supervised iterations and read every change; then run overnight; then add a reviewer agent
    and the reproduction check; then port to racing. Hold off on parallel agents, since more
-   tries mean more lucky winners. Skip Kaggle-style frameworks (R&D-Agent, AIDE): they are
+   tries mean more false positives. Skip Kaggle-style frameworks (R&D-Agent, AIDE): they are
    built for one-off competitions, and the domain-specific evaluator is what matters most.
 This project implements 1-4 in miniature: `agent/rules.md` and each task's `agent/program.md` (brief), `judge/` (frozen evaluator that
 calls fit/predict), `loop.py` (orchestrator), the holdout (gate 2).
@@ -55,7 +56,7 @@ calls fit/predict), `loop.py` (orchestrator), the holdout (gate 2).
      something reads the future. For racing, encode these rules as tests the agent can't edit.
 2. Winning the backtest by sheer volume.
    - Example: 100 variants all truly at 3.0% MAPE, each score wobbling by 0.05 points. The
-     luckiest is usually about 2.5 wobbles better, so it shows about 2.875%: pure noise.
+     best of them is usually about 2.5 wobbles better, so it shows about 2.875%: pure noise.
    - Evidence: Bespoke Labs' AutoResearchExam scores each agent on sealed hidden tests
      whenever its best validation score changes. Overfitting the validation set can make the
      hidden-test score drop. The authors caution that a validation/test gap alone doesn't prove
@@ -84,9 +85,9 @@ calls fit/predict), `loop.py` (orchestrator), the holdout (gate 2).
      tools [13, 14], but Read deny rules let 4 of 11 tested routes through, including `grep -r`
      and a Python one-liner [15]. Put the judge and holdout in a separate container or machine.
 4. A noisy or wrong objective.
-   - Racing ROI is mostly luck at realistic sample sizes: at odds of 10.0 a bet swings about
-     3 units, so 1,000 bets leave about 9.5 points of ROI luck, and one JRA year (about 3,450
-     races [18]) about 5 points.
+   - A measured racing ROI has a wide margin of error at realistic sample sizes: at odds of
+     10.0 a bet swings about 3 units, so 1,000 bets leave a margin of error of about 15.6
+     points of ROI at a 95% bar, and one JRA year (about 3,450 races [18]) about 8 points.
    - Optimize how much the model's log loss beats the market's implied probabilities (Benter's
      approach); check ROI only on the holdout and in shadow mode.
    - Load: MAPE is fine to start. If the forecast drives procurement or imbalance costs, score

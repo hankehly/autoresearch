@@ -4,34 +4,40 @@ The project started in a Claude chat (2026-11-05 to 2026-11-08). These findings 
 over what was learned there and in the work since (through 2026-11-24, finding 9).
 Other files cite them by number.
 
-Numbers are in MWh per day. "Luck" is one standard deviation of a measured gain.
+Numbers are in MWh per day. A margin of error here is at a 95% bar unless another bar is
+named, and it is 1.645 times the standard deviation of a measured gain. For example, a gain
+whose standard deviation is 0.039 has a margin of error of 0.064: the gain clears a 95% bar
+when it is bigger than 0.064. Until 2026-12-05 these findings gave the standard deviation
+itself, so dividing a margin of error by 1.645 gives the older number back.
 
 1. Run 1, old rules (the agent had the scored year; a fixed 95% bar on single days): it found
    weekday effects and temperature. In one turn the agent tried 7 thresholds on the scored
    year and submitted the best; it looked better there and worse on the holdout, and the keep
    rule threw it out.
 2. Simulated 300-idea batches (half setting tweaks, half pure-noise inputs), old rules: about
-   9 flukes kept per batch; the ledger claimed +0.45 while the truth was +0.22, and real
-   progress stopped after about 30 ideas. From an already-optimal model: 12 noise inputs
-   kept, ledger +0.21, truth -0.03. Hiding the scored year cut flukes to under 1 per batch;
-   adding the rising bar made it 0 (ledger +0.24, truth +0.20), at a small cost in real gains.
+   9 false positives kept per batch; the ledger claimed +0.45 while the truth was +0.22, and
+   real progress stopped after about 30 ideas. From an already-optimal model: 12 noise inputs
+   kept, ledger +0.21, truth -0.03. Hiding the scored year cut false positives to under 1 per
+   batch; adding the rising bar made it 0 (ledger +0.24, truth +0.20), at a small cost in
+   real gains.
 3. Neighbouring days are only weakly linked in this town (about +0.1), so reshuffling whole
    weeks barely matters here. It is kept for real data (weather spells, same-day race conditions).
 4. Run 2, new rules (turns 1 to 8 in the ledger and history): turn 1 went straight to a weekday
    plus heating/cooling regression (validation 2.92, holdout 2.75), and the next 5 ideas judged
    (turns 2 to 6) were thrown away. Checked on 50 parallel towns, turns 2, 4 and 5 were truly
    no better, but turn 3 (add yesterday's temperatures) was truly better by 0.039, while one
-   scored year's luck was 0.049. Turn 6 was truly no better too (finding 9).
+   scored year's margin of error was 0.081. Turn 6 was truly no better too (finding 9).
    Small exams miss small gains.
-5. Luck shrinks with the square root of the size of the scored set. A pure-noise input
-   (best of 7) clears the old rule 11% / 5% / 0% of the time with 1 / 10 / 100 scored years.
-   That is why Karpathy's autoresearch (about 21 million scored tokens) gets away without these
-   guards, and why a year of races (about 3,450 JRA races; ROI luck of about 5 points at odds
-   of 10) needs them more.
-6. Bundles: ten real small changes (each 0.018 against luck of 0.021; clears the bar 20% alone)
-   add up to 0.181 against 0.066 (clears it 89%), because gains add while luck grows only with
-   the square root. Ten noise near-misses picked on the scored year, bundled, cleared the bar
-   45% of the time while truly 0.025 worse; picked on the practice year, 0%.
+5. The margin of error shrinks with the square root of the size of the scored set. A
+   pure-noise input (best of 7) clears the old rule 11% / 5% / 0% of the time with 1 / 10 /
+   100 scored years. That is why Karpathy's autoresearch (about 21 million scored tokens)
+   gets away without these guards, and why a year of races (about 3,450 JRA races; a margin
+   of error of about 8 points of ROI at odds of 10) needs them more.
+6. Bundles: ten real small changes (each 0.018 against a margin of error of 0.035; clears the
+   bar 20% alone) add up to 0.181 against 0.109 (clears it 89%), because gains add while the
+   margin of error grows only with the square root. Ten noise near-misses picked on the
+   scored year, bundled, cleared the bar 45% of the time while truly 0.025 worse; picked on
+   the practice year, 0%.
    Pick the pieces on data the final test doesn't use.
 7. Before the sandboxes, the judge ran `model.py` in its own process, next to the answers. A
    6-line model that read today's load from the judge's loop variable was kept as the 6th
@@ -41,10 +47,10 @@ Numbers are in MWh per day. "Luck" is one standard deviation of a measured gain.
 8. What a try counts after an advance (`tasks/town/scripts/loop_sim.py advance`: the same 300 ideas in
    one batch, and in 12 batches of 25 with a one-month advance between them; 30 runs, each
    judged on a town of its own). Each cell: from turn 2's model / from an already-optimal
-   one. From turn 2's model a lucky keep is a kept change that did not make the true error
-   smaller. From the already-optimal model every kept change counts as one.
+   one. From turn 2's model a false positive is a kept change that did not make the true
+   error smaller. From the already-optimal model every kept change counts as one.
 
-   | 300 ideas | Lucky keeps per run | The same with retries | Ledger gain | True gain | Bar after the 300 ideas |
+   | 300 ideas | False positives per run | The same with retries | Ledger gain | True gain | Bar after the 300 ideas |
    |---|---|---|---|---|---|
    | One batch, no advance | 0.07 / 0.10 | | +0.15 / 0 | +0.13 / 0 | 99.97% |
    | 12 batches, keep the count | 0.10 / 0.03 | 0.07 / 0.07 | +0.22 / 0 | +0.18 / 0 | 99.98% |
@@ -53,43 +59,45 @@ Numbers are in MWh per day. "Luck" is one standard deviation of a measured gain.
 
    Gains and bars are without retries. A retry tries again, as it was, an idea thrown away
    under an older as-of date: 3 turns in 10 after each advance, the idea picked at random.
-   - Fading kept about one lucky idea in ten runs: far under one per 300 ideas, and about as
-     many as never forgetting a try. It kept one more in the 120 runs of each: an idea that
-     won 99.94% of reshuffles, enough as number 74 (bar 99.93%) and not as number 103 (99.95%).
-   - Resetting kept one lucky idea in about every two runs, several times as many, for a
-     little more real gain (+0.03; the gap's luck is 0.014).
-   - A retry can be a lucky keep like any other try, and is about as likely to be one as a
-     new idea. Over 200 runs of the two fading rows (`SEEDS = 200`): 14 lucky keeps with
-     retries and 15 without from turn 2's model, 27 and 21 from the already-optimal one
-     (0.03 more per run, a gap whose luck is 0.02). Retries were 27% of the turns and 10 of
-     the 41 lucky keeps. One of the 10 was judged three times: it won 80%, then 99.44%, then
-     99.92% against a bar of 99.89%, as the validation period moved on a month each time.
-     For that idea, a retry after a one-month advance was far from the same test again.
-   - Why: each judged idea may be a lucky keep with a chance of at most 5% / (try count + 1).
-     With about 17 ideas judged in each batch, those chances add up over the 12 batches to 0.30
-     with a kept count, 0.33 with fading and 2.1 with a reset. The measured counts are a
-     third of that or less, in the same order, as expected when a made-up input truly hurts
-     a little.
+   - Fading kept about one false positive in ten runs: far under one per 300 ideas, and
+     about as many as never forgetting a try. It kept one more in the 120 runs of each: an
+     idea that won 99.94% of reshuffles, enough as number 74 (bar 99.93%) and not as number
+     103 (99.95%).
+   - Resetting kept one false positive in about every two runs, several times as many, for a
+     little more real gain (+0.03; the gap's margin of error is 0.023).
+   - A retry can be a false positive like any other try, and is about as likely to be one as
+     a new idea. Over 200 runs of the two fading rows (`SEEDS = 200`): 14 false positives
+     with retries and 15 without from turn 2's model, 27 and 21 from the already-optimal one
+     (0.03 more per run, a gap no bigger than its margin of error, 0.03). Retries were 27%
+     of the turns and 10 of the 41 false positives. One of the 10 was judged three times: it
+     won 80%, then 99.44%, then 99.92% against a bar of 99.89%, as the validation period
+     moved on a month each time. For that idea, a retry after a one-month advance was far
+     from the same test again.
+   - Why: each judged idea may be a false positive with a chance of at most
+     5% / (try count + 1). With about 17 ideas judged in each batch, those chances add up
+     over the 12 batches to 0.30 with a kept count, 0.33 with fading and 2.1 with a reset.
+     The measured counts are a third of that or less, in the same order, as expected when a
+     made-up input truly hurts a little.
    - In the first year fading and keeping the count are nearly the same rule, because new
      tries arrive faster than old ones fade. They part later: at this pace the fading count
-     levels off near 100 (a bar of 99.95%, and by the same sum at most 0.1 lucky keeps a
-     year), a kept count grows for good, and when the research pauses the fading bar comes
+     levels off near 100 (a bar of 99.95%, and by the same sum at most 0.1 false positives
+     a year), a kept count grows for good, and when the research pauses the fading bar comes
      back down. The gap is wider at a slower pace: with 3 ideas judged for each one-month
      advance, the fading count levels off at 20 (99.76%), where a kept count reaches 108 in
      three years (99.95%).
    - The same 300 ideas found more real gain over 12 batches than in one (+0.18 against
-     +0.13; the gap's luck is 0.017). In one batch every idea meets the same validation
-     months: in 9 of the 30 single batches nothing was kept, against 1 with advances. (Truth
-     is measured on the months of each run's last as-of date, so on later months for the 12
-     batches. That moves it little: the ideas kept on the first batch, the same in both,
-     measure +0.087 on the earlier months and +0.089 on the later ones.)
+     +0.13; the gap's margin of error is 0.028). In one batch every idea meets the same
+     validation months: in 9 of the 30 single batches nothing was kept, against 1 with
+     advances. (Truth is measured on the months of each run's last as-of date, so on later
+     months for the 12 batches. That moves it little: the ideas kept on the first batch, the
+     same in both, measure +0.087 on the earlier months and +0.089 on the later ones.)
    - Two checks were made once, with throwaway scripts that are not in this repo (the pull
-     request for issue #5 has the numbers). Judged on the real town alone, the lucky keeps
-     were alike (fading 0 to 0.07, keeping 0 to 0.07, resetting 0.27 to 0.70), but the single
-     batch gained more than the 12 batches (+0.19 against +0.14): one town's validation
-     months are one draw of luck, which is why each run now gets its own town. And when the
+     request for issue #5 has the numbers). Judged on the real town alone, the false
+     positives were alike (fading 0 to 0.07, keeping 0 to 0.07, resetting 0.27 to 0.70), but
+     the single batch gained more than the 12 batches (+0.19 against +0.14): every run met
+     the same validation months, which is why each run now gets its own town. And when the
      robot retried the same few ideas after every advance, up to 12 times in the year,
-     fading kept 0.07 / 0.10 lucky ideas per run.
+     fading kept 0.07 / 0.10 false positives per run.
 9. The first batch with a real agent under these rules (turns 9 to 33, on 2026-11-24, as-of
    date 2025-12; about 10 minutes and $1.28): 10 ideas judged, none kept. Each idea was
    then measured against the champion on 100 parallel towns, which gives its true gain to
@@ -102,30 +110,31 @@ Numbers are in MWh per day. "Luck" is one standard deviation of a measured gain.
    | Under the 90% practice gate | 1 | 10 |
    | Kept | 0 | 0 |
 
-   - The judge kept no lucky idea and no truly better one. Of turns 2 to 6, judged before
-     the practice gate existed, one was truly better (turn 3) and four were not; all five
-     were thrown away.
+   - The judge kept no false positive and no truly better idea. Of turns 2 to 6, judged
+     before the practice gate existed, one was truly better (turn 3) and four were not; all
+     five were thrown away.
    - The truly better ideas are three pieces and their bundles, and each is small against
      the champion's miss of 2.9:
 
-     | Piece | Turns | True gain | One validation year's luck | Gain / luck |
+     | Piece | Turns | True gain | One validation year's margin of error | Gain / margin |
      |---|---|---|---|---|
-     | Temperature of the last 1 to 7 days | 3, 12, 16, 17 | 0.025 to 0.040 | 0.028 to 0.034 | 0.9 to 1.2 |
-     | The recipe's own thresholds, 16C and 22C | 31 | 0.017 | 0.029 | 0.6 |
-     | Monday to Friday pooled into one level | 19 | 0.008 | 0.011 | 0.7 |
-     | All three together | 33 | 0.063 | 0.039 | 1.6 |
+     | Temperature of the last 1 to 7 days | 3, 12, 16, 17 | 0.025 to 0.040 | 0.046 to 0.056 | 0.5 to 0.7 |
+     | The recipe's own thresholds, 16C and 22C | 31 | 0.017 | 0.048 | 0.4 |
+     | Monday to Friday pooled into one level | 19 | 0.008 | 0.018 | 0.4 |
+     | All three together | 33 | 0.063 | 0.064 | 1.0 |
 
-   - Why none was kept: an idea clears a bar of 99.7% when its gain is about 2.7 times one
-     validation year's luck, and the best ratio here is 1.6. On 200 towns, turn 33 would
-     clear a 95% bar in 48% of them and the 99.71% bar in 15%; turn 19 in 12% and 1%. (These
+   - Why none was kept: at a bar of 99.7% the margin of error is about 1.7 times as wide as
+     at a 95% bar. So an idea clears a bar of 99.7% when its gain is about 1.7 times the
+     margin in the table, and the best ratio here is 1.0. On 200 towns, turn 33 would clear
+     a 95% bar in 48% of them and the 99.71% bar in 15%; turn 19 in 12% and 1%. (These
      shares use a normal approximation of the week reshuffle.) "Thrown away" means "not
      proven on one validation year", not "wrong".
    - Under this as-of date the judge can no longer keep the data's own recipe. Scored as
      the next idea, `tasks/town/scripts/answer_key.py` wins 97.89% of reshuffles (2.830 against 2.915):
-     enough for the 1st or 2nd idea judged, and for none after. That gap of 0.085 is a
-     lucky year for the recipe. On parallel towns it truly beats the champion by 0.017, and
-     turn 33 beats the recipe: fitted numbers and lagged temperatures make up for part of
-     the forecast's error.
+     enough for the 1st or 2nd idea judged, and for none after. Most of that gap of 0.085
+     comes from this one validation year. On parallel towns the recipe truly beats the
+     champion by 0.017, and turn 33 beats the recipe: fitted numbers and lagged temperatures
+     make up for part of the forecast's error.
    - The practice gate and the agent's own judgement filtered well: 10 of the 11 ideas the
      gate stopped were truly not better, and 9 of the 10 that reached the judge were truly
      better. The four the agent held back were truly better too; it called them near-copies
@@ -143,9 +152,9 @@ Numbers are in MWh per day. "Luck" is one standard deviation of a measured gain.
      about that method on real data. What carries over is the judge's limit.
    - That limit, for the real data: before running batches, measure the smallest gain the
      judge can certify. Here it is 1% to 4% of the miss, depending on how much an idea
-     changes the predictions. Luck shrinks with the square root of the validation period's
-     length (finding 5), so three years in place of one would lift turn 33's ratio from 1.6
-     to about 2.8. That is worked out, not simulated.
+     changes the predictions. The margin of error shrinks with the square root of the
+     validation period's length (finding 5), so three years in place of one would lift turn
+     33's ratio from 1.0 to about 1.7. That is worked out, not simulated.
    - The parallel towns were scored with a throwaway script that is not in this repo (the
      pull request for this finding has every turn's numbers). On the real town it gives
      the judge's own validation scores for the six models checked.

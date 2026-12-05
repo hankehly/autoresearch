@@ -66,7 +66,7 @@ RESHUFFLES = 10_000  # how many times we re-deal the weeks
 PICKS = np.random.default_rng(0).integers(0, WEEKS, size=(RESHUFFLES, WEEKS))
 
 # TODO: Where does this threshold come from? Was it used by a related project?
-FLUKE_BUDGET = 0.05  # an idea must win at least 1 - 5% / (try count + 1) of the re-deals
+FALSE_POSITIVE_BUDGET = 0.05  # an idea must win at least 1 - 5% / (try count + 1) of the re-deals
 
 
 CRASHED = "model.py crashed or ran out of time (its error, if any, is printed above)"
@@ -238,7 +238,7 @@ def bar(number) -> float:
     """Work out the share of re-deals an idea must win to be kept: 1 - 5% / number.
 
     That is 95% for the 1st idea judged, 99.5% for the 10th and 99.95% for the 100th. Over
-    a batch of 300 ideas, it keeps the expected number of lucky keeps under one.
+    a batch of 300 ideas, it keeps the expected number of false positives under one.
 
     Parameters
     ----------
@@ -252,7 +252,7 @@ def bar(number) -> float:
     float
         The share, from 0.95 up to almost 1. For the number 8.33 it is 0.994.
     """
-    return 1 - FLUKE_BUDGET / number
+    return 1 - FALSE_POSITIVE_BUDGET / number
 
 
 def compare(store_folder, champion_path, candidate_path, number, months) -> dict:

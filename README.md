@@ -212,8 +212,9 @@ to prove it, so both the old and the new rule threw it out. Small exams miss sma
 On the practice year, turn 3 is the only one of turns 2-6 to win more than 90% of the
 reshuffles. An idea is judged only at 90% or more: `SUBMIT_PCT` in loop.py, which the loop
 enforces with its own practice measurement and writes on top of the agent's ledger. Winning
-90% of reshuffles means a gain of about 1.3 times its own luck, whatever the units, so the
-setting carries over to other problems. (Turns 2-6 were judged before this rule existed.)
+90% of reshuffles means a gain of about 0.8 times its margin of error at a 95% bar, whatever
+the units, so the setting carries over to other problems. (Turns 2-6 were judged before this
+rule existed.)
 Turns 6 and 7 came later, inside the sandboxes (see "Isolation"). Turn 7 found its idea
 worse on the practice year (3.19 against 3.04, by its own scorer) and dropped it, so it
 didn't count as a try. It also copied the champion back, so that idea's code is lost.
@@ -263,15 +264,16 @@ must clear (see "The keep rule").
 
 ## What loop_sim.py found (10 batches of 300 ideas each, MWh)
 
-"Flukes" are kept changes that made the true error worse. "Ledger" is how much the
-scored-year miss shrank; "truth" is how much the true miss shrank (100 parallel towns).
+"False positives" are kept changes that did not make the true error smaller. "Ledger" is
+how much the scored-year miss shrank; "truth" is how much the true miss shrank (100 parallel
+towns).
 
-                       starting from turn 2's model     starting from the best model
-                       flukes   ledger   truth           flukes   ledger   truth
-    old loop           9.3      +0.45    +0.22           12.2     +0.21    -0.03
-    hide answers only  0.7      +0.30    +0.23           2.0      +0.07    -0.01
-    rising bar only    0.6      +0.22    +0.17           0        0        0
-    both (this loop)   0        +0.24    +0.20           0        0        0
+                       starting from turn 2's model          starting from the best model
+                       false positives   ledger   truth      false positives   ledger   truth
+    old loop           9.3               +0.45    +0.22      12.2              +0.21    -0.03
+    hide answers only  0.7               +0.30    +0.23      2.0               +0.07    -0.01
+    rising bar only    0.6               +0.22    +0.17      0                 0        0
+    both (this loop)   0                 +0.24    +0.20      0                 0        0
 
 ## What `loop_sim.py advance` found (30 runs of 300 ideas each, MWh)
 
@@ -279,34 +281,34 @@ After an advance, some of the months an old try was judged on have left the vali
 period. What should that try still count? The simulation spends the same 300 ideas in one
 batch, and in 12 batches of 25 with a one-month advance between them, under three rules:
 keep the count, reset it at each advance, or let old tries fade (this loop's rule, see
-"The keep rule"). "Lucky" is the number of lucky keeps per run. From turn 2's model, a
-lucky keep is a kept change that did not make the true error smaller. The best model is
+"The keep rule"). "False positives" is how many each run kept. From turn 2's model, a false
+positive is a kept change that did not make the true error smaller. The best model is
 taken to be as good as this kind of model gets, so there every kept change counts as one.
 Every run is judged on a town of its own.
 
-                                           starting from turn 2's model     starting from the best model
-                                           lucky   ledger   truth           lucky   ledger   truth
-    one batch of 300, no advance           0.07    +0.15    +0.13           0.10    0        0
-    12 batches, keep the count              0.10    +0.22    +0.18           0.03    0        0
-    12 batches, reset the count             0.60    +0.25    +0.21           0.60    +0.01    0
-    12 batches, tries fade (this loop)      0.10    +0.22    +0.18           0.03    0        0
-    with retries, keep the count           0.07    +0.22    +0.18           0.07    0        0
-    with retries, reset the count          0.43    +0.25    +0.22           0.53    +0.01    0
-    with retries, tries fade (this loop)   0.10    +0.21    +0.18           0.07    0        0
+                                           starting from turn 2's model          starting from the best model
+                                           false positives   ledger   truth      false positives   ledger   truth
+    one batch of 300, no advance           0.07              +0.15    +0.13      0.10              0        0
+    12 batches, keep the count             0.10              +0.22    +0.18      0.03              0        0
+    12 batches, reset the count            0.60              +0.25    +0.21      0.60              +0.01    0
+    12 batches, tries fade (this loop)     0.10              +0.22    +0.18      0.03              0        0
+    with retries, keep the count           0.07              +0.22    +0.18      0.07              0        0
+    with retries, reset the count          0.43              +0.25    +0.22      0.53              +0.01    0
+    with retries, tries fade (this loop)   0.10              +0.21    +0.18      0.07              0        0
 
 "With retries": after each advance, 3 turns in 10 try again, as it was, an idea that was
 thrown away under an older as-of date. The brief allows this, and a retry counts as a try.
 
-- Letting old tries fade kept about one lucky idea in ten runs, far under one per 300
+- Letting old tries fade kept about one false positive in ten runs, far under one per 300
   ideas, and about as many as never forgetting a try: one more, over the 120 runs each
   rule had. It was an idea that won 99.94% of reshuffles, enough as number 74 (bar 99.93%)
   and not as number 103 (bar 99.95%).
-- Resetting the count kept one lucky idea in about every two runs.
-- A retry can be a lucky keep, like any other try, and is about as likely to be one as a
-  new idea. Over 200 runs of the two fading rows (`SEEDS = 200`), the rule kept 14 lucky
-  ideas with retries and 15 without from turn 2's model, and 27 and 21 from the best
-  model: 0.03 more per run there, with luck of 0.02. Retries were 27% of the turns and 10
-  of the 41 lucky keeps.
+- Resetting the count kept one false positive in about every two runs.
+- A retry can be a false positive, like any other try, and is about as likely to be one as
+  a new idea. Over 200 runs of the two fading rows (`SEEDS = 200`), the rule kept 14 false
+  positives with retries and 15 without from turn 2's model, and 27 and 21 from the best
+  model: 0.03 more per run there, a gap no bigger than its margin of error at a 95% bar,
+  0.03. Retries were 27% of the turns and 10 of the 41 false positives.
 - In the first year, fading and keeping the count are nearly the same rule, because new
   tries arrive faster than old ones fade: after the 300 ideas the bar stood at 99.95%
   against 99.98%. They part later. At a steady pace the fading count levels off (here near
@@ -325,7 +327,8 @@ The judge re-deals the 52 scored weeks 10,000 times (some weeks twice, some not 
 and keeps a change only if it has the lower average miss in nearly all of the re-deals.
 The bar rises with the try count: the next idea must win 1 - 5% / (try count + 1) of the
 re-deals. So the 1st idea must win 95%, the 10th 99.5%, the 100th 99.95%.
-Added up over a batch of 300 ideas, that keeps the expected number of lucky keeps below one.
+Added up over a batch of 300 ideas, that keeps the expected number of false positives below
+one.
 Whole weeks are re-dealt together because neighbouring days share weather.
 
 A try counts 1 until the next advance. An advance replaces some of the validation months

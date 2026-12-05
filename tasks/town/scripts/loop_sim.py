@@ -25,7 +25,7 @@ of 25 with a one-month advance between them. The 12 batches are run under three 
 the try count: keep it, reset it, or let old tries fade, which is the loop's rule. They are
 then run again with retries: some turns try again an idea that was thrown away under an
 older as-of date, which the brief allows. Every seed is judged on a town of its own, so
-that no two seeds share the luck of one town's validation months.
+that no two seeds are judged on the same validation months.
 """
 
 import itertools
@@ -716,7 +716,7 @@ def compare_systems(sim) -> None:
                     "kept": keeps.groupby("system").size().reindex(list(SYSTEMS), fill_value=0)
                     / 10,
                     "noise inputs kept": end.groupby("system").inputs.mean(),
-                    "flukes kept": keeps[keeps.truth_change >= 0]
+                    "false positives": keeps[keeps.truth_change >= 0]
                     .groupby("system")
                     .size()
                     .reindex(list(SYSTEMS), fill_value=0)
@@ -734,7 +734,7 @@ def compare_systems(sim) -> None:
     print(
         "\nAverages over 10 batches of 300 turns each. MWh per day; gain = how much the average miss shrank."
     )
-    print("'flukes' = kept changes that made the true error worse.")
+    print("'false positives' = kept changes that did not make the true error smaller.")
 
 
 def compare_counts(sim) -> None:
@@ -753,7 +753,7 @@ def compare_counts(sim) -> None:
         summary = []
         for seed in range(SEEDS):
             # Every seed gets a town of its own to be judged on, and made-up inputs of its own,
-            # so the seeds are separate experiments: none shares another's luck.
+            # so the seeds are separate experiments: none is judged on another's months.
             sim.judge_on(Town(4000 + seed, 5000 + seed))
             for name, settings in RUNS.items():
                 df = sim.run(
@@ -767,7 +767,7 @@ def compare_counts(sim) -> None:
                         "run": name,
                         "judged": df.submitted.sum(),
                         "kept": len(keeps),
-                        "lucky keeps": (keeps.truth_change >= 0).sum(),
+                        "false positives": (keeps.truth_change >= 0).sum(),
                         "ledger gain": -keeps.val_change.sum(),
                         "true gain": -keeps.truth_change.sum(),
                         "bar at the end": 100 * judge.bar(df.tries.iloc[-1] + 1),
@@ -779,10 +779,10 @@ def compare_counts(sim) -> None:
     print(f"\nAverages over {SEEDS} runs of 300 ideas each, every run judged on a town of its own.")
     print("MWh per day; gain = how much the average miss shrank.")
     print(
-        "'judged' = ideas that reached the judge. 'lucky keeps' = kept changes that did not make the true error smaller."
+        "'judged' = ideas that reached the judge. 'false positives' = kept changes that did not make the true error smaller."
     )
     print(
-        "From the best model, read 'kept': it is taken to be as good as this kind of model gets, so every keep is a lucky one."
+        "From the best model, read 'kept': it is taken to be as good as this kind of model gets, so every keep is a false positive."
     )
     print(
         "'ledger gain' = the gains of the kept ideas on the validation period they were judged on, added up."
