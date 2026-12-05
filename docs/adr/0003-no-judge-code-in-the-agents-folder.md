@@ -34,7 +34,7 @@ a copy that drifts fails a test.
   is changed.
 - The practice period's length is a setting in both files (`PRACTICE_MONTHS`) for the same
   reason.
-- Code that never reaches the agent's folder has no such limit. `scripts/loop_sim.py` calls
+- Code that never reaches the agent's folder has no such limit. `tasks/town/scripts/loop_sim.py` calls
   the judge's own period rule, reshuffle and bar. It keeps a walk of its own only because
   it scores settings in bulk, not a `model.py`.
 - `check.py` in the agent's folder, a crash check on the newest two months, was deleted on

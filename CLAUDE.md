@@ -6,7 +6,7 @@ new detail goes into one of them.
 
 | File | What is in it | Read it when |
 |---|---|---|
-| `docs/how-it-works.md` | The loop, the two ledgers, the data store, the sandboxes, periods and the as-of date, `advance`, the keep rule, the try count, the simulations | Changing `loop.py`, `ledger.py`, `judge/`, `store.py`, `docker/` or `scripts/` |
+| `docs/how-it-works.md` | The loop, the two ledgers, the data store, the sandboxes, periods and the as-of date, `advance`, the keep rule, the try count, the simulations | Changing `loop.py`, `ledger.py`, `judge/`, `store.py`, `docker/` or a task's `scripts/` |
 | `docs/findings.md` | Findings 1 to 9. Other files cite them by number | A question about what was learned, or a design choice that rests on a finding |
 | `docs/open-threads.md` | What is undecided or unproven | Before proposing new work |
 | `docs/working-notes.md` | Setup, the token, the proxy's log, each test file and what it guards, the code checks in full | Setting up, running the loop, or when a test or a check fails |
@@ -24,8 +24,9 @@ The lessons are meant to carry over to real problems like these.
 - A task is a folder: the town is `tasks/town` (`docs/adr/0004`). Every command but
   `loop.py build` and the simulations needs `--task` and the folder. There is no default task.
   The task's folder holds its own `agent/` (its brief `program.md`, the champion `model.py`,
-  the agent's ledger), `state/` and `data/`. The top-level `agent/` holds what every task
-  shares: `practice.py` and `rules.md`.
+  the agent's ledger), `state/`, `data/` and `scripts/` (the town's: `make_data.py`,
+  `ingest.py`, `answer_key.py` and the two simulations). The top-level `agent/` holds what
+  every task shares: `practice.py` and `rules.md`.
 - `loop.py run N --task tasks/town`: each turn, a fresh agent in the agent sandbox changes
   `model.py` and scores it on the practice period with `practice.py`. The loop then measures it itself.
   If the agent submitted it and it won at least `SUBMIT_PCT` (90%) of practice reshuffles,
@@ -44,7 +45,7 @@ The lessons are meant to carry over to real problems like these.
 ## Rules for changing code
 - Run everything with `uv run` (for example `uv run loop.py run 5 --task tasks/town`), not `python3`, and add
   packages with `uv add`. Docker Desktop must be running.
-- A fresh checkout has no data: run `uv run scripts/make_data.py --task tasks/town` once.
+- A fresh checkout has no data: run `uv run tasks/town/scripts/make_data.py --task tasks/town` once.
 - The agent's login token is in `.env` (git-ignored). Never print it.
 - Before a commit: `uv run ruff check`, `uv run ruff format`, `uv run pyright`.
 - All the tests: `uv run pytest` (about 3.5 minutes). Run the file for what you changed first:
@@ -56,18 +57,21 @@ The lessons are meant to carry over to real problems like these.
   | `turn()`, `log()` or the reply schema | `tests/test_loop.py` | About 1 min |
   | The periods, `advance`, `reset`, `holdout` or the brief's template | `tests/test_as_of.py` | About 1 min |
   | A sandbox or the messages | `tests/test_sandboxes.py` | About 30 s |
-  | `store.py`, `scripts/make_data.py` or `scripts/ingest.py` | `tests/test_store.py` | About 30 s |
-  | How a task is named, `Task` in `loop.py`, or either file of the brief | `tests/test_task.py` | About 10 s |
+  | `store.py`, `tasks/town/scripts/make_data.py` or `tasks/town/scripts/ingest.py` | `tests/test_store.py` | About 30 s |
+  | How a task is named, `Task` in `loop.py`, either file of the brief, or an import in the framework | `tests/test_task.py` | About 10 s |
 
 - Copies that are kept in step by hand:
 
   | If you change | Change with it |
   |---|---|
-  | The judge's walk or reshuffle | `agent/practice.py` (tests compare the two) and `errors()` in `scripts/loop_sim.py` (no test compares them) |
+  | The judge's walk or reshuffle | `agent/practice.py` (tests compare the two) and `errors()` in `tasks/town/scripts/loop_sim.py` (no test compares them) |
   | `PRACTICE_MONTHS` in the judge | The same setting in `agent/practice.py` |
   | The numpy, pandas or pyarrow version | `pyproject.toml` and both sandbox Dockerfiles |
 
 - No code the judge runs goes in the agent's folder (`docs/adr/0003`).
+- No Python file outside `tasks/` and `tests/` imports from a task's folder: a test fails
+  if one does. A task's scripts may import the framework. No test runs the town's
+  simulations: `docs/working-notes.md` says when to run them by hand.
 - A function that works on a task is handed it. Nothing reads a task from a global or an
   environment variable, and no test works on `tasks/town`.
 - In `loop.py`, `judge/`, `agent/`, `docker/` and a task's brief, write periods as rules,

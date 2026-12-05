@@ -78,7 +78,7 @@ def predict(state, history, today) -> float:
     return state
 """
 
-ANSWER_KEY = (ROOT / "scripts" / "answer_key.py").read_text()
+ANSWER_KEY = (ROOT / "tasks/town/scripts/answer_key.py").read_text()
 
 # The runner hands model.py its history without copying it, so a write must stay in the table
 # it was made to. If one reached the next call, these guesses would be 0 and not the 7-day average.

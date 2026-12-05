@@ -121,7 +121,7 @@ def val_scores(task, baseline) -> dict[str, float]:
         ).get("mae")
         for name, path in [
             ("baseline", baseline),
-            ("answer key", ROOT / "scripts" / "answer_key.py"),
+            ("answer key", ROOT / "tasks/town/scripts/answer_key.py"),
         ]
     }
 
@@ -173,7 +173,14 @@ def baseline(tmp_path_factory) -> Path:
 @pytest.mark.parametrize(
     "command",
     [
-        ["judge/judge.py", "score", "val", "scripts/answer_key.py", "--as-of", "2025-12"],
+        [
+            "judge/judge.py",
+            "score",
+            "val",
+            "tasks/town/scripts/answer_key.py",
+            "--as-of",
+            "2025-12",
+        ],
         ["loop.py", "run", "1"],
         ["loop.py", "holdout"],
         ["loop.py", "advance"],
@@ -187,7 +194,7 @@ def test_without_a_store_the_command_stops_with_one_line_that_says_to_run_make_d
     assert stopped.returncode != 0
     assert stopped.stdout == ""
     assert len(stopped.stderr.strip().splitlines()) == 1, stopped.stderr.strip()[-200:]
-    assert "uv run scripts/make_data.py" in stopped.stderr
+    assert "uv run tasks/town/scripts/make_data.py" in stopped.stderr
 
 
 # --- make_data.py: a pretend future, and a store that starts where the CSV files ended ---
@@ -212,7 +219,7 @@ def made(task, baseline) -> dict:
         is there. "days": the store's days, one row per day. "january_2026": that month of
         the pretend future. "scores": the judge's validation scores for the two known models.
     """
-    finished = run(task.folder, "scripts/make_data.py")
+    finished = run(task.folder, "tasks/town/scripts/make_data.py")
     return {
         "run": finished,
         "future_months": store.months(future(task)),
@@ -290,7 +297,7 @@ def ingested(task, made, baseline) -> dict:
         "store_before": file_bytes(task.store),
         "future_before": file_bytes(future(task)),
     }
-    seen["run"] = run(task.folder, "scripts/ingest.py", "--through", "2026-06")
+    seen["run"] = run(task.folder, "tasks/town/scripts/ingest.py", "--through", "2026-06")
     seen.update(
         {
             "months": store.months(task.store),
@@ -301,7 +308,7 @@ def ingested(task, made, baseline) -> dict:
             "data_folder_holds": sorted(path.name for path in task.store.parent.iterdir()),
         }
     )
-    run(task.folder, "scripts/ingest.py", "--through", "2026-03")
+    run(task.folder, "tasks/town/scripts/ingest.py", "--through", "2026-03")
     seen["store_after_older_ingest"] = file_bytes(task.store)
     seen["scores"] = val_scores(task, baseline)
     return seen
@@ -400,7 +407,7 @@ def writes_failed(task, ingested) -> dict:
     write_that_fails(task.store, "2026-07")  # a month the store doesn't have yet
     seen: dict[str, Any] = {"newest_after_failed_write": store.months(task.store)[-1]}
 
-    run(task.folder, "scripts/ingest.py", "--through", "2026-07")
+    run(task.folder, "tasks/town/scripts/ingest.py", "--through", "2026-07")
     seen.update(
         {
             "newest_after_ingest": store.months(task.store)[-1],
@@ -459,7 +466,9 @@ def made_earlier_and_wider(task, writes_failed) -> dict:
         "run": the finished run. "months": the store's months. "first_month_columns": the
         columns of 2021-07. "days_from_2023": the three usual columns of every day from 2023-01 on.
     """
-    finished = run(task.folder, "scripts/make_data.py", "--start", "2021-07", "--filler", "2")
+    finished = run(
+        task.folder, "tasks/town/scripts/make_data.py", "--start", "2021-07", "--filler", "2"
+    )
     stored = store.months(task.store)
     return {
         "run": finished,
@@ -487,7 +496,7 @@ def made_later(task, made_earlier_and_wider) -> dict:
     dict
         "run": the finished run. "months": the store's months. "days": the store's days.
     """
-    finished = run(task.folder, "scripts/make_data.py", "--start", "2024-01")
+    finished = run(task.folder, "tasks/town/scripts/make_data.py", "--start", "2024-01")
     return {
         "run": finished,
         "months": store.months(task.store),

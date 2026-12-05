@@ -5,14 +5,14 @@
 Each task has a store of its own, in its folder: of() says where. Every function here is
 handed the store's folder, so none of them works on a task it was not told about.
 
-The loop, the judge and the scripts read and write a store through these functions and
+The loop, the judge and a task's scripts read and write a store through these functions and
 nothing else, so pointing the project at a real store later changes this file, plus the
 two programs that run inside a sandbox and so can't import it: each reads the month
 folders at /data itself (docker/model-sandbox/runner.py, agent/practice.py).
 A sandbox sees the month folders that mounts() gives it, read-only at /data, and no other month.
 
-A task's data/ is not in git. For the town, `uv run scripts/make_data.py --task tasks/town`
-builds it.
+A task's data/ is not in git. For the town,
+`uv run tasks/town/scripts/make_data.py --task tasks/town` builds it.
 """
 
 import sys
@@ -160,5 +160,5 @@ def need(folder) -> None:
     if not months(folder):
         sys.exit(
             f"No data store at {folder}. Build the task's data first "
-            "(the town's: uv run scripts/make_data.py --task tasks/town)."
+            "(the town's: uv run tasks/town/scripts/make_data.py --task tasks/town)."
         )

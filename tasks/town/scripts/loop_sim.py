@@ -4,8 +4,11 @@ The town is made up, so we can measure each model's TRUE error: re-live the same
 100 parallel towns (same recipe, fresh weather and noise) and average the misses.
 That lets us check every "kept" decision against the truth.
 
-    uv run scripts/loop_sim.py            # about 5 minutes; prints the summary, writes loop_sim.csv
-    uv run scripts/loop_sim.py advance    # about 16 minutes; prints the summary, writes loop_sim_advance.csv
+    uv run tasks/town/scripts/loop_sim.py            # about 5 minutes
+    uv run tasks/town/scripts/loop_sim.py advance    # about 16 minutes
+
+Each prints its summary and saves every turn in the folder it is run from: loop_sim.csv, and
+loop_sim_advance.csv for `advance`.
 
 The robot is dumber than Claude, but the trap is statistical, so it catches any researcher.
 Each turn it has one idea and tries 7 versions of it privately, then submits the best
@@ -33,9 +36,11 @@ import numpy as np
 import pandas as pd
 from scipy.signal import lfilter
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "judge"))
+# This file is tasks/town/scripts/loop_sim.py, so the repo root is three folders up.
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "judge"))
 # Imported after the path is set: ledger.py lives in the repo root and judge.py in judge/.
+# A task's scripts may import the framework. The framework imports nothing from a task.
 # The period rule, the reshuffle and the bar are the judge's own functions, not copies of them.
 import judge
 import ledger

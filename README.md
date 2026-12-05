@@ -19,11 +19,19 @@ outside this repo.
                 ledger.tsv  the full ledger, validation scores included; the agent never sees it
                 history/    every model the agent wrote, plus Claude Code's whole response for
                             the turn (the reply and the cost, or the errors if the run failed)
-        data/   not in git; `uv run scripts/make_data.py --task tasks/town` builds it:
+        data/   not in git; `uv run tasks/town/scripts/make_data.py --task tasks/town` builds it:
                 store/   the data store: one folder per month, month=2023-01/part.parquet
                          (date, temp_forecast, load). Each sandbox is shown some of these
                          folders, read-only, and those are the only months it can see
                 future/  a pretend future, 2023-01 to 2042-12, that only ingest.py reads
+        scripts/  the town's own programs, outside the main loop. They may import the
+                  framework; the framework imports nothing from a task:
+                  make_data.py   rebuilds the fake town (seeded, so you get the same data)
+                  ingest.py      lets time pass: moves months from the pretend future into the store
+                  answer_key.py  the recipe that made the data, as a model: about the best possible score
+                  loop_sim.py    simulates whole batches of 300 ideas, in one batch or over 12
+                                 batches with advances, and checks every keep against the truth
+                  bundle_sim.py  tests whether small changes add up when submitted together
     agent/      what every task's agent is shown: practice.py (scores a change on the practice
                 period, and shows a crash) and rules.md (the loop's rules: the agent's files,
                 how it is judged, the steps of a turn). Each turn the loop puts the rules
@@ -32,7 +40,7 @@ outside this repo.
                 it is told with every question (`--as-of 2025-12`). Of a task it reads the
                 data store and nothing else
     store.py    the data store's functions: where a task's store is, list months, read
-                months, write a month. The loop, the judge and the scripts reach the data
+                months, write a month. The loop, the judge and a task's scripts reach the data
                 only through them
     loop.py     each turn: fresh workspace -> fresh agent makes one change -> the loop
                 measures it on the practice period -> judge compares -> keep or throw away -> ledgers
@@ -44,20 +52,14 @@ outside this repo.
                 agent-sandbox  where the agent works: it sees only the turn's workspace and
                                the months up to the end of the practice period
                 agent-proxy    the agent sandbox's only way out: it lets through Claude's API alone
-    scripts/    the town's helpers, outside the main loop:
-                make_data.py       rebuilds the fake town (seeded, so you get the same data)
-                ingest.py          lets time pass: moves months from the pretend future into the store
-                answer_key.py      the recipe that made the data, as a model: about the best possible score
-                loop_sim.py        simulates whole batches of 300 ideas, in one batch or over 12 batches
-                                   with advances, and checks every keep against the truth
-                bundle_sim.py      tests whether small changes add up when submitted together
     tests/      the tests (pytest). `uv run pytest` runs them all, in about 3.5 minutes:
                 conftest.py        what the test files share: the Docker images, and for each test
                                    file a temporary task folder with its own data store and
                                    as-of date, so tasks/town is never touched
-                test_task.py       proves every command stops if it is told no task, and that
-                                   the two files of the brief make the brief the agent always
-                                   had (about 10 seconds)
+                test_task.py       proves every command stops if it is told no task, that the
+                                   two files of the brief make the brief the agent always had,
+                                   and that the framework imports nothing from a task (about
+                                   10 seconds)
                 test_periods.py    proves the judge counts the periods back from the as-of date
                                    it is told, from dates typed into the test (under a second;
                                    it passes with Docker stopped)
@@ -113,7 +115,7 @@ the month, then predicts each day of it. So with the as-of date 2025-12, 2024-07
 predicted from 18 months of history and 2025-06 from 29.
 
 Real data keeps arriving, so the town has a pretend clock:
-`uv run scripts/ingest.py --through 2026-06 --task tasks/town` moves the months up to 2026-06
+`uv run tasks/town/scripts/ingest.py --through 2026-06 --task tasks/town` moves the months up to 2026-06
 from the town's `data/future/` into its store, whole months only, and never changes a month
 already there. In a real project the job that builds the data does this.
 
@@ -136,7 +138,7 @@ advance come from different months, so every ledger row records its as-of date.
 Needs Docker Desktop (running), Claude Code and [uv](https://docs.astral.sh/uv/).
 
     uv sync                           # once: Python 3.12 and the locked packages, into .venv
-    uv run scripts/make_data.py --task tasks/town   # once: build the town's data/ (the same days every time; it is not in git)
+    uv run tasks/town/scripts/make_data.py --task tasks/town   # once: build the town's data/ (the same days every time; it is not in git)
     uv run loop.py build              # build the Docker images (run, advance and holdout also do this first)
     uv run pytest                     # run every test (about 3.5 minutes; no login token, and tasks/town is not touched)
     uv run pytest -k proxy            # or only the tests with "proxy" in their names
@@ -145,14 +147,16 @@ Needs Docker Desktop (running), Claude Code and [uv](https://docs.astral.sh/uv/)
     export CLAUDE_CODE_OAUTH_TOKEN=<the token it prints>
     uv run loop.py run 5 --task tasks/town     # five agent turns
     uv run loop.py holdout --task tasks/town   # score the holdout period once, at the end
-    uv run scripts/ingest.py --through 2026-06 --task tasks/town   # later: new months arrive in the store
+    uv run tasks/town/scripts/ingest.py --through 2026-06 --task tasks/town   # later: new months arrive in the store
     uv run loop.py advance --task tasks/town   # by hand, between batches: move the as-of date to the store's newest month
     uv run loop.py reset --task tasks/town     # start over from the baseline, at the as-of date the research started under
-    uv run scripts/loop_sim.py        # simulated batches of 300 ideas, no agent needed (about 5 minutes)
-    uv run scripts/loop_sim.py advance   # the same 300 ideas over 12 batches with advances (about 16 minutes)
+    uv run tasks/town/scripts/loop_sim.py           # simulated batches of 300 ideas, no agent needed (about 5 minutes)
+    uv run tasks/town/scripts/loop_sim.py advance   # the same 300 ideas over 12 batches with advances (about 16 minutes)
+    uv run tasks/town/scripts/bundle_sim.py         # whether ten small changes add up when submitted together (about 30 seconds)
 
 Every command that works on a task stops with one line if `--task` is left out, or names a
-folder that is not there. `build` and the two simulations work on no task.
+folder that is not there. `build` and the two simulations work on no task: the simulations
+are the town's own, in its `scripts/` folder, and make their own towns.
 
 The town's ledgers and its state/history/ are from the example run below (agent: Claude Sonnet
 via `claude -p`; change the model in loop.py). `uv run loop.py reset --task tasks/town` clears
@@ -199,8 +203,8 @@ Every row was measured under the as-of date 2025-12: the practice period is 2023
 "Won" is the share of 10,000 reshuffles of the year's weeks in which the idea beat the
 champion of the time. The practice columns were measured afterwards, for turns 0-6.
 The answer key is the recipe that made the data, which a real project doesn't have. The
-loop never runs it; `scripts/loop_sim.py` prints its scores, and
-`uv run judge/judge.py score val scripts/answer_key.py --as-of 2025-12 --task tasks/town` gives the same.
+loop never runs it; `tasks/town/scripts/loop_sim.py` prints its scores, and
+`uv run judge/judge.py score val tasks/town/scripts/answer_key.py --as-of 2025-12 --task tasks/town` gives the same.
 
 Checked afterwards on 50 parallel towns: turns 2, 4 and 5 were truly no better, so the
 judge was right. Turn 3 was truly better by 0.04 MWh, but one scored year was too small

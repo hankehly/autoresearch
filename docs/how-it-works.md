@@ -15,11 +15,16 @@ cited by number are in `docs/findings.md`.
   | `agent/ledger.tsv` | The agent's copy of the ledger | The loop, each turn |
   | `state/` | The as-of date, the full ledger, the history | The loop only |
   | `data/store/` | The data store, not in git | The loop, the judge and the task's scripts, through `store.py` |
+  | `scripts/` | The task's own programs. The town's: the data maker, the ingest script, the answer key and the two simulations | A person or a test, which runs them from the repo root. The framework imports none of them |
 
   The top-level `agent/` holds what is the same for every task: `practice.py` and
   `rules.md`. In `loop.py`, `Task` names each of these paths, and every function that works
   on a task is handed one. The judge is told the task's folder and looks up one thing in it,
   the data store. The models it scores are handed to it as paths, and it never reads `state/`.
+  A task's scripts may import the framework: the town's put the repo root on Python's path,
+  three folders up from their own file. The other way round is not allowed: no Python file
+  outside `tasks/` and `tests/` imports from a task's folder, and `tests/test_task.py` fails
+  if one does. The tests are not searched: they run the town's scripts as programs.
 - `loop.py run N --task tasks/town`: each turn puts the agent's four files in a temp folder
   (`practice.py`, and the task's brief, champion and ledger), where a fresh `claude -p` agent
   reads `program.md` and `ledger.tsv`, changes only `model.py` and scores it against the
@@ -59,13 +64,13 @@ cited by number are in `docs/findings.md`.
   with the bar the next idea must clear.
 - Data store (`store.py`; each task's `data/`, not in git). One folder per month in the
   layout Spark writes: `tasks/town/data/store/month=2023-01/part.parquet`, columns `date`,
-  `temp_forecast`, `load`. The loop, the judge and the scripts reach the data only through
+  `temp_forecast`, `load`. The loop, the judge and a task's scripts reach the data only through
   `store.py`'s functions (where a task's store is, list months, read months, write a month),
   so a real store later changes that one file. Each function is handed the store's folder.
-  For the town, `scripts/make_data.py --task tasks/town` builds `data/future/` (a pretend
-  future, 2023-01 to 2042-12) and fills the store through 2025-12, and
-  `scripts/ingest.py --through 2026-06 --task tasks/town` moves later months from the future
-  into the store: whole months, never changing one already there. Nothing
+  For the town, `uv run tasks/town/scripts/make_data.py --task tasks/town` builds
+  `data/future/` (a pretend future, 2023-01 to 2042-12) and fills the store through 2025-12,
+  and `uv run tasks/town/scripts/ingest.py --through 2026-06 --task tasks/town` moves later
+  months from the future into the store: whole months, never changing one already there. Nothing
   reads a month after the as-of date, and no sandbox is shown one.
 - Isolation (`docker/`). The host runs only code a human wrote (`loop.py`, `judge.py`) and
   holds the whole data store. The agent works in the agent sandbox, a container that sees
@@ -131,19 +136,22 @@ cited by number are in `docs/findings.md`.
 
   The judge's `bar` and `compare` commands take the idea's number (try count plus one),
   which need not be whole.
-- `scripts/answer_key.py` is the recipe that made the data (validation 2.83, holdout 2.77 MWh). It is
+- The town's scripts (`tasks/town/scripts/`). `answer_key.py` is the recipe that made the
+  data (validation 2.83, holdout 2.77 MWh). It is
   close to the best possible but not a hard floor: adding yesterday's temperatures beats it
   slightly, because that sharpens the estimate of today's actual temperature. A real project
   has no answer key, so the loop never runs it; score it with
-  `uv run judge/judge.py score val scripts/answer_key.py --as-of 2025-12 --task tasks/town`.
-- `scripts/loop_sim.py` re-implements the judge's walk for speed (it reproduced the judge's
+  `uv run judge/judge.py score val tasks/town/scripts/answer_key.py --as-of 2025-12 --task tasks/town`.
+- `tasks/town/scripts/loop_sim.py` (`uv run tasks/town/scripts/loop_sim.py`, about 5 minutes)
+  re-implements the judge's walk for speed (it reproduced the judge's
   scores exactly, under every as-of date from 2025-12 to 2026-12, when last checked by hand
   on 2026-11-23) and simulates whole batches with a random-tweak robot. Its towns are made by `make_data.py`'s own `town()`: generators 7 and
   8 give the real town, pretend future included. True error is measured on 100 parallel
-  towns: the same recipe with fresh weather and noise. `uv run scripts/loop_sim.py advance`
+  towns: the same recipe with fresh weather and noise. `uv run tasks/town/scripts/loop_sim.py advance`
   spends the 300 ideas over 12 batches with a one-month advance between them, under three
   rules for the try count (finding 8). Only the walk is a copy there (`errors()`): if you
   change the judge's walk, change it to match, because no test compares the two. The other
   rules are the originals: the simulation calls the judge's own `periods()`, `win_share()`
   and `bar()`, and `ledger.faded_count()`, the function `ledger.try_count()` itself uses.
-- `scripts/bundle_sim.py` tests whether small changes add up (finding 6).
+- `tasks/town/scripts/bundle_sim.py` tests whether small changes add up (finding 6):
+  `uv run tasks/town/scripts/bundle_sim.py`, about 30 seconds.

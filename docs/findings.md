@@ -38,7 +38,7 @@ Numbers are in MWh per day. "Luck" is one standard deviation of a measured gain.
    idea (won 100%; validation 2.14 and holdout 2.06 with noise added, 0.00 without), and it passed
    `check.py`. The holdout agreed, so every statistical guard failed at once. Isolation, not
    statistics, stops this; the model sandbox now makes it crash (`tests/test_sandboxes.py`).
-8. What a try counts after an advance (`scripts/loop_sim.py advance`: the same 300 ideas in
+8. What a try counts after an advance (`tasks/town/scripts/loop_sim.py advance`: the same 300 ideas in
    one batch, and in 12 batches of 25 with a one-month advance between them; 30 runs, each
    judged on a town of its own). Each cell: from turn 2's model / from an already-optimal
    one. From turn 2's model a lucky keep is a kept change that did not make the true error
@@ -121,7 +121,7 @@ Numbers are in MWh per day. "Luck" is one standard deviation of a measured gain.
      shares use a normal approximation of the week reshuffle.) "Thrown away" means "not
      proven on one validation year", not "wrong".
    - Under this as-of date the judge can no longer keep the data's own recipe. Scored as
-     the next idea, `scripts/answer_key.py` wins 97.89% of reshuffles (2.830 against 2.915):
+     the next idea, `tasks/town/scripts/answer_key.py` wins 97.89% of reshuffles (2.830 against 2.915):
      enough for the 1st or 2nd idea judged, and for none after. That gap of 0.085 is a
      lucky year for the recipe. On parallel towns it truly beats the champion by 0.017, and
      turn 33 beats the recipe: fitted numbers and lagged temperatures make up for part of

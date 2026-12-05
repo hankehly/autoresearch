@@ -243,8 +243,8 @@ def faded_count(months_since, validation_months) -> float:
     11/12 = 0.92. Six months on it counts 0.5, and 12 or more months on, nothing. So 8 tries
     count 8.00 at first, 8 x 11/12 = 7.33 one month on, and 4.00 six months on.
 
-    The loop's try count (try_count(), below) and the simulation's (scripts/loop_sim.py)
-    both come from this function, so the rule is written once.
+    The loop's try count (try_count(), below) and the town's simulation's
+    (tasks/town/scripts/loop_sim.py) both come from this function, so the rule is written once.
 
     Parameters
     ----------

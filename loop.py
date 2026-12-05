@@ -26,7 +26,7 @@ Every command but build works on one task and must be told which: there is no de
 The Task class below says where each part of a task sits in its folder.
 
 The data comes from the task's data store (store.py). For the town,
-`uv run scripts/make_data.py --task tasks/town` builds it.
+`uv run tasks/town/scripts/make_data.py --task tasks/town` builds it.
 The periods (training, practice, validation, holdout) are counted back from the as-of date,
 the one month in the task's state/as_of.txt. The judge works them out (periods() in judge.py),
 but it never reads that file: each command here reads the as-of date once and tells the judge

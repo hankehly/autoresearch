@@ -28,6 +28,6 @@ What is undecided or unproven. The findings cited by number are in `docs/finding
 - Port the judge to the real load-forecasting data. For racing, score by log loss against the
   market's odds rather than by ROI.
 - Nothing stops an advance during a batch; add a guard only if it goes wrong.
-- `scripts/loop_sim.py`'s robot submits every idea that looks better on its practice period:
+- `tasks/town/scripts/loop_sim.py`'s robot submits every idea that looks better on its practice period:
   it has no `SUBMIT_PCT`. So about 200 of its 300 ideas are judged, far more than the real
   loop would judge, and its try counts run higher than a real ledger's will.

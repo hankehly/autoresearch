@@ -26,8 +26,8 @@ next idea must win 99.40% of reshuffles instead of 99.44%.
 
 - The try count is no longer a whole number.
 - This rule is our own, not one taken from the published work in `docs/research.md`. It is
-  checked by simulation in `scripts/loop_sim.py`, which mirrors the judge's rules.
-- The check (2026-11-23, `uv run scripts/loop_sim.py advance`; `docs/findings.md`, finding 8): 300
+  checked by simulation in `tasks/town/scripts/loop_sim.py`, which mirrors the judge's rules.
+- The check (2026-11-23, `uv run tasks/town/scripts/loop_sim.py advance`; `docs/findings.md`, finding 8): 300
   ideas over 12 batches a month apart, 30 runs. Letting tries fade kept 0.03 to 0.10 lucky
   ideas per run, about as many as keeping the count (0.03 to 0.10). Resetting the count
   kept 0.43 to 0.60.
