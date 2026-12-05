@@ -287,7 +287,7 @@ def try_count(rows, as_of, validation_months) -> float:
     return faded_count(months_since, validation_months)
 
 
-def agent_copy(rows, try_count, bar_pct, submit_pct) -> str:
+def agent_copy(rows, try_count, bar_pct, submit_pct, unit) -> str:
     """Write out the agent's ledger from the full ledger's rows.
 
     It holds practice numbers, verdicts and lessons, and no number measured on the validation
@@ -306,6 +306,8 @@ def agent_copy(rows, try_count, bar_pct, submit_pct) -> str:
         out from the try count plus one.
     submit_pct : float
         The share of practice reshuffles an idea must win before it is judged, in %.
+    unit : str
+        The unit of the task's scores, from its settings: the champion's score is given in it.
 
     Returns
     -------
@@ -317,7 +319,7 @@ def agent_copy(rows, try_count, bar_pct, submit_pct) -> str:
         row for row in rows if VERDICTS[row["verdict"]]["champion"] or row["verdict"] == ADVANCED
     ][-1]
     lines = [
-        f"# Champion: turn {champion(rows)['turn']}, practice {measured['practice']} MWh",
+        f"# Champion: turn {champion(rows)['turn']}, practice {measured['practice']} {unit}",
         f"# Try count: {try_count:.2f}. The next idea must win {bar_pct}% of the judge's reshuffles.",
         f"# To be judged, an idea must win at least {submit_pct}% of the practice reshuffles.",
         "\t".join(AGENT_COLUMNS),

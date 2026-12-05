@@ -45,8 +45,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "judge"))
 import judge
 import ledger
 import make_data  # its town() is the recipe: the simulated towns use it, not a copy of it
+import settings
 
 START_AS_OF = pd.Period("2025-12", "M")  # the as-of date every run starts under: a fresh checkout's
+# The town's period lengths, from its settings file: tasks/town/task.toml, one folder up.
+LENGTHS = settings.lengths(settings.read(Path(__file__).resolve().parents[1]))
 
 # The three years the town began with, and one year of its pretend future: enough months
 # for 12 batches with a one-month advance between them.
@@ -78,7 +81,7 @@ def periods(as_of) -> dict[str, list[pd.Period]]:
         judge counts them back from the as-of date. They are months to count with, where
         the judge gives text: FIRST is looked up by them.
     """
-    found = judge.periods(str(as_of), STORED)
+    found = judge.periods(str(as_of), STORED, **LENGTHS)
     return {name: [pd.Period(month, "M") for month in months] for name, months in found.items()}
 
 
@@ -326,7 +329,7 @@ def try_count(judged, advanced, count_rule) -> float:
         "reset the count": months_since.count(0),
         # a try counts for the share of the months it was judged on that are still in the
         # validation period: the loop's rule, and the loop's own function for it
-        "tries fade": ledger.faded_count(months_since, judge.VALIDATION_MONTHS),
+        "tries fade": ledger.faded_count(months_since, LENGTHS["validation_months"]),
     }
     return counts[count_rule]
 
@@ -755,10 +758,8 @@ def compare_counts(sim) -> None:
             # Every seed gets a town of its own to be judged on, and made-up inputs of its own,
             # so the seeds are separate experiments: none is judged on another's months.
             sim.judge_on(Town(4000 + seed, 5000 + seed))
-            for name, settings in RUNS.items():
-                df = sim.run(
-                    start, "practice", keep_by_weeks, seed, first_id=10_000 * seed, **settings
-                )
+            for name, run in RUNS.items():
+                df = sim.run(start, "practice", keep_by_weeks, seed, first_id=10_000 * seed, **run)
                 df["scenario"], df["run"], df["seed"] = scenario, name, seed
                 runs.append(df)
                 keeps = df[df.kept]

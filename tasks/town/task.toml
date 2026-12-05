@@ -1,0 +1,17 @@
+# The town's settings: what this task says about itself. A folder is a task when it has
+# this file. The loop and the judge read it; every other rule is the same for every task
+# (docs/how-it-works.md). A missing or misspelt setting stops every command with one line.
+
+# The column a model predicts. Every other column of the data store is an input.
+target = "load"
+# The target's unit. It is used in printed text only: no number depends on it.
+unit = "MWh"
+
+# How long each period is, in months. The judge counts them back from the as-of date: the
+# holdout period ends at it, the validation period ends where the holdout period starts,
+# and the practice period ends where the validation period starts. Every earlier month in
+# the store is the training period. They are fixed once the ledger is started: to change
+# them, run `uv run loop.py reset --task tasks/town` first.
+holdout_months = 6
+validation_months = 12
+practice_months = 12

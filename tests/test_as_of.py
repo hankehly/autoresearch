@@ -30,6 +30,7 @@ import pytest
 import judge
 import ledger
 import loop
+import settings
 import store
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -504,7 +505,8 @@ def agent_ledger(task) -> list[str]:
 
 def in_agent_sandbox(task, work, *command) -> str:
     """Run a command in an agent sandbox with the agent's months at /data and no network.
-    Its workspace holds practice.py, the regression as champion.py and WITH_YESTERDAY as model.py.
+    Its workspace holds practice.py, the settings.json the loop writes, the regression as
+    champion.py and WITH_YESTERDAY as model.py.
 
     Parameters
     ----------
@@ -524,6 +526,7 @@ def in_agent_sandbox(task, work, *command) -> str:
     # (Docker on a Mac lets it in anyway), so let others read this one.
     work.chmod(0o755)
     shutil.copy(ROOT / "agent" / "practice.py", work / "practice.py")
+    loop.write_settings(task, work)
     (work / "champion.py").write_text(REGRESSION)
     (work / "model.py").write_text(WITH_YESTERDAY)
     ran = subprocess.run(
@@ -938,7 +941,10 @@ def newest_month_in_the_model_sandbox(task, model_path, period) -> float:
     float
         Its newest month folder, as a number: month=2024-06 is 202406.
     """
-    months = judge.periods(loop.read_as_of(task), store.months(task.store))[period]
+    found = judge.periods(
+        loop.read_as_of(task), store.months(task.store), **settings.lengths(task.settings)
+    )
+    months = found[period]
     sandbox = judge.open_model_sandbox(task.store, model_path, months[0])
     guess = judge.request(sandbox, {"op": "predict", "today": {"date": "2000-01-01"}})["guess"]
     assert sandbox.stdin is not None  # open_model_sandbox() opens it as a pipe
@@ -1120,7 +1126,8 @@ def after_reset(holdout_printed, task) -> dict:
     -------
     dict
         "as_of", the text of the as-of file; "newest", the store's newest month; "model",
-        the task's agent/model.py; and "left_behind", which of the ledgers and the history folder still exist.
+        the task's agent/model.py; and "left_behind", which of the ledgers, the record of the
+        period lengths they were started under and the history folder still exist.
     """
     loop.reset(task)
     return {
@@ -1128,7 +1135,9 @@ def after_reset(holdout_printed, task) -> dict:
         "newest": store.months(task.store)[-1],
         "model": task.champion.read_text(),
         "left_behind": [
-            path.name for path in (task.ledger, task.agent_ledger, task.history) if path.exists()
+            path.name
+            for path in (task.ledger, task.agent_ledger, task.lengths_file, task.history)
+            if path.exists()
         ],
     }
 

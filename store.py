@@ -20,6 +20,8 @@ from pathlib import Path
 
 import pandas as pd
 
+import settings
+
 
 def of(named) -> Path:
     """Where a task keeps its data store.
@@ -39,16 +41,10 @@ def of(named) -> Path:
     Raises
     ------
     SystemExit
-        If no task was named, or there is no such folder. There is no default task: every
-        program that works on a task comes through here, so each stops with the same one line.
+        If no task was named, there is no such folder, or it has no settings file: it is
+        not a task (settings.folder() says which, in one line).
     """
-    if named is None:
-        sys.exit(
-            "No task was named. Add --task and the task's folder, for example: --task tasks/town"
-        )
-    if not Path(named).is_dir():
-        sys.exit(f"No task at {named}: there is no such folder.")
-    return Path(named).resolve() / "data" / "store"
+    return settings.folder(named) / "data" / "store"
 
 
 def months(folder) -> list[str]:
@@ -144,21 +140,31 @@ def mounts(folder, months) -> list[str]:
     return arguments
 
 
-def need(folder) -> None:
-    """Stop with one line if a store has no months yet.
+def need(folder, target) -> None:
+    """Stop with one line if a store has no months yet, or no column for the target.
 
     Parameters
     ----------
     folder : Path
         The store.
+    target : str
+        The column a model predicts, as the task's settings name it.
 
     Raises
     ------
     SystemExit
-        If the store is missing or empty. The line says how the town's is built.
+        If the store is missing or empty (the line says how the town's is built), or its
+        newest month has no column of that name (the line lists the columns it has).
     """
-    if not months(folder):
+    stored = months(folder)
+    if not stored:
         sys.exit(
             f"No data store at {folder}. Build the task's data first "
             "(the town's: uv run tasks/town/scripts/make_data.py --task tasks/town)."
+        )
+    columns = list(read(folder, stored[-1:]).columns)
+    if target not in columns:
+        sys.exit(
+            f"The data store at {folder} has no column {target!r}, the target the task's "
+            f"settings name. Its columns are {', '.join(columns)}."
         )

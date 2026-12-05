@@ -34,7 +34,8 @@ dev = [
 # Of a task, only its scripts are read: its champion and its history are the agent's code (as
 # with ruff, below). The path needs both stars: with `tasks/*/scripts` pyright reads no file.
 include = [
-    "loop.py", "ledger.py", "store.py", "judge", "agent", "docker", "tasks/**/scripts", "tests",
+    "loop.py", "ledger.py", "store.py", "settings.py", "judge", "agent", "docker",
+    "tasks/**/scripts", "tests",
 ]
 # The folders whose files import each other by bare name (`import store`, `import judge`).
 extraPaths = ["judge", "agent", "tasks/town/scripts", "docker/model-sandbox"]

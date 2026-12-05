@@ -6,7 +6,7 @@ new detail goes into one of them.
 
 | File | What is in it | Read it when |
 |---|---|---|
-| `docs/how-it-works.md` | The loop, the two ledgers, the data store, the sandboxes, periods and the as-of date, `advance`, the keep rule, the try count, the simulations | Changing `loop.py`, `ledger.py`, `judge/`, `store.py`, `docker/` or a task's `scripts/` |
+| `docs/how-it-works.md` | The loop, the two ledgers, the data store, the sandboxes, periods and the as-of date, the settings, `advance`, the keep rule, the try count, the simulations | Changing `loop.py`, `ledger.py`, `judge/`, `store.py`, `settings.py`, `docker/` or a task's `scripts/` |
 | `docs/findings.md` | Findings 1 to 9. Other files cite them by number | A question about what was learned, or a design choice that rests on a finding |
 | `docs/open-threads.md` | What is undecided or unproven | Before proposing new work |
 | `docs/working-notes.md` | Setup, the token, the proxy's log, each test file and what it guards, the code checks in full | Setting up, running the loop, or when a test or a check fails |
@@ -23,10 +23,11 @@ The lessons are meant to carry over to real problems like these.
 ## The loop in short
 - A task is a folder: the town is `tasks/town` (`docs/adr/0004`). Every command but
   `loop.py build` and the simulations needs `--task` and the folder. There is no default task.
-  The task's folder holds its own `agent/` (its brief `program.md`, the champion `model.py`,
-  the agent's ledger), `state/`, `data/` and `scripts/` (the town's: `make_data.py`,
-  `ingest.py`, `answer_key.py` and the two simulations). The top-level `agent/` holds what
-  every task shares: `practice.py` and `rules.md`.
+  A folder is a task when it has `task.toml`: its target column, unit and period lengths
+  (`settings.py`). It also holds its own `agent/` (its brief `program.md`, the champion
+  `model.py`, the agent's ledger), `state/`, `data/` and `scripts/` (the town's:
+  `make_data.py`, `ingest.py`, `answer_key.py` and the two simulations). The top-level
+  `agent/` holds what every task shares: `practice.py` and `rules.md`.
 - `loop.py run N --task tasks/town`: each turn, a fresh agent in the agent sandbox changes
   `model.py` and scores it on the practice period with `practice.py`. The loop then measures it itself.
   If the agent submitted it and it won at least `SUBMIT_PCT` (90%) of practice reshuffles,
@@ -35,12 +36,14 @@ The lessons are meant to carry over to real problems like these.
 - Two ledgers (`ledger.py`), both in the task's folder: `state/ledger.tsv` is the full record.
   `agent/ledger.tsv` is the agent's copy, with no number from the validation period.
 - The task's `state/as_of.txt` holds the as-of date, and only `loop.py` reads it. The judge is told the date
-  and counts the periods back from it: holdout 6 months, validation 12, practice 12, and
-  training every earlier month. `loop.py advance` moves the date, by hand, between batches.
+  and counts the periods back from it with the task's lengths (the town's: holdout 6 months,
+  validation 12, practice 12), and training every earlier month. A ledger's lengths are
+  fixed: the loop refuses others until `reset`. `loop.py advance` moves the date, by hand,
+  between batches.
 - A task's data is reached only through `store.py`, whose functions are handed the store's folder. No sandbox is shown a month after the as-of
   date.
 - Keep rule: an idea must win at least 1 - 5% / (try count + 1) of 10,000 reshuffles of the
-  52 scored weeks: 95% for the 1st idea, 99.5% for the 10th.
+  scored weeks (52 in 12 months): 95% for the 1st idea, 99.5% for the 10th.
 
 ## Rules for changing code
 - Run everything with `uv run` (for example `uv run loop.py run 5 --task tasks/town`), not `python3`, and add
@@ -59,13 +62,14 @@ The lessons are meant to carry over to real problems like these.
   | A sandbox or the messages | `tests/test_sandboxes.py` | About 30 s |
   | `store.py`, `tasks/town/scripts/make_data.py` or `tasks/town/scripts/ingest.py` | `tests/test_store.py` | About 30 s |
   | How a task is named, `Task` in `loop.py`, either file of the brief, or an import in the framework | `tests/test_task.py` | About 10 s |
+  | `settings.py`, or a place that uses a setting: the target, the unit or a period length | `tests/test_settings.py` | About 1 min |
 
 - Copies that are kept in step by hand:
 
   | If you change | Change with it |
   |---|---|
   | The judge's walk or reshuffle | `agent/practice.py` (tests compare the two) and `errors()` in `tasks/town/scripts/loop_sim.py` (no test compares them) |
-  | `PRACTICE_MONTHS` in the judge | The same setting in `agent/practice.py` |
+  | How the judge cuts a period into weeks (`weeks()`) | `whole_weeks()` in `loop.py`, which gives the brief its week count (`tests/test_periods.py` compares them) |
   | The numpy, pandas or pyarrow version | `pyproject.toml` and both sandbox Dockerfiles |
 
 - No code the judge runs goes in the agent's folder (`docs/adr/0003`).

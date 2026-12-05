@@ -267,7 +267,9 @@ def test_add_stops_on_a_verdict_that_is_not_in_the_table_and_writes_nothing(tmp_
 
 # --- The agent's ledger -----------------------------------------------------------------
 
-AGENTS_COPY = ledger.agent_copy(FIVE_ROWS, try_count=1.5, bar_pct=98.0, submit_pct=90).splitlines()
+AGENTS_COPY = ledger.agent_copy(
+    FIVE_ROWS, try_count=1.5, bar_pct=98.0, submit_pct=90, unit="MWh"
+).splitlines()
 
 
 def test_the_agents_copy_starts_with_three_comment_lines():
@@ -280,7 +282,7 @@ def test_the_agents_copy_starts_with_three_comment_lines():
 
 
 def test_before_any_advance_the_champions_practice_score_is_the_one_in_its_own_row():
-    lines = ledger.agent_copy(FIVE_ROWS[:3], try_count=2, bar_pct=98.33, submit_pct=90)
+    lines = ledger.agent_copy(FIVE_ROWS[:3], try_count=2, bar_pct=98.33, submit_pct=90, unit="MWh")
     assert lines.splitlines()[:2] == [
         "# Champion: turn 1, practice 3.036 MWh",
         "# Try count: 2.00. The next idea must win 98.33% of the judge's reshuffles.",
@@ -289,7 +291,7 @@ def test_before_any_advance_the_champions_practice_score_is_the_one_in_its_own_r
 
 def test_an_idea_kept_after_an_advance_brings_its_own_practice_score():
     rows = [*FIVE_ROWS, row(4, "KEPT", as_of="2026-06", practice="2.91")]
-    lines = ledger.agent_copy(rows, try_count=2.5, bar_pct=98.57, submit_pct=90)
+    lines = ledger.agent_copy(rows, try_count=2.5, bar_pct=98.57, submit_pct=90, unit="MWh")
     assert lines.splitlines()[0] == "# Champion: turn 4, practice 2.91 MWh"
 
 
@@ -341,4 +343,6 @@ def test_the_agents_copy_has_one_row_per_ledger_row_with_practice_numbers_and_th
 
 
 def test_the_agents_copy_ends_with_a_new_line():
-    assert ledger.agent_copy(FIVE_ROWS, try_count=1.5, bar_pct=98.0, submit_pct=90).endswith("\n")
+    assert ledger.agent_copy(
+        FIVE_ROWS, try_count=1.5, bar_pct=98.0, submit_pct=90, unit="MWh"
+    ).endswith("\n")

@@ -9,6 +9,9 @@ outside this repo.
 
     tasks/      one folder per task
       town/     the made-up town:
+        task.toml  the task's settings: the target column (load), its unit (MWh) and the
+                   lengths of the holdout, validation and practice periods (6, 12 and 12
+                   months). A folder is a task when it has one
         agent/  what this task's agent is shown: program.md (the town's brief: what is
                 predicted, and with what data), model.py (the champion), ledger.tsv (the
                 agent's copy of the ledger)
@@ -17,6 +20,8 @@ outside this repo.
                             `loop.py` reads it, and only `loop.py advance` and `loop.py reset`
                             write it
                 ledger.tsv  the full ledger, validation scores included; the agent never sees it
+                period_lengths.json  the period lengths the ledger was started under. The
+                            loop refuses other lengths until `loop.py reset`
                 history/    every model the agent wrote, plus Claude Code's whole response for
                             the turn (the reply and the cost, or the errors if the run failed)
         data/   not in git; `uv run tasks/town/scripts/make_data.py --task tasks/town` builds it:
@@ -35,10 +40,13 @@ outside this repo.
     agent/      what every task's agent is shown: practice.py (scores a change on the practice
                 period, and shows a crash) and rules.md (the loop's rules: the agent's files,
                 how it is judged, the steps of a turn). Each turn the loop puts the rules
-                into the task's brief, where its `{rules}` line is, and fills in the dates
+                into the task's brief, where its `{rules}` line is, and fills in the dates,
+                and writes the settings practice.py needs beside it, as settings.json
     judge/      the frozen judge. It works out the four periods from the as-of date, which
                 it is told with every question (`--as-of 2025-12`). Of a task it reads the
-                data store and nothing else
+                settings and the data store, and nothing else
+    settings.py the task's settings file, task.toml: it reads it, and stops with one line
+                if a setting is missing, misspelt or of the wrong kind
     store.py    the data store's functions: where a task's store is, list months, read
                 months, write a month. The loop, the judge and a task's scripts reach the data
                 only through them
@@ -56,13 +64,18 @@ outside this repo.
                 conftest.py        what the test files share: the Docker images, and for each test
                                    file a temporary task folder with its own data store and
                                    as-of date, so tasks/town is never touched
-                test_task.py       proves every command stops if it is told no task, that the
-                                   two files of the brief make the brief the agent always had,
-                                   and that the framework imports nothing from a task (about
-                                   10 seconds)
+                test_task.py       proves every command stops if it is told no task or a
+                                   broken settings file, that the two files of the brief make
+                                   the brief the agent always had, and that the framework
+                                   imports nothing from a task (about 10 seconds)
+                test_settings.py   proves the settings reach every place: the town under
+                                   another target name scores as the town, the judge and
+                                   practice.py agree under other lengths, and the loop
+                                   refuses a ledger's changed lengths (about 1 minute)
                 test_periods.py    proves the judge counts the periods back from the as-of date
-                                   it is told, from dates typed into the test (under a second;
-                                   it passes with Docker stopped)
+                                   it is told, for the town's lengths and others, from dates
+                                   typed into the test (under a second; it passes with Docker
+                                   stopped)
                 test_sandboxes.py  proves the isolation holds (about 30 seconds)
                 test_ledger.py     proves the ledger's rules from rows typed into the test: what
                                    each verdict means, and that old tries count for less after
@@ -103,7 +116,8 @@ prints them):
 
 The agent has the training and practice periods. It never sees the validation period, where
 the judge decides what is kept, and the holdout period is scored once, at the end. The
-three lengths are settings at the top of `judge/judge.py`.
+three lengths are the task's settings, in its `task.toml`: the table shows the town's. They
+stay fixed for a ledger: to change them, `loop.py reset` and start again.
 
 The judge never reads `state/as_of.txt`. `loop.py` reads it and tells the judge the date with
 every question, and so does a person who runs the judge by hand: every command but `bar`
@@ -323,8 +337,9 @@ thrown away under an older as-of date. The brief allows this, and a retry counts
 
 ## The keep rule
 
-The judge re-deals the 52 scored weeks 10,000 times (some weeks twice, some not at all)
-and keeps a change only if it has the lower average miss in nearly all of the re-deals.
+The judge re-deals the scored weeks 10,000 times (some weeks twice, some not at all) and
+keeps a change only if it has the lower average miss in nearly all of the re-deals. The
+town's validation period, 12 months, has 52 weeks.
 The bar rises with the try count: the next idea must win 1 - 5% / (try count + 1) of the
 re-deals. So the 1st idea must win 95%, the 10th 99.5%, the 100th 99.95%.
 Added up over a batch of 300 ideas, that keeps the expected number of false positives below

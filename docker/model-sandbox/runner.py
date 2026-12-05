@@ -3,11 +3,12 @@
 It starts by loading the month folders the judge mounted at /data: every day before the
 first scored one. Then each message is one line of JSON text, arriving on stdin:
   fit      learn from every day so far. Reply {"ok": true}.
-  predict  today: its date and every other column except the load. Reply {"guess": <load in MWh>}.
-  reveal   these days are now in the past (every column, the load included). No reply.
+  predict  today: its date and every other column except the target, the column the model
+           predicts (the town's load). Reply {"guess": <a number, in the target's unit>}.
+  reveal   these days are now in the past (every column, the target included). No reply.
 
 The sandbox knows only the months it started with and what the messages have told it. The
-judge reveals a day's load only after this program has sent back its guess for that day.
+judge reveals a day's target only after this program has sent back its guess for that day.
 """
 
 import json

@@ -20,6 +20,7 @@ from pathlib import Path
 import pytest
 
 import loop
+import settings
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -85,6 +86,57 @@ def test_a_command_given_a_folder_that_is_not_there_stops_with_one_line_that_nam
     assert not missing.exists()  # and the command did not make it
 
 
+# --- A folder is a task when it has a settings file, task.toml, with every setting in it ----------
+# The town's settings, tasks/town/task.toml, with one setting left out or misspelt. Each
+# command is told a folder that holds nothing else, so the settings are the first thing it
+# could stop on.
+
+TOWNS_SETTINGS = (ROOT / "tasks" / "town" / "task.toml").read_text()
+BROKEN = {
+    "a missing setting": (TOWNS_SETTINGS.replace('unit = "MWh"\n', ""), "unit"),
+    "a misspelt setting": (TOWNS_SETTINGS.replace('unit = "MWh"', 'unti = "MWh"'), "unti"),
+}
+
+
+def test_the_towns_settings_are_load_in_mwh_and_periods_of_6_12_and_12_months():
+    # what the judge and the practice script had typed in before tasks had settings files
+    assert settings.read(ROOT / "tasks" / "town") == {
+        "target": "load",
+        "unit": "MWh",
+        "holdout_months": 6,
+        "validation_months": 12,
+        "practice_months": 12,
+    }
+
+
+@names
+def test_a_command_given_a_folder_with_no_settings_file_stops_with_one_line_that_names_the_file(
+    command, tmp_path
+):
+    folder = tmp_path / "town"
+    folder.mkdir()  # a folder, but not a task: it has no task.toml
+    stopped = run(*command, "--task", str(folder))
+    assert stopped.returncode != 0
+    assert stopped.stdout == ""
+    assert len(stopped.stderr.strip().splitlines()) == 1, stopped.stderr.strip()[-300:]
+    assert "task.toml" in stopped.stderr
+
+
+@names
+@pytest.mark.parametrize("broken", BROKEN, ids=list(BROKEN))
+def test_a_command_given_a_missing_or_misspelt_setting_stops_with_one_line_that_names_it(
+    command, broken, tmp_path
+):
+    text, name = BROKEN[broken]
+    assert text != TOWNS_SETTINGS  # the setting really was left out or misspelt
+    (tmp_path / "task.toml").write_text(text)
+    stopped = run(*command, "--task", str(tmp_path))
+    assert stopped.returncode != 0
+    assert stopped.stdout == ""
+    assert len(stopped.stderr.strip().splitlines()) == 1, stopped.stderr.strip()[-300:]
+    assert name in stopped.stderr
+
+
 def test_build_is_the_one_command_of_the_loop_that_takes_no_task():
     built = run("loop.py", "build")
     assert built.returncode == 0, built.stderr[-300:]
@@ -100,13 +152,23 @@ def test_build_is_the_one_command_of_the_loop_that_takes_no_task():
 #         practice_first='2023-07', practice_last='2024-06', practice_months=12,
 #         validation_months=12).encode()).hexdigest())"
 OLD_BRIEF_SHA256 = "5f4974f611f2aa19f929f9a57c39c9853e777e7ee8c238cd7bd4114037f5945a"
+# The one part that is new since: tasks got settings files, and the loop writes the ones
+# practice.py reads into the workspace (loop.write_settings()). The brief says what that file is.
+SETTINGS_JSON_BULLET = """\
+- `settings.json`: what `practice.py` knows about the task, written by the loop each turn.
+  `target` is the column a model predicts, `unit` the unit of the scores and
+  `practice_months` the practice period's length. Changing it changes only what
+  `practice.py` prints.
+"""
 
 
 def test_the_towns_brief_with_the_loops_rules_put_in_is_the_brief_the_agent_always_had(
     task, filled_store
 ):
     brief = loop.brief(task, "2025-12")  # the test file's task holds a copy of the town's brief
-    assert hashlib.sha256(brief.encode()).hexdigest() == OLD_BRIEF_SHA256
+    assert brief.count(SETTINGS_JSON_BULLET) == 1
+    old = brief.replace(SETTINGS_JSON_BULLET, "")
+    assert hashlib.sha256(old.encode()).hexdigest() == OLD_BRIEF_SHA256
 
 
 def test_the_loops_rules_are_in_the_brief_once_between_the_towns_data_and_its_ideas(
