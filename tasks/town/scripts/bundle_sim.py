@@ -65,12 +65,13 @@ def compare(old, new) -> tuple[float, float, bool]:
     tuple[float, float, bool]
         The gain (positive = better), its margin of error at a 95% bar (1.645 standard
         deviations of the gain), and whether the gain clears the old 95% bar: whether it is
-        at least as big as its margin of error.
+        bigger than its margin of error. A change that moves no day's miss has a gain of 0
+        and a margin of 0, and does not clear the bar.
     """
     d = new - old
     gain = -d.mean()
     margin = STANDARD_DEVIATIONS_AT_95 * d.std() / np.sqrt(len(d))
-    return gain, margin, gain >= margin
+    return gain, margin, gain > margin
 
 
 def case_a(worlds=100) -> pd.DataFrame:
@@ -171,6 +172,4 @@ if __name__ == "__main__":
         "\nMWh per day. 'margin of error' = at a 95% bar: "
         f"{STANDARD_DEVIATIONS_AT_95} standard deviations of the measured gain."
     )
-    print(
-        "'clears' = the share of towns where the gain was at least as big as its margin of error."
-    )
+    print("'clears' = the share of towns where the gain was bigger than its margin of error.")
