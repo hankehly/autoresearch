@@ -2,37 +2,49 @@
 
 The smallest working version of an agent research loop, with guards against overfitting.
 
-    agent/      the agent's files: program.md (your brief; the loop fills in its dates each
-                turn), model.py, practice.py (scores a change on the practice period, and
-                shows a crash), ledger.tsv (the agent's copy of the ledger). Its data is
-                not a file here: see data/
-    judge/      the frozen judge. It works out the four periods from the as-of date, which
-                it is told with every question (`--as-of 2025-12`)
-    store.py    the data store's functions: list months, read months, write a month.
-                The loop, the judge and the scripts reach the data only through them
-    data/       not in git; `uv run scripts/make_data.py` builds it:
-                store/   the data store: one folder per month, month=2023-01/part.parquet
-                         (date, temp_forecast, load). Each sandbox is shown some of these
-                         folders, read-only, and those are the only months it can see
-                future/  a pretend future, 2023-01 to 2042-12, that only ingest.py reads
-    loop.py     each turn: fresh workspace -> fresh agent makes one change -> the loop
-                measures it on the practice period -> judge compares -> keep or throw away -> ledgers
-    ledger.py   the two ledgers' formats, the eight verdicts and what each one means, and the
-                questions the loop asks of the ledger: the champion, the newest turn, the try count
-    state/      what the loop writes as the research runs:
+A task is one thing to predict, and it is a folder. The made-up town is the first task,
+`tasks/town`. Every command is told which task it works on, with `--task tasks/town`: there is
+no default (`docs/adr/0004-a-task-is-a-folder-in-one-repo.md`). A task's folder may also sit
+outside this repo.
+
+    tasks/      one folder per task
+      town/     the made-up town:
+        agent/  what this task's agent is shown: program.md (the town's brief: what is
+                predicted, and with what data), model.py (the champion), ledger.tsv (the
+                agent's copy of the ledger)
+        state/  what the loop writes as the research runs:
                 as_of.txt   the as-of date: one month, the last one the research may use. Only
                             `loop.py` reads it, and only `loop.py advance` and `loop.py reset`
                             write it
                 ledger.tsv  the full ledger, validation scores included; the agent never sees it
                 history/    every model the agent wrote, plus Claude Code's whole response for
                             the turn (the reply and the cost, or the errors if the run failed)
+        data/   not in git; `uv run scripts/make_data.py --task tasks/town` builds it:
+                store/   the data store: one folder per month, month=2023-01/part.parquet
+                         (date, temp_forecast, load). Each sandbox is shown some of these
+                         folders, read-only, and those are the only months it can see
+                future/  a pretend future, 2023-01 to 2042-12, that only ingest.py reads
+    agent/      what every task's agent is shown: practice.py (scores a change on the practice
+                period, and shows a crash) and rules.md (the loop's rules: the agent's files,
+                how it is judged, the steps of a turn). Each turn the loop puts the rules
+                into the task's brief, where its `{rules}` line is, and fills in the dates
+    judge/      the frozen judge. It works out the four periods from the as-of date, which
+                it is told with every question (`--as-of 2025-12`). Of a task it reads the
+                data store and nothing else
+    store.py    the data store's functions: where a task's store is, list months, read
+                months, write a month. The loop, the judge and the scripts reach the data
+                only through them
+    loop.py     each turn: fresh workspace -> fresh agent makes one change -> the loop
+                measures it on the practice period -> judge compares -> keep or throw away -> ledgers
+    ledger.py   the two ledgers' formats, the eight verdicts and what each one means, and the
+                questions the loop asks of the ledger: the champion, the newest turn, the try count
     docker/     the two sandboxes and the proxy (Docker images), see "Isolation" below:
                 model-sandbox  where judge.py runs model.py: no internet, and nothing from your
                                Mac but model.py and the months before the ones being scored
                 agent-sandbox  where the agent works: it sees only the turn's workspace and
                                the months up to the end of the practice period
                 agent-proxy    the agent sandbox's only way out: it lets through Claude's API alone
-    scripts/    helpers outside the main loop:
+    scripts/    the town's helpers, outside the main loop:
                 make_data.py       rebuilds the fake town (seeded, so you get the same data)
                 ingest.py          lets time pass: moves months from the pretend future into the store
                 answer_key.py      the recipe that made the data, as a model: about the best possible score
@@ -41,8 +53,11 @@ The smallest working version of an agent research loop, with guards against over
                 bundle_sim.py      tests whether small changes add up when submitted together
     tests/      the tests (pytest). `uv run pytest` runs them all, in about 3.5 minutes:
                 conftest.py        what the test files share: the Docker images, and for each test
-                                   file a temporary data folder and as-of file, so data/ and
-                                   state/as_of.txt are never touched
+                                   file a temporary task folder with its own data store and
+                                   as-of date, so tasks/town is never touched
+                test_task.py       proves every command stops if it is told no task, and that
+                                   the two files of the brief make the brief the agent always
+                                   had (about 10 seconds)
                 test_periods.py    proves the judge counts the periods back from the as-of date
                                    it is told, from dates typed into the test (under a second;
                                    it passes with Docker stopped)
@@ -62,19 +77,21 @@ The smallest working version of an agent research loop, with guards against over
     docs/       the diagrams below; the notes CLAUDE.md points to (how-it-works.md,
                 findings.md, open-threads.md, working-notes.md, research.md); and adr/:
                 why the periods stay fixed between advances, why old tries count for less
-                after one, and why practice.py holds a copy of the judge's rules
+                after one, why practice.py holds a copy of the judge's rules, and why a
+                task is a folder in this one repo
 
 ## One turn of the loop
 
-![One turn: agent/ is copied to a throwaway workspace, the agent changes model.py and replies, the loop measures the change on the practice period, a submitted change that won at least 90% of the practice reshuffles goes to the judge, which keeps it or throws it away, every outcome is written to the full ledger, and the next turn's agent reads a copy without the validation columns](docs/research-loop.drawio.png)
+![One turn: the agent's files are copied to a throwaway workspace, the agent changes model.py and replies, the loop measures the change on the practice period, a submitted change that won at least 90% of the practice reshuffles goes to the judge, which keeps it or throws it away, every outcome is written to the full ledger, and the next turn's agent reads a copy without the validation columns](docs/research-loop.drawio.png)
 
 The diagram is a `.drawio.png`: it displays as an image and also opens for editing in draw.io.
 
 ## Who sees which months
 
-No period is written into the code as dates. One file, `state/as_of.txt`, holds one month: the
-as-of date, the last month the research may use. The judge counts the four periods back
-from it (`uv run judge/judge.py periods --as-of 2025-12` prints them):
+No period is written into the code as dates. One file in the task's folder, `state/as_of.txt`,
+holds one month: the as-of date, the last month the research may use. The judge counts the
+four periods back from it (`uv run judge/judge.py periods --as-of 2025-12 --task tasks/town`
+prints them):
 
     period      rule                                    as-of date 2025-12   as-of date 2026-06
     holdout     the 6 months ending at the as-of date   2025-07 to 2025-12   2026-01 to 2026-06
@@ -88,19 +105,21 @@ three lengths are settings at the top of `judge/judge.py`.
 
 The judge never reads `state/as_of.txt`. `loop.py` reads it and tells the judge the date with
 every question, and so does a person who runs the judge by hand: every command but `bar`
-needs `--as-of`. So the judge can be asked about any as-of date the store reaches.
+needs `--as-of`, and every command needs `--task`. So the judge can be asked about any as-of
+date the task's store reaches.
 
 Every score walks forward a month at a time: the model is trained on everything before
 the month, then predicts each day of it. So with the as-of date 2025-12, 2024-07 is
 predicted from 18 months of history and 2025-06 from 29.
 
-Real data keeps arriving, so the project has a pretend clock: `uv run scripts/ingest.py --through 2026-06`
-moves the months up to 2026-06 from `data/future/` into the store, whole months only, and
-never changes a month already there. In a real project the job that builds the data does this.
+Real data keeps arriving, so the town has a pretend clock:
+`uv run scripts/ingest.py --through 2026-06 --task tasks/town` moves the months up to 2026-06
+from the town's `data/future/` into its store, whole months only, and never changes a month
+already there. In a real project the job that builds the data does this.
 
 Months that arrive move nothing by themselves. The periods stay where they are, and no
-sandbox is shown a month after the as-of date, until a person runs `uv run loop.py advance`
-between batches. That moves the as-of date to the store's newest month, so all four periods
+sandbox is shown a month after the as-of date, until a person runs
+`uv run loop.py advance --task tasks/town` between batches. That moves the as-of date to the store's newest month, so all four periods
 move forward by the same number of months. It first measures the champion on the new practice
 and validation periods, then writes the new date and adds one `advanced` row to the ledgers.
 It changes no model and scores nothing on the holdout period.
@@ -117,23 +136,27 @@ advance come from different months, so every ledger row records its as-of date.
 Needs Docker Desktop (running), Claude Code and [uv](https://docs.astral.sh/uv/).
 
     uv sync                           # once: Python 3.12 and the locked packages, into .venv
-    uv run scripts/make_data.py       # once: build data/ (the same days every time; it is not in git)
+    uv run scripts/make_data.py --task tasks/town   # once: build the town's data/ (the same days every time; it is not in git)
     uv run loop.py build              # build the Docker images (run, advance and holdout also do this first)
-    uv run pytest                     # run every test (about 3.5 minutes; no login token, and data/ is not touched)
+    uv run pytest                     # run every test (about 3.5 minutes; no login token, and tasks/town is not touched)
     uv run pytest -k proxy            # or only the tests with "proxy" in their names
     uv run pre-commit install         # once: before each commit, stop it if it holds a secret (see Code checks)
     claude setup-token                # once: a login token the agent sandbox can use
     export CLAUDE_CODE_OAUTH_TOKEN=<the token it prints>
-    uv run loop.py run 5              # five agent turns
-    uv run loop.py holdout            # score the holdout period once, at the end
-    uv run scripts/ingest.py --through 2026-06   # later: new months arrive in the store
-    uv run loop.py advance            # by hand, between batches: move the as-of date to the store's newest month
-    uv run loop.py reset              # start over from the baseline, at the as-of date the research started under
+    uv run loop.py run 5 --task tasks/town     # five agent turns
+    uv run loop.py holdout --task tasks/town   # score the holdout period once, at the end
+    uv run scripts/ingest.py --through 2026-06 --task tasks/town   # later: new months arrive in the store
+    uv run loop.py advance --task tasks/town   # by hand, between batches: move the as-of date to the store's newest month
+    uv run loop.py reset --task tasks/town     # start over from the baseline, at the as-of date the research started under
     uv run scripts/loop_sim.py        # simulated batches of 300 ideas, no agent needed (about 5 minutes)
     uv run scripts/loop_sim.py advance   # the same 300 ideas over 12 batches with advances (about 16 minutes)
 
-The ledgers and state/history/ are from the example run below (agent: Claude Sonnet
-via `claude -p`; change the model in loop.py). `uv run loop.py reset` clears them.
+Every command that works on a task stops with one line if `--task` is left out, or names a
+folder that is not there. `build` and the two simulations work on no task.
+
+The town's ledgers and its state/history/ are from the example run below (agent: Claude Sonnet
+via `claude -p`; change the model in loop.py). `uv run loop.py reset --task tasks/town` clears
+them.
 
 ## Code checks
 
@@ -149,8 +172,8 @@ every pull request, next to the tests; the rule lists are in `pyproject.toml`.
 | hadolint | In `.github/workflows/ci.yml` | Common Dockerfile mistakes |
 | gitleaks | By itself, before each commit | A commit that holds a secret, such as the login token in `.env` |
 
-Ruff and pyright skip `agent/model.py` and `state/history/`. The agent writes those files, and its
-ideas are judged on their scores alone.
+Ruff and pyright skip each task's `agent/model.py` and `state/history/`. The agent writes those
+files, and its ideas are judged on their scores alone.
 
 Gitleaks is the one check that runs on your Mac only, because a secret must be stopped before
 it leaves. Git doesn't share hooks between checkouts, so `uv run pre-commit install` switches
@@ -177,7 +200,7 @@ Every row was measured under the as-of date 2025-12: the practice period is 2023
 champion of the time. The practice columns were measured afterwards, for turns 0-6.
 The answer key is the recipe that made the data, which a real project doesn't have. The
 loop never runs it; `scripts/loop_sim.py` prints its scores, and
-`uv run judge/judge.py score val scripts/answer_key.py --as-of 2025-12` gives the same.
+`uv run judge/judge.py score val scripts/answer_key.py --as-of 2025-12 --task tasks/town` gives the same.
 
 Checked afterwards on 50 parallel towns: turns 2, 4 and 5 were truly no better, so the
 judge was right. Turn 3 was truly better by 0.04 MWh, but one scored year was too small
@@ -195,8 +218,9 @@ at 2% of practice reshuffles, the same numbers the agent reported, and it wasn't
 
 ## Two ledgers
 
-Every turn adds a row to the full ledger, `state/ledger.tsv`, which stays on the host. The agent's
-copy, `agent/ledger.tsv`, is rewritten from it after every turn without the validation columns
+Every turn adds a row to the task's full ledger, `state/ledger.tsv` in its folder, which stays on
+the host. The agent's copy, `agent/ledger.tsv` in the same folder, is rewritten from it after
+every turn without the validation columns
 (`ledger.py` holds both formats, and one table of the verdicts and what each one means):
 
     full ledger    turn, as_of, idea, practice_champion, practice, practice_wins,

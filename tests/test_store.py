@@ -3,8 +3,8 @@ through ingest. Run it from the repo root:
 
     uv run pytest tests/test_store.py
 
-Everything here happens in the test file's own data folder (see data_folder in conftest.py),
-so data/ is never touched. The scores come from the real judge and the real model sandbox,
+Everything here happens in the test file's own task folder (see task in conftest.py), so
+tasks/town/data/ is never touched. The scores come from the real judge and the real model sandbox,
 and the tests tell the judge the as-of date: 2025-12.
 About 30 seconds.
 
@@ -38,7 +38,7 @@ def predict(state, history, today) -> float:
     return history["load"].tail(7).mean()
 """
 
-# The ledger, state/history/ and the findings in docs/findings.md describe the 1,096 days that
+# The town's ledger, its state/history/ and the findings in docs/findings.md describe the 1,096 days that
 # used to be judge/full_data.csv. This is that file's SHA-256 (see it with:
 # git show d7be1ad:judge/full_data.csv | shasum -a 256).
 OLD_CSV_SHA256 = "c8222e82de68e38b777e9c4a1bd5e30c83db93ee37d6c1b1886ff4e27939f506"
@@ -47,16 +47,16 @@ OLD_CSV_SHA256 = "c8222e82de68e38b777e9c4a1bd5e30c83db93ee37d6c1b1886ff4e27939f5
 KNOWN_SCORES = {"baseline": 5.782, "answer key": 2.83}
 
 
-def run(*command, data=None) -> subprocess.CompletedProcess:
-    """Run one of the repo's scripts from the repo root, the way a person would, but with no
-    login token: nothing here may start a real agent turn.
+def run(task_folder, *command) -> subprocess.CompletedProcess:
+    """Run one of the repo's scripts on a task from the repo root, the way a person would, but
+    with no login token: nothing here may start a real agent turn.
 
     Parameters
     ----------
+    task_folder : Path
+        The folder of the task the script is told to work on, with --task.
     *command : str
-        The script and its arguments, as typed after `uv run`.
-    data : Path, optional
-        A data folder for this run alone (AUTORESEARCH_DATA), in place of the test file's.
+        The script and its other arguments, as typed after `uv run`.
 
     Returns
     -------
@@ -64,11 +64,18 @@ def run(*command, data=None) -> subprocess.CompletedProcess:
         The finished run, with what it printed.
     """
     env = {name: value for name, value in os.environ.items() if name != "CLAUDE_CODE_OAUTH_TOKEN"}
-    if data is not None:
-        env["AUTORESEARCH_DATA"] = str(data)
     return subprocess.run(
-        [sys.executable, *command], cwd=ROOT, env=env, capture_output=True, text=True
+        [sys.executable, *command, "--task", str(task_folder)],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
     )
+
+
+def future(task) -> Path:
+    """Where a task filled by make_data.py keeps its pretend future: beside its store."""
+    return task.store.parent / "future"
 
 
 def sha256_as_csv(days) -> str:
@@ -90,11 +97,13 @@ def sha256_as_csv(days) -> str:
     return hashlib.sha256(as_csv.encode()).hexdigest()
 
 
-def val_scores(baseline) -> dict[str, float]:
+def val_scores(task, baseline) -> dict[str, float]:
     """Score the two models whose scores we know, with `judge.py score val`.
 
     Parameters
     ----------
+    task : loop.Task
+        The task whose store they are scored on.
     baseline : Path
         The baseline model's file.
 
@@ -105,7 +114,10 @@ def val_scores(baseline) -> dict[str, float]:
     """
     return {
         name: json.loads(
-            run("judge/judge.py", "score", "val", str(path), "--as-of", "2025-12").stdout or "{}"
+            run(
+                task.folder, "judge/judge.py", "score", "val", str(path), "--as-of", "2025-12"
+            ).stdout
+            or "{}"
         ).get("mae")
         for name, path in [
             ("baseline", baseline),
@@ -154,9 +166,8 @@ def baseline(tmp_path_factory) -> Path:
 
 
 # --- No store yet: the judge and the loop say how to make one -------------------------------
-# loop.py started as a separate program works on the repo's own agent/ and ledgers, and only the
-# missing store stops it here. So each command gets a data folder that is certainly empty:
-# tmp_path, which pytest makes new for every test.
+# Each command is told to work on a task folder that is certainly empty: tmp_path, which pytest
+# makes new for every test. The missing store is the first thing that stops it.
 
 
 @pytest.mark.parametrize(
@@ -172,7 +183,7 @@ def baseline(tmp_path_factory) -> Path:
 def test_without_a_store_the_command_stops_with_one_line_that_says_to_run_make_data(
     command, tmp_path
 ):
-    stopped = run(*command, data=tmp_path)
+    stopped = run(tmp_path, *command)
     assert stopped.returncode != 0
     assert stopped.stdout == ""
     assert len(stopped.stderr.strip().splitlines()) == 1, stopped.stderr.strip()[-200:]
@@ -183,11 +194,13 @@ def test_without_a_store_the_command_stops_with_one_line_that_says_to_run_make_d
 
 
 @pytest.fixture(scope="module")
-def made(baseline) -> dict:
+def made(task, baseline) -> dict:
     """Step 1: run make_data.py with its usual settings, and record what it made.
 
     Parameters
     ----------
+    task : loop.Task
+        The test file's task.
     baseline : Path
         The baseline model's file, for the judge to score.
 
@@ -199,15 +212,15 @@ def made(baseline) -> dict:
         is there. "days": the store's days, one row per day. "january_2026": that month of
         the pretend future. "scores": the judge's validation scores for the two known models.
     """
-    finished = run("scripts/make_data.py")
+    finished = run(task.folder, "scripts/make_data.py")
     return {
         "run": finished,
-        "future_months": store.months(store.FUTURE),
-        "months": store.months(),
-        "first_month_is_a_file": (store.STORE / "month=2023-01" / "part.parquet").is_file(),
-        "days": store.read(store.months()),
-        "january_2026": store.read(["2026-01"], store.FUTURE),
-        "scores": val_scores(baseline),
+        "future_months": store.months(future(task)),
+        "months": store.months(task.store),
+        "first_month_is_a_file": (task.store / "month=2023-01" / "part.parquet").is_file(),
+        "days": store.read(task.store, store.months(task.store)),
+        "january_2026": store.read(future(task), ["2026-01"]),
+        "scores": val_scores(task, baseline),
     }
 
 
@@ -250,12 +263,14 @@ def test_the_judge_scores_the_validation_period_from_the_store_as_it_did_from_th
 
 
 @pytest.fixture(scope="module")
-def ingested(made, baseline) -> dict:
+def ingested(task, made, baseline) -> dict:
     """Step 2: run ingest.py --through 2026-06, then again with an older month, and record
     the folders before and after.
 
     Parameters
     ----------
+    task : loop.Task
+        The test file's task.
     made : dict
         Step 1, which must have run: the store holds 2023-01 to 2025-12.
     baseline : Path
@@ -272,23 +287,23 @@ def ingested(made, baseline) -> dict:
         "scores": the judge's validation scores for the two known models, after all that.
     """
     seen: dict[str, Any] = {
-        "store_before": file_bytes(store.STORE),
-        "future_before": file_bytes(store.FUTURE),
+        "store_before": file_bytes(task.store),
+        "future_before": file_bytes(future(task)),
     }
-    seen["run"] = run("scripts/ingest.py", "--through", "2026-06")
+    seen["run"] = run(task.folder, "scripts/ingest.py", "--through", "2026-06")
     seen.update(
         {
-            "months": store.months(),
-            "store_after": file_bytes(store.STORE),
-            "future_after": file_bytes(store.FUTURE),
-            "added_month": store.read(["2026-06"]),
-            "futures_month": store.read(["2026-06"], store.FUTURE),
-            "data_folder_holds": sorted(path.name for path in store.DATA.iterdir()),
+            "months": store.months(task.store),
+            "store_after": file_bytes(task.store),
+            "future_after": file_bytes(future(task)),
+            "added_month": store.read(task.store, ["2026-06"]),
+            "futures_month": store.read(future(task), ["2026-06"]),
+            "data_folder_holds": sorted(path.name for path in task.store.parent.iterdir()),
         }
     )
-    run("scripts/ingest.py", "--through", "2026-03")
-    seen["store_after_older_ingest"] = file_bytes(store.STORE)
-    seen["scores"] = val_scores(baseline)
+    run(task.folder, "scripts/ingest.py", "--through", "2026-03")
+    seen["store_after_older_ingest"] = file_bytes(task.store)
+    seen["scores"] = val_scores(task, baseline)
     return seen
 
 
@@ -348,7 +363,7 @@ class DaysThatFailHalfway:
         raise OSError("No space left on device")
 
 
-def write_that_fails(month) -> None:
+def write_that_fails(folder, month) -> None:
     """Try to write a month to the store with a write that fails halfway.
 
     Parameters
@@ -357,16 +372,18 @@ def write_that_fails(month) -> None:
         The month, written like "2026-07".
     """
     with pytest.raises(OSError):
-        store.write(month, DaysThatFailHalfway())
+        store.write(folder, month, DaysThatFailHalfway())
 
 
 @pytest.fixture(scope="module")
-def writes_failed(ingested) -> dict:
+def writes_failed(task, ingested) -> dict:
     """Step 3: a write fails for a new month, ingest then completes that month, and a write
     fails over a month the store already has.
 
     Parameters
     ----------
+    task : loop.Task
+        The test file's task.
     ingested : dict
         Step 2, which must have run: the store holds 2023-01 to 2026-06.
 
@@ -380,25 +397,28 @@ def writes_failed(ingested) -> dict:
         it. "days_before" and "days_in_whole_folder": how many days the store held before
         that write, and how many the whole folder reads as afterwards.
     """
-    write_that_fails("2026-07")  # a month the store doesn't have yet
-    seen: dict[str, Any] = {"newest_after_failed_write": store.months()[-1]}
+    write_that_fails(task.store, "2026-07")  # a month the store doesn't have yet
+    seen: dict[str, Any] = {"newest_after_failed_write": store.months(task.store)[-1]}
 
-    run("scripts/ingest.py", "--through", "2026-07")
+    run(task.folder, "scripts/ingest.py", "--through", "2026-07")
     seen.update(
         {
-            "newest_after_ingest": store.months()[-1],
-            "completed_month": store.read(["2026-07"]),
-            "futures_month": store.read(["2026-07"], store.FUTURE),
+            "newest_after_ingest": store.months(task.store)[-1],
+            "completed_month": store.read(task.store, ["2026-07"]),
+            "futures_month": store.read(future(task), ["2026-07"]),
         }
     )
 
     seen.update(
-        {"december_before": store.read(["2025-12"]), "days_before": len(store.read(store.months()))}
+        {
+            "december_before": store.read(task.store, ["2025-12"]),
+            "days_before": len(store.read(task.store, store.months(task.store))),
+        }
     )
-    write_that_fails("2025-12")
-    seen["december_after"] = store.read(["2025-12"])
-    # how agent/program.md tells the agent to read /data
-    seen["days_in_whole_folder"] = len(pd.read_parquet(store.STORE))
+    write_that_fails(task.store, "2025-12")
+    seen["december_after"] = store.read(task.store, ["2025-12"])
+    # how the town's brief tells the agent to read /data
+    seen["days_in_whole_folder"] = len(pd.read_parquet(task.store))
     return seen
 
 
@@ -423,11 +443,13 @@ def test_after_that_failed_write_the_whole_folder_still_reads_as_one_table(write
 
 
 @pytest.fixture(scope="module")
-def made_earlier_and_wider(writes_failed) -> dict:
+def made_earlier_and_wider(task, writes_failed) -> dict:
     """Step 4: run make_data.py again, with --start 2021-07 --filler 2. It rebuilds the store.
 
     Parameters
     ----------
+    task : loop.Task
+        The test file's task.
     writes_failed : dict
         Step 3, which must have run first, so the steps always happen in the same order.
 
@@ -437,24 +459,26 @@ def made_earlier_and_wider(writes_failed) -> dict:
         "run": the finished run. "months": the store's months. "first_month_columns": the
         columns of 2021-07. "days_from_2023": the three usual columns of every day from 2023-01 on.
     """
-    finished = run("scripts/make_data.py", "--start", "2021-07", "--filler", "2")
-    stored = store.months()
+    finished = run(task.folder, "scripts/make_data.py", "--start", "2021-07", "--filler", "2")
+    stored = store.months(task.store)
     return {
         "run": finished,
         "months": stored,
-        "first_month_columns": list(store.read(["2021-07"]).columns),
-        "days_from_2023": store.read([month for month in stored if month >= "2023-01"])[
+        "first_month_columns": list(store.read(task.store, ["2021-07"]).columns),
+        "days_from_2023": store.read(task.store, [month for month in stored if month >= "2023-01"])[
             ["date", "temp_forecast", "load"]
         ],
     }
 
 
 @pytest.fixture(scope="module")
-def made_later(made_earlier_and_wider) -> dict:
+def made_later(task, made_earlier_and_wider) -> dict:
     """Step 5: run make_data.py once more, with --start 2024-01. It rebuilds the store.
 
     Parameters
     ----------
+    task : loop.Task
+        The test file's task.
     made_earlier_and_wider : dict
         Step 4, which must have run first, so the steps always happen in the same order.
 
@@ -463,8 +487,12 @@ def made_later(made_earlier_and_wider) -> dict:
     dict
         "run": the finished run. "months": the store's months. "days": the store's days.
     """
-    finished = run("scripts/make_data.py", "--start", "2024-01")
-    return {"run": finished, "months": store.months(), "days": store.read(store.months())}
+    finished = run(task.folder, "scripts/make_data.py", "--start", "2024-01")
+    return {
+        "run": finished,
+        "months": store.months(task.store),
+        "days": store.read(task.store, store.months(task.store)),
+    }
 
 
 def test_make_data_start_2021_07_filler_2_makes_a_store_that_starts_earlier_with_two_more_columns(

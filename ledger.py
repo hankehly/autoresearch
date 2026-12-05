@@ -1,6 +1,7 @@
-"""The ledger: the record of the research.
+"""The ledger: the record of one task's research.
 
-It has the baseline's row, one row per turn and one row per advance. Two files hold it:
+It has the baseline's row, one row per turn and one row per advance. Two files in the task's
+folder hold it:
 
     state/ledger.tsv    the full ledger: every score, validation scores included
     agent/ledger.tsv    the agent's ledger: practice numbers, verdicts and lessons, and no
@@ -12,7 +13,8 @@ period. Practice scores are safe to show: the agent has that period.
 
 This file knows the two formats, the verdicts and what each one means, and how to answer the
 questions the loop asks of the ledger: who is the champion, which turn is the newest, what
-the try count is. It never starts the judge and never reads state/as_of.txt. The loop hands it the
+the try count is. It never starts the judge and never reads a task's state/as_of.txt, and it
+is handed the path of the ledger it works on. The loop hands it the
 as-of date, the validation period's length and the bar as plain values, so everything here
 can be checked from a few rows of text, with no data store and no Docker.
 

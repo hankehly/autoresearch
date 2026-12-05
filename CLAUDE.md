@@ -11,35 +11,40 @@ new detail goes into one of them.
 | `docs/open-threads.md` | What is undecided or unproven | Before proposing new work |
 | `docs/working-notes.md` | Setup, the token, the proxy's log, each test file and what it guards, the code checks in full | Setting up, running the loop, or when a test or a check fails |
 | `docs/research.md` | Published work on agent research loops, with sources | Design questions about leakage, overfitting or reward hacking |
-| `GLOSSARY.md`, `docs/adr/` | The project's words, and the reasons behind three decisions | Naming something, or revisiting a decision |
+| `GLOSSARY.md`, `docs/adr/` | The project's words, and the reasons behind four decisions | Naming something, or revisiting a decision |
 
 ## Goal
 Hank wants AI agents to run the iterative research and model-building for predictive
 problems that use traditional ML, such as next-day electricity load and horse racing. This
 folder is the smallest working version: a made-up town's daily electricity use, an agent that
-improves `agent/model.py` one idea per turn, and a frozen judge that decides what's kept.
+improves the task's `agent/model.py` one idea per turn, and a frozen judge that decides what's kept.
 The lessons are meant to carry over to real problems like these.
 
 ## The loop in short
-- `loop.py run N`: each turn, a fresh agent in the agent sandbox changes `agent/model.py` and
-  scores it on the practice period with `agent/practice.py`. The loop then measures it itself.
+- A task is a folder: the town is `tasks/town` (`docs/adr/0004`). Every command but
+  `loop.py build` and the simulations needs `--task` and the folder. There is no default task.
+  The task's folder holds its own `agent/` (its brief `program.md`, the champion `model.py`,
+  the agent's ledger), `state/` and `data/`. The top-level `agent/` holds what every task
+  shares: `practice.py` and `rules.md`.
+- `loop.py run N --task tasks/town`: each turn, a fresh agent in the agent sandbox changes
+  `model.py` and scores it on the practice period with `practice.py`. The loop then measures it itself.
   If the agent submitted it and it won at least `SUBMIT_PCT` (90%) of practice reshuffles,
   `judge/judge.py` compares it with the champion on the validation period, in the model
   sandbox, and it is kept or thrown away.
-- Two ledgers (`ledger.py`): `state/ledger.tsv` is the full record. `agent/ledger.tsv` is the
-  agent's copy, with no number from the validation period.
-- `state/as_of.txt` holds the as-of date, and only `loop.py` reads it. The judge is told the date
+- Two ledgers (`ledger.py`), both in the task's folder: `state/ledger.tsv` is the full record.
+  `agent/ledger.tsv` is the agent's copy, with no number from the validation period.
+- The task's `state/as_of.txt` holds the as-of date, and only `loop.py` reads it. The judge is told the date
   and counts the periods back from it: holdout 6 months, validation 12, practice 12, and
   training every earlier month. `loop.py advance` moves the date, by hand, between batches.
-- The data is reached only through `store.py`. No sandbox is shown a month after the as-of
+- A task's data is reached only through `store.py`, whose functions are handed the store's folder. No sandbox is shown a month after the as-of
   date.
 - Keep rule: an idea must win at least 1 - 5% / (try count + 1) of 10,000 reshuffles of the
   52 scored weeks: 95% for the 1st idea, 99.5% for the 10th.
 
 ## Rules for changing code
-- Run everything with `uv run` (for example `uv run loop.py run 5`), not `python3`, and add
+- Run everything with `uv run` (for example `uv run loop.py run 5 --task tasks/town`), not `python3`, and add
   packages with `uv add`. Docker Desktop must be running.
-- A fresh checkout has no data: run `uv run scripts/make_data.py` once.
+- A fresh checkout has no data: run `uv run scripts/make_data.py --task tasks/town` once.
 - The agent's login token is in `.env` (git-ignored). Never print it.
 - Before a commit: `uv run ruff check`, `uv run ruff format`, `uv run pyright`.
 - All the tests: `uv run pytest` (about 3.5 minutes). Run the file for what you changed first:
@@ -52,6 +57,7 @@ The lessons are meant to carry over to real problems like these.
   | The periods, `advance`, `reset`, `holdout` or the brief's template | `tests/test_as_of.py` | About 1 min |
   | A sandbox or the messages | `tests/test_sandboxes.py` | About 30 s |
   | `store.py`, `scripts/make_data.py` or `scripts/ingest.py` | `tests/test_store.py` | About 30 s |
+  | How a task is named, `Task` in `loop.py`, or either file of the brief | `tests/test_task.py` | About 10 s |
 
 - Copies that are kept in step by hand:
 
@@ -62,11 +68,16 @@ The lessons are meant to carry over to real problems like these.
   | The numpy, pandas or pyarrow version | `pyproject.toml` and both sandbox Dockerfiles |
 
 - No code the judge runs goes in the agent's folder (`docs/adr/0003`).
-- In `loop.py`, `judge/`, `agent/` and `docker/`, write periods as rules, never as dates: a
-  test fails on a written-out date. Everywhere else write dates in ISO 8601 (`2025-12`).
-- `agent/program.md` is filled in with `str.format`: a brace meant to reach the agent as text
-  must be doubled (`{{`), and a misspelt name stops the turn.
-- Ruff and pyright skip `agent/model.py` and `state/history/`: the agent writes those.
+- A function that works on a task is handed it. Nothing reads a task from a global or an
+  environment variable, and no test works on `tasks/town`.
+- In `loop.py`, `judge/`, `agent/`, `docker/` and a task's brief, write periods as rules,
+  never as dates: a test fails on a written-out date. Everywhere else write dates in ISO 8601
+  (`2025-12`).
+- The brief is two files joined each turn: the task's `agent/program.md`, which must have a
+  `{rules}` line, and `agent/rules.md`. Both are filled in with `str.format`: a brace meant
+  to reach the agent as text must be doubled (`{{`), and a misspelt name stops the turn.
+- Ruff and pyright skip each task's `agent/model.py` and `state/history/`: the agent writes
+  those. Never format or edit a file in a task's `state/`: it is the record.
 
 ## How Hank likes explanations
 When using math or formulas, give a plain-English interpretation, a small numeric example

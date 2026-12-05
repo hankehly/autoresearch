@@ -1,19 +1,20 @@
 """Make a fake town's daily electricity use: a long pretend future, and a data store to start from.
 
-    uv run scripts/make_data.py                                # the town's data
-    uv run scripts/make_data.py --start 2006-01 --filler 300   # a long, wide table (tests/test_size.py)
+    uv run scripts/make_data.py --task tasks/town                                # the town's data
+    uv run scripts/make_data.py --task FOLDER --start 2006-01 --filler 300       # a long, wide table (tests/test_size.py)
 
---start and --filler add earlier days and extra columns. They never change a value of the
-days and columns the town began with.
+--task is the task's folder the data goes into: tasks/town, or any other folder that exists,
+which then holds a copy of the town's data. --start and --filler add earlier days and extra
+columns. They never change a value of the days and columns the town began with.
 
-It rebuilds two folders from nothing (see store.py for the layout):
+It rebuilds two folders in the task's folder from nothing (see store.py for the layout):
   data/future/  every month from --start to 2042-12. Nothing but scripts/ingest.py reads it.
   data/store/   the months up to 2025-12, copied from the future. The loop and the judge
                 read these. scripts/ingest.py adds later months, which is how time passes.
 
 We write the recipe ourselves, so we know the best score any model could get
-(scripts/answer_key.py). The days 2023-01-01 to 2025-12-31 are the ones the ledger,
-state/history/ and the findings in docs/findings.md describe, so they must never change,
+(scripts/answer_key.py). The days 2023-01-01 to 2025-12-31 are the ones the town's ledger,
+its state/history/ and the findings in docs/findings.md describe, so they must never change,
 whatever the settings: they come from their own random generator, in the same order of
 draws as always.
 tests/test_store.py checks them.
@@ -29,7 +30,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import store  # imported after the path is set: store.py lives in the repo root, not here
-from ingest import as_month, ingest
+from ingest import as_month, future, ingest
 
 STORE_THROUGH = (
     "2025-12"  # the store's newest month on a fresh checkout. The pretend future runs on to 2042-12
@@ -126,8 +127,9 @@ def make(start, filler) -> pd.DataFrame:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(
-        description="Make the fake town's data: data/future/ and data/store/."
+        description="Make the fake town's data: data/future/ and data/store/ in the task's folder."
     )
+    parser.add_argument("--task", metavar="TASK", help="the task's folder: tasks/town")
     parser.add_argument(
         "--start", type=as_month, default="2023-01", help="the first month (default 2023-01)"
     )
@@ -138,15 +140,18 @@ if __name__ == "__main__":
     if settings.start > STORE_THROUGH:
         parser.error(f"--start must be {STORE_THROUGH} or earlier, so the store has a first month")
 
+    # the two folders it fills. store.of() stops here if no task was named, or it is no folder
+    store_folder, future_folder = store.of(settings.task), future(settings.task)
+
     days = make(settings.start, settings.filler)
-    for folder in (store.FUTURE, store.STORE):  # start again from nothing
+    for folder in (future_folder, store_folder):  # start again from nothing
         shutil.rmtree(folder, ignore_errors=True)
     for name, month_days in days.groupby(days.date.dt.strftime("%Y-%m")):
-        store.write(name, month_days, store.FUTURE)
-    ingest(STORE_THROUGH)
+        store.write(future_folder, name, month_days)
+    ingest(settings.task, STORE_THROUGH)
 
-    future, have = store.months(store.FUTURE), store.months()
-    print(f"Made {len(days)} days, {future[0]} to {future[-1]}, in {store.FUTURE}.")
+    to_come, have = store.months(future_folder), store.months(store_folder)
+    print(f"Made {len(days)} days, {to_come[0]} to {to_come[-1]}, in {future_folder}.")
     print(
-        f"The store, {store.STORE}, holds {have[0]} to {have[-1]}. Later months arrive with scripts/ingest.py."
+        f"The store, {store_folder}, holds {have[0]} to {have[-1]}. Later months arrive with scripts/ingest.py."
     )

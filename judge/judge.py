@@ -6,16 +6,20 @@ model.py and the month folders before the first scored month, read-only. The jud
 messages, one line of JSON at a time, and reveals each day's actual load only after the
 model has sent back its guess for that day.
 
-    uv run judge/judge.py score val     agent/model.py --as-of MONTH         # the validation period: what the agent is graded on
-    uv run judge/judge.py score holdout agent/model.py --as-of MONTH         # the holdout period: scored once, at the end
-    uv run judge/judge.py compare champion.py candidate.py 12 --as-of MONTH  # keep or throw away the idea judged as number 12 (validation only)
-    uv run judge/judge.py practice champion.py candidate.py --as-of MONTH    # the same comparison on the practice period, with no bar
-    uv run judge/judge.py periods --as-of MONTH                              # the months of each period
-    uv run judge/judge.py bar 12                                             # the share of reshuffles the idea judged as number 12 must win
+    uv run judge/judge.py score val     model.py --as-of MONTH --task TASK           # the validation period: what the agent is graded on
+    uv run judge/judge.py score holdout model.py --as-of MONTH --task TASK           # the holdout period: scored once, at the end
+    uv run judge/judge.py compare champion.py candidate.py 12 --as-of MONTH --task TASK  # keep or throw away the idea judged as number 12 (validation only)
+    uv run judge/judge.py practice champion.py candidate.py --as-of MONTH --task TASK    # the same comparison on the practice period, with no bar
+    uv run judge/judge.py periods --as-of MONTH --task TASK                          # the months of each period
+    uv run judge/judge.py bar 12 --task TASK                                         # the share of reshuffles the idea judged as number 12 must win
+
+TASK is the task's folder, for example tasks/town. Every command needs it: there is no
+default task. The judge looks up one thing in it, the data store (data/store). The models it
+scores are handed to it as paths, and it never reads the task's record.
 
 MONTH is the as-of date, the last month the research may use, written as year-month. The
-judge is told it with every question and never looks it up: state/as_of.txt belongs
-to the loop, which reads it and passes it on. So the judge can be asked about any
+judge is told it with every question and never looks it up: the task's state/as_of.txt
+belongs to the loop, which reads it and passes it on. So the judge can be asked about any
 date the data store reaches, and `loop.py advance` measures the champion under a new date
 before it writes that date anywhere.
 
@@ -31,7 +35,8 @@ The practice period is the agent's own: it has those months of the data store an
 itself there with agent/practice.py. The loop asks the judge for the same numbers, so the
 ledger records a measurement the agent can't touch.
 
-The data comes from the data store (store.py). `uv run scripts/make_data.py` builds it.
+The data comes from the task's data store (store.py). For the town,
+`uv run scripts/make_data.py --task tasks/town` builds it.
 """
 
 import argparse
@@ -114,11 +119,13 @@ def periods(as_of, stored) -> dict[str, list[str]]:
     return {name: found[name] for name in ("training", "practice", "val", "holdout")}
 
 
-def open_model_sandbox(model_path, first_scored) -> subprocess.Popen:
+def open_model_sandbox(store_folder, model_path, first_scored) -> subprocess.Popen:
     """Start a model sandbox, ready to be scored from one month on.
 
     Parameters
     ----------
+    store_folder : Path
+        The task's data store.
     model_path : str or Path
         The model.py to run.
     first_scored : str
@@ -141,7 +148,7 @@ def open_model_sandbox(model_path, first_scored) -> subprocess.Popen:
         "--cap-drop", "ALL", "--security-opt", "no-new-privileges",  # can't give itself extra powers
         "--cpus", "2", "--pids-limit", "64",                         # can't hog your Mac's processors (no memory cap: real data is big)
         "-v", f"{Path(model_path).resolve()}:/sandbox/model.py:ro",  # its one file of code, read-only
-        *store.mounts([month for month in store.months() if month < first_scored]),  # its history, read-only at /data
+        *store.mounts(store_folder, [month for month in store.months(store_folder) if month < first_scored]),  # its history, read-only at /data
         "autoresearch-model-sandbox",
     ]
     # fmt: on
@@ -171,7 +178,7 @@ def as_rows(days) -> list[dict]:
     return days.assign(date=days.date.dt.strftime("%Y-%m-%d")).to_dict("records")
 
 
-def daily_misses(model_path, months) -> np.ndarray:
+def daily_misses(store_folder, model_path, months) -> np.ndarray:
     """Score a model on the months it is given, walking forward one month at a time, like real life.
 
     fit() learns from every day before the month. predict() sees every day before today,
@@ -182,6 +189,8 @@ def daily_misses(model_path, months) -> np.ndarray:
 
     Parameters
     ----------
+    store_folder : Path
+        The task's data store.
     model_path : str or Path
         The model.py to score.
     months : list[str]
@@ -193,11 +202,11 @@ def daily_misses(model_path, months) -> np.ndarray:
     np.ndarray
         The model's miss on each day of those months, in MWh, oldest day first.
     """
-    sandbox = open_model_sandbox(model_path, months[0])
+    sandbox = open_model_sandbox(store_folder, model_path, months[0])
     misses = []
     for month in months:
         request(sandbox, {"op": "fit"})
-        for day in as_rows(store.read([month])):
+        for day in as_rows(store.read(store_folder, [month])):
             today = {column: value for column, value in day.items() if column != "load"}
             guess = float(request(sandbox, {"op": "predict", "today": today})["guess"])
             if not np.isfinite(guess):
@@ -246,7 +255,7 @@ def bar(number) -> float:
     return 1 - FLUKE_BUDGET / number
 
 
-def compare(champion_path, candidate_path, number, months) -> dict:
+def compare(store_folder, champion_path, candidate_path, number, months) -> dict:
     """Give the verdict on the validation period.
 
     An idea is kept only if its average miss is the lower one in at least bar(number) of the
@@ -254,6 +263,8 @@ def compare(champion_path, candidate_path, number, months) -> dict:
 
     Parameters
     ----------
+    store_folder : Path
+        The task's data store.
     champion_path : str or Path
         The champion's model.py.
     candidate_path : str or Path
@@ -270,8 +281,8 @@ def compare(champion_path, candidate_path, number, months) -> dict:
         share of re-deals the idea won, and "bar_pct", the share it needed, both in %.
         "keep", the verdict.
     """
-    old = daily_misses(champion_path, months)
-    new = daily_misses(candidate_path, months)
+    old = daily_misses(store_folder, champion_path, months)
+    new = daily_misses(store_folder, candidate_path, months)
     share = win_share(old, new)
     return {
         "champion_mae": round(float(old.mean()), 3),
@@ -282,13 +293,15 @@ def compare(champion_path, candidate_path, number, months) -> dict:
     }
 
 
-def practice(champion_path, candidate_path, months) -> dict:
+def practice(store_folder, champion_path, candidate_path, months) -> dict:
     """The same comparison on the practice period, with no bar and no verdict.
 
     The loop logs these numbers, so the ledger never depends on the ones the agent reports.
 
     Parameters
     ----------
+    store_folder : Path
+        The task's data store.
     champion_path : str or Path
         The champion's model.py.
     candidate_path : str or Path
@@ -302,8 +315,8 @@ def practice(champion_path, candidate_path, months) -> dict:
         "champion_mae" and "candidate_mae", the two average misses in MWh, and "win_pct",
         the share of re-deals the idea won, in %.
     """
-    old = daily_misses(champion_path, months)
-    new = daily_misses(candidate_path, months)
+    old = daily_misses(store_folder, champion_path, months)
+    new = daily_misses(store_folder, candidate_path, months)
     return {
         "champion_mae": round(float(old.mean()), 3),
         "candidate_mae": round(float(new.mean()), 3),
@@ -312,14 +325,15 @@ def practice(champion_path, candidate_path, months) -> dict:
 
 
 def arguments() -> argparse.Namespace:
-    """Read the command line: one of the five commands at the top of this file.
+    """Read the command line: one of the six commands at the top of this file.
 
     Returns
     -------
     argparse.Namespace
         "command", and what that command takes: "period" and "path" for score, "champion",
         "candidate" and "number" for compare, "champion" and "candidate" for practice,
-        "number" for bar. "as_of" for every command but bar.
+        "number" for bar. "as_of" for every command but bar. "task" for every command: None
+        if it was left out, which store.of() stops on with one line.
 
     Raises
     ------
@@ -328,8 +342,11 @@ def arguments() -> argparse.Namespace:
     """
     parser = argparse.ArgumentParser(description="The frozen judge.")
     commands = parser.add_subparsers(dest="command", required=True)
+    # every command works on one task
+    tasked = argparse.ArgumentParser(add_help=False)
+    tasked.add_argument("--task", metavar="TASK", help="the task's folder, for example tasks/town")
     # every command but bar needs the as-of date, and the judge never looks it up itself
-    dated = argparse.ArgumentParser(add_help=False)
+    dated = argparse.ArgumentParser(add_help=False, parents=[tasked])
     dated.add_argument(
         "--as-of", required=True, metavar="MONTH", help="the as-of date, written as year-month"
     )
@@ -347,27 +364,34 @@ def arguments() -> argparse.Namespace:
         command.add_argument("candidate", help="the idea's model.py")
     compare_.add_argument("number", type=float, help="the try count plus one")
     commands.add_parser("periods", parents=[dated], help="print the months of each period")
-    bar_ = commands.add_parser("bar", help="print the share of reshuffles an idea must win")
+    bar_ = commands.add_parser(
+        "bar", parents=[tasked], help="print the share of reshuffles an idea must win"
+    )
     bar_.add_argument("number", type=float, help="the try count plus one")
     return parser.parse_args()
 
 
 if __name__ == "__main__":
     asked = arguments()
-    store.need()
+    # the task's data store: the one part of a task the judge looks up itself
+    store_folder = store.of(asked.task)
+    store.need(store_folder)
     if asked.command == "bar":  # the one command that needs no period
         print(json.dumps({"bar_pct": round(100 * bar(asked.number), 2)}))
         sys.exit()
     try:  # the periods are worked out once, here, and each command is handed the months it scores
-        found = periods(asked.as_of, store.months())
+        found = periods(asked.as_of, store.months(store_folder))
     except ValueError as stop:
         sys.exit(str(stop))  # one line, as store.need() gives
     if asked.command == "score":
-        mae = round(float(daily_misses(asked.path, found[asked.period]).mean()), 3)
+        mae = round(float(daily_misses(store_folder, asked.path, found[asked.period]).mean()), 3)
         print(json.dumps({"period": asked.period, "mae": mae}))
     elif asked.command == "compare":
-        print(json.dumps(compare(asked.champion, asked.candidate, asked.number, found["val"])))
+        judged = compare(store_folder, asked.champion, asked.candidate, asked.number, found["val"])
+        print(json.dumps(judged))
     elif asked.command == "practice":
-        print(json.dumps(practice(asked.champion, asked.candidate, found["practice"])))
+        print(
+            json.dumps(practice(store_folder, asked.champion, asked.candidate, found["practice"]))
+        )
     elif asked.command == "periods":
         print(json.dumps({"as_of": asked.as_of, **found}))

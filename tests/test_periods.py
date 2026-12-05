@@ -171,10 +171,10 @@ def ask_the_judge(*command) -> subprocess.CompletedProcess:
 @pytest.mark.parametrize(
     "command",
     [
-        ["score", "val", "agent/model.py"],
-        ["compare", "agent/model.py", "agent/model.py", "3"],
-        ["practice", "agent/model.py", "agent/model.py"],
-        ["periods"],
+        ["score", "val", "model.py", "--task", "a-task"],
+        ["compare", "model.py", "model.py", "3", "--task", "a-task"],
+        ["practice", "model.py", "model.py", "--task", "a-task"],
+        ["periods", "--task", "a-task"],
     ],
     ids=lambda command: command[0],
 )
