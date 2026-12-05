@@ -29,6 +29,10 @@ What is undecided or unproven. The findings cited by number are in `docs/finding
   whether it picks turn 3's idea up again after an advance (under 2026-07 it wins 95.17% of
   practice reshuffles). Never bundle near-misses and re-test them on the same validation
   months.
+- The TEPCO task (`tasks/tepco`) has its settings and its data store. Before the loop runs
+  on it, it needs a brief, a baseline and an as-of date, and the judge needs a reveal
+  lag: today it would hand a model yesterday's peak, which TEPCO has not posted by the
+  prediction time. TEPCO's and the Cabinet Office's terms of use have not been read.
 - Port the judge to the real load-forecasting data. For racing, score by log loss against the
   market's odds rather than by ROI.
 - Nothing stops an advance during a batch; add a guard only if it goes wrong.

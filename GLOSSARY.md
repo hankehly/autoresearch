@@ -24,6 +24,12 @@ _Avoid_: send time, decision time, cutoff, deadline
 The model the research started from, before any idea from the agent.
 _Avoid_: starting model, turn 0
 
+**Reference**:
+A forecast made outside the research, by someone else, that a task's scores are compared
+with. It is never an input and no model is shown it. The TEPCO task's is TEPCO's own
+forecast of each day's peak.
+_Avoid_: benchmark, baseline, target
+
 **Champion**:
 The best model so far: the last idea the judge kept, or the baseline if none has been kept.
 _Avoid_: current model, best model
