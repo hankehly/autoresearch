@@ -40,6 +40,24 @@ checks in full. `CLAUDE.md` has the short version.
   holds what the test files share.
 - GitHub runs the tests and the code checks on every pull request and every push to `main`
   (`.github/workflows/ci.yml`: the `pytest` job and the `checks` job). It needs no secret.
+- On Linux, a Python program that ends straight after `pd.read_parquet()` on a file's path is
+  now and then stopped on its way out: it prints `terminate called without an active exception`
+  and its exit code says it failed, though its work was done. pandas opens the file and hands
+  pyarrow a Python file, and a pyarrow thread that is still letting go of it when Python shuts
+  down ends the program. This failed the `pytest` job about every second run: each judge
+  command checks the store's columns, and `bar` ends straight after. So `store.read()` hands
+  pyarrow the file's path (`pq.read_table()`), and pyarrow opens the file itself.
+
+  | Measured 2026-12-05 on Linux, 3,000 runs each, 12 at a time | Runs that failed |
+  |---|---|
+  | The judge's `bar` command, reading with `pd.read_parquet()` | 28 |
+  | The judge's `bar` command, reading with `pq.read_table()` | 0 |
+  | `pd.read_parquet()`, then half a second of waiting before the end | 0 |
+
+  The two programs that run in a sandbox still read with `pd.read_parquet()`
+  (`docker/model-sandbox/runner.py`, `agent/practice.py`): both work for seconds after their
+  read, and the last row says that is safe. A new program that reads a file and ends at once
+  should read through `store.read()`.
 - Code checks read the code without running it. Before a commit, run the first three; the
   `checks` job runs all but the last, and that one runs by itself.
 
