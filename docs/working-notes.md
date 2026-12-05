@@ -4,17 +4,22 @@ Setup, the token, the proxy's log, each test file and what it guards, and the co
 checks in full. `CLAUDE.md` has the short version.
 
 - uv manages Python 3.12 and the packages (`pyproject.toml`, `uv.lock`). Run everything with
-  `uv run` (for example `uv run loop.py run 5`), not `python3`, and add packages with `uv add`.
+  `uv run` (for example `uv run loop.py run 5 --task tasks/town`), not `python3`, and add packages with `uv add`.
   numpy, pandas and pyarrow are pinned to the sandboxes' versions: change them in
   `pyproject.toml` and both sandbox Dockerfiles together. scipy is only for the simulations.
-- A fresh checkout has no data: run `uv run scripts/make_data.py` once. It makes the same
-  days every time, and `loop.py` and `judge.py` stop with one line asking for it if the
-  store is missing. Setting `AUTORESEARCH_DATA` to a folder points `store.py`, and so everything, at
-  a different data folder; the tests use it, so each test file works on a temporary store
-  of its own and never touches `data/`. `AUTORESEARCH_AS_OF` does the same for the as-of file, which
-  only `loop.py` reads: each test file holds its own as-of date in a temporary file, so the
-  scores it expects don't depend on what `state/as_of.txt` says.
-- `scripts/` holds helpers outside the main loop (`make_data.py`, `ingest.py`, `answer_key.py`, the simulations). Run them from the repo root.
+- A fresh checkout has no data: run `uv run scripts/make_data.py --task tasks/town` once. It
+  makes the same days every time, and `loop.py` and `judge.py` stop with one line asking for
+  it if the store is missing.
+- Every command that works on a task needs `--task` and the task's folder. There is no
+  default, and no environment variable names one: a command given no task, or a folder that
+  is not there, stops with one line. The tests use this: each test file gets a temporary
+  task folder outside the repo (the `task` fixture in `tests/conftest.py`), with a data
+  store of its own and the as-of date 2025-12, so no test touches `tasks/town` and the
+  scores it expects don't depend on what the town's `state/as_of.txt` says.
+- If you had a `data/` folder at the repo root from before tasks were folders, move it:
+  `mv data tasks/town/data`. Or build it again with the command above and bring it up to the
+  town's as-of date with `scripts/ingest.py`: the days are the same every time.
+- `scripts/` holds the town's helpers outside the main loop (`make_data.py`, `ingest.py`, `answer_key.py`, the simulations). Run them from the repo root. `make_data.py` and `ingest.py` need `--task`; the simulations make their own towns and work on no task.
 - `tests/` holds the tests, which run with pytest. One command from the repo root runs them all:
   `uv run pytest` (about 3.5 minutes; Docker running, no token, no `make_data.py` first). One file:
   `uv run pytest tests/test_store.py`. Tests by name: `uv run pytest -k proxy`. `tests/conftest.py`
@@ -36,7 +41,7 @@ checks in full. `CLAUDE.md` has the short version.
 
   The rules, and each rule left out with its reason, are in `pyproject.toml` (`[tool.ruff]`,
   `[tool.pyright]`), `.hadolint.yaml` and `.gitleaks.toml`. Ruff and pyright skip
-  `agent/model.py` and `state/history/`: the agent writes those, and a kept idea must never fail a
+  each task's `agent/model.py` and `state/history/`: the agent writes those, and a kept idea must never fail a
   style check. Three docker argument lists sit between `# fmt: off` and `# fmt: on`, so each
   setting keeps its reason beside it. The actions in `ci.yml` are pinned to commit hashes:
   to update one, change the hash and the version in the comment beside it.
@@ -46,13 +51,13 @@ checks in full. `CLAUDE.md` has the short version.
 - The agent sandbox can't use the Mac's Keychain login, so `loop.py run` needs a token: run
   `claude setup-token` once and `export CLAUDE_CODE_OAUTH_TOKEN=...` in the shell, or put
   `CLAUDE_CODE_OAUTH_TOKEN=...` in `.env` (git-ignored) and run
-  `uv run --env-file .env loop.py run N`. The sandbox runs `claude -p --model sonnet` with
+  `uv run --env-file .env loop.py run N --task tasks/town`. The sandbox runs `claude -p --model sonnet` with
   Claude Code 2.1.319. In the first real batch (turns 9 to 33) a turn cost $0.03 to $0.12,
-  usually about $0.05 (Claude Code's own estimate, `total_cost_usd` in `state/history/`).
+  usually about $0.05 (Claude Code's own estimate, `total_cost_usd` in the task's `state/history/`).
 - The proxy stays up after a run; `docker exec autoresearch-agent-proxy cat /var/log/squid/access.log`
   lists every request the agent sent through it, until the next run or test run replaces
   the proxy. Attempts to go around the proxy fail without a trace.
-- `uv run loop.py reset` returns to the baseline and to the as-of date the research started
+- `uv run loop.py reset --task tasks/town` returns to the baseline and to the as-of date the research started
   under, and clears the ledger and history.
 - If you change a sandbox or the messages, run `tests/test_sandboxes.py`. Docker is a
   strong fence for an over-eager agent, not a guarantee against hostile code.
@@ -77,10 +82,14 @@ checks in full. `CLAUDE.md` has the short version.
   `tests/test_periods.py` first: under a second, with no data store, and it passes with
   Docker stopped. It holds the periods table in `docs/how-it-works.md`, checked from dates
   typed into the test.
-- If you change the periods, `advance`, `reset`, `holdout` or the brief's template, run
-  `tests/test_as_of.py` (about 1 minute; a temporary store, as-of file and agent folder). It also
-  searches `loop.py`, `judge/`, `agent/` and `docker/` for written-out dates and fails if it
-  finds one: write periods as rules there, and dates in ISO 8601 (`2025-12`) everywhere else.
+- If you change how a task is named on a command line, `Task` in `loop.py`, `store.of()`, or
+  either file of the brief, run `tests/test_task.py` (about 10 s). It runs every command with
+  no task and with a folder that is not there, and it holds the SHA-256 of the town's brief
+  from before the brief was two files.
+- If you change the periods, `advance`, `reset`, `holdout` or the brief's templates, run
+  `tests/test_as_of.py` (about 1 minute; a temporary task folder). It also
+  searches `loop.py`, `judge/`, `agent/`, `docker/` and each task's brief for written-out
+  dates and fails if it finds one: write periods as rules there, and dates in ISO 8601 (`2025-12`) everywhere else.
 - If you change `store.py`, `scripts/make_data.py` or `scripts/ingest.py`, run
   `tests/test_store.py` (about 30 s). It holds the SHA-256 of the old `judge/full_data.csv`,
   so the days 2023-01-01 to 2025-12-31 can't change unnoticed. `tests/test_size.py` scores a

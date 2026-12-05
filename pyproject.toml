@@ -30,9 +30,9 @@ dev = [
 [tool.pyright]
 # Pyright reads the code without running it and reports a value used as the wrong type: a
 # number treated as a table, something that may be None used as if it never were.
+# Nothing of a task is read: its champion and its history are the agent's code (as with ruff, below).
 include = ["loop.py", "ledger.py", "store.py", "judge", "agent", "docker", "scripts", "tests"]
-exclude = ["agent/model.py"]  # the agent writes it (as with ruff, above)
-# The folders whose files import each other by bare name (`import store`, `import model`).
+# The folders whose files import each other by bare name (`import store`, `import judge`).
 extraPaths = ["judge", "agent", "scripts", "docker/model-sandbox"]
 
 [tool.pytest.ini_options]
@@ -41,10 +41,11 @@ pythonpath = [".", "judge"]  # so a test file can `import loop`, `import store` 
 
 [tool.ruff]
 line-length = 100
-# Code the agent wrote, not a human: the champion and every turn's model. The agent's code
-# is judged on its score, not its style, so a kept idea must never fail a style check.
-extend-exclude = ["agent/model.py", "state/history"]
-# The folders whose files import each other by bare name (`import store`, `import model`).
+# Code the agent wrote, not a human: each task's champion and every turn's model. The agent's
+# code is judged on its score, not its style, so a kept idea must never fail a style check, and
+# the formatter must never rewrite a turn's record.
+extend-exclude = ["tasks/*/agent/model.py", "tasks/*/state/history"]
+# The folders whose files import each other by bare name (`import store`, `import judge`).
 src = [".", "judge", "agent", "scripts"]
 
 [tool.ruff.lint]

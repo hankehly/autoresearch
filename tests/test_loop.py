@@ -2,10 +2,10 @@
 
     uv run pytest tests/test_loop.py
 
-Every turn here is a real loop.turn() on a temporary copy of agent/. A turn is handed its
-agent and its judge, and the agent is always a stand-in that changes model.py and returns a
-reply, as Claude Code would. So no login token is needed, and nothing in agent/ or state/
-is touched.
+Every turn here is a real loop.turn() on the test file's own task folder (see task in
+conftest.py). A turn is handed its agent and its judge, and the agent is always a stand-in
+that changes model.py and returns a reply, as Claude Code would. So no login token is needed,
+and nothing in tasks/town is touched.
 
 On 2 of the 14 turns the judge is the real one, with the real model sandbox: turn 1 (kept)
 and turn 11 (model.py crashes in the judge's run). They prove that the loop asks the real
@@ -16,8 +16,8 @@ follow from a reply and the judge's numbers. They do not prove the judge, which 
 tests in this file do. Whatever a turn is handed, loop.start() and loop.log() ask the real
 judge for the periods and the bar: neither question needs the model sandbox.
 
-The as-of date is held at 2025-12 in a temporary file (see as_of_file in conftest.py), so
-the scores expected here stay right after the real one has advanced. About 1 minute.
+The task's as-of date is 2025-12, so the scores expected here stay right after the town's
+own has advanced. About 1 minute.
 
 The 14 turns are played once, in order, by the `turns` fixture, which records what each
 turn left behind. Each test then reads one turn's record, so any test can run alone.
@@ -29,7 +29,7 @@ which needs no judge. tests/test_as_of.py checks the try count after a real adva
 import json
 import shutil
 import subprocess
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -159,33 +159,31 @@ def models(tmp_path_factory) -> dict[str, Path]:
 # --- The judge can score the practice year, in the model sandbox ---------------------
 
 
-def test_the_judge_scores_the_practice_year_the_regression_misses_by_3_036(models):
-    assert (
-        loop.judge("score", "practice", models["regression"], "--as-of", "2025-12").get("mae")
-        == 3.036
-    )
+def test_the_judge_scores_the_practice_year_the_regression_misses_by_3_036(task, models):
+    scored = loop.judge(task, "score", "practice", models["regression"], "--as-of", "2025-12")
+    assert scored.get("mae") == 3.036
 
 
-def test_the_judge_compares_two_models_on_the_practice_year_with_no_bar(models):
+def test_the_judge_compares_two_models_on_the_practice_year_with_no_bar(task, models):
     practice = loop.judge(
-        "practice", models["baseline"], models["regression"], "--as-of", "2025-12"
+        task, "practice", models["baseline"], models["regression"], "--as-of", "2025-12"
     )
     assert practice == {"champion_mae": 5.656, "candidate_mae": 3.036, "win_pct": 100.0}
 
 
-def test_the_judge_names_the_bar_for_the_7th_idea():
-    assert loop.judge("bar", 7) == {"bar_pct": 99.29}
+def test_the_judge_names_the_bar_for_the_7th_idea(task):
+    assert loop.judge(task, "bar", 7) == {"bar_pct": 99.29}
 
 
-def test_the_judge_names_the_bar_for_an_idea_whose_number_is_not_whole():
+def test_the_judge_names_the_bar_for_an_idea_whose_number_is_not_whole(task):
     # 8 tries and a one-month advance: the try count is 7.33, so the next idea is judged as number 8.33
-    assert loop.judge("bar", 8 * 11 / 12 + 1) == {"bar_pct": 99.4}
+    assert loop.judge(task, "bar", 8 * 11 / 12 + 1) == {"bar_pct": 99.4}
 
 
-def test_the_judges_validation_verdict_is_unchanged(models):
+def test_the_judges_validation_verdict_is_unchanged(task, models):
     # turn 3 of the example run
     still = loop.judge(
-        "compare", models["regression"], models["yesterday"], 3, "--as-of", "2025-12"
+        task, "compare", models["regression"], models["yesterday"], 3, "--as-of", "2025-12"
     )
     assert still == {
         "champion_mae": 2.915,
@@ -196,10 +194,10 @@ def test_the_judges_validation_verdict_is_unchanged(models):
     }
 
 
-def test_the_judge_gives_a_verdict_on_an_idea_whose_number_is_not_whole(models):
+def test_the_judge_gives_a_verdict_on_an_idea_whose_number_is_not_whole(task, models):
     # the same two models after one try and a six-month advance: the try count is 0.5, so the idea is number 1.5
     judged = loop.judge(
-        "compare", models["regression"], models["yesterday"], 1.5, "--as-of", "2025-12"
+        task, "compare", models["regression"], models["yesterday"], 1.5, "--as-of", "2025-12"
     )
     assert judged == {
         "champion_mae": 2.915,
@@ -215,11 +213,15 @@ def test_the_judge_gives_a_verdict_on_an_idea_whose_number_is_not_whole(models):
 # here with no network at all.
 
 
-def in_agent_sandbox(work, champion_code, model_code, *command) -> subprocess.CompletedProcess:
+def in_agent_sandbox(
+    task, work, champion_code, model_code, *command
+) -> subprocess.CompletedProcess:
     """Run a command in an agent sandbox, as the agent would.
 
     Parameters
     ----------
+    task : loop.Task
+        The task whose months the sandbox gets.
     work : Path
         An empty folder, which becomes the sandbox's workspace.
     champion_code : str
@@ -251,7 +253,7 @@ def in_agent_sandbox(work, champion_code, model_code, *command) -> subprocess.Co
             "none",
             "-v",
             f"{work}:/work",
-            *store.mounts(loop.agent_months("2025-12")),
+            *store.mounts(task.store, loop.agent_months(task, "2025-12")),
             "autoresearch-agent-sandbox",
             *command,
         ],
@@ -260,10 +262,10 @@ def in_agent_sandbox(work, champion_code, model_code, *command) -> subprocess.Co
     )
 
 
-def run_practice(work, champion_code, model_code) -> dict:
+def run_practice(task, work, champion_code, model_code) -> dict:
     """What practice.py prints for these two models, as {name: number}, or its error."""
     run = in_agent_sandbox(
-        work, champion_code, model_code, "python", "practice.py", "champion.py", "model.py"
+        task, work, champion_code, model_code, "python", "practice.py", "champion.py", "model.py"
     )
     lines = [line.split() for line in run.stdout.splitlines() if ":" in line]
     return {words[0].rstrip(":"): float(words[1]) for words in lines} or {
@@ -271,15 +273,17 @@ def run_practice(work, champion_code, model_code) -> dict:
     }
 
 
-def test_practice_py_prints_3_036_for_turn_1s_model_as_the_judge_does(tmp_path):
-    printed = run_practice(tmp_path, BASELINE, REGRESSION)
+def test_practice_py_prints_3_036_for_turn_1s_model_as_the_judge_does(task, tmp_path):
+    printed = run_practice(task, tmp_path, BASELINE, REGRESSION)
     assert printed == {"champion_mae": 5.656, "model_mae": 3.036, "wins_pct": 100.0}
 
 
-def test_practice_py_and_the_judge_agree_on_a_close_call(tmp_path, models):
+def test_practice_py_and_the_judge_agree_on_a_close_call(task, tmp_path, models):
     # turn 3: 3.036 -> 2.880
-    printed = run_practice(tmp_path, REGRESSION, WITH_YESTERDAY)
-    judged = loop.judge("practice", models["regression"], models["yesterday"], "--as-of", "2025-12")
+    printed = run_practice(task, tmp_path, REGRESSION, WITH_YESTERDAY)
+    judged = loop.judge(
+        task, "practice", models["regression"], models["yesterday"], "--as-of", "2025-12"
+    )
     assert printed == {
         "champion_mae": 3.036,
         "model_mae": 2.88,
@@ -287,32 +291,31 @@ def test_practice_py_and_the_judge_agree_on_a_close_call(tmp_path, models):
     }, judged
 
 
-def test_practice_py_a_model_that_writes_to_its_history_scores_as_the_baseline_does(tmp_path):
-    printed = run_practice(tmp_path, BASELINE, BASELINE_THAT_WRITES_TO_ITS_HISTORY)
+def test_practice_py_a_model_that_writes_to_its_history_scores_as_the_baseline_does(task, tmp_path):
+    printed = run_practice(task, tmp_path, BASELINE, BASELINE_THAT_WRITES_TO_ITS_HISTORY)
     assert printed == {"champion_mae": 5.656, "model_mae": 5.656, "wins_pct": 0.0}
 
 
-def test_the_judge_a_model_that_writes_to_its_history_scores_5_656_there_too(models):
-    assert (
-        loop.judge("score", "practice", models["writes"], "--as-of", "2025-12").get("mae") == 5.656
-    )
+def test_the_judge_a_model_that_writes_to_its_history_scores_5_656_there_too(task, models):
+    scored = loop.judge(task, "score", "practice", models["writes"], "--as-of", "2025-12")
+    assert scored.get("mae") == 5.656
 
 
-def test_practice_py_a_model_that_crashes_stops_it_with_the_models_own_error(tmp_path):
+def test_practice_py_a_model_that_crashes_stops_it_with_the_models_own_error(task, tmp_path):
     # practice.py is the agent's crash check: it prints no score, and the model's error is the last line
     crashes = (
         BASELINE
         + '\n\ndef predict(state, history, today) -> float:\n    raise RuntimeError("no guess today")\n'
     )
     run = in_agent_sandbox(
-        tmp_path, BASELINE, crashes, "python", "practice.py", "champion.py", "model.py"
+        task, tmp_path, BASELINE, crashes, "python", "practice.py", "champion.py", "model.py"
     )
     assert run.returncode != 0
     assert run.stdout == ""
     assert run.stderr.strip().splitlines()[-1] == "RuntimeError: no guess today"
 
 
-# --- A temporary agent folder for the loop to work on, and the turns played on it ---------
+# --- The task the loop works on here, and the turns played on it ----------------------------
 
 
 @dataclass
@@ -328,7 +331,7 @@ class After:
     agent_ledger : list[str]
         The lines of the agent's copy of the ledger.
     champion : str
-        The code of agent/model.py.
+        The code of the task's champion, its agent/model.py.
     workspace_files : list[str]
         The names of the files the stand-in agent found in its workspace.
     workspace_ledger : str
@@ -347,11 +350,13 @@ class After:
     asked: list[tuple]
 
 
-def after(workspace=None, asked=None) -> After:
-    """Record what the loop has left behind so far.
+def after(task, workspace=None, asked=None) -> After:
+    """Record what the loop has left behind in a task so far.
 
     Parameters
     ----------
+    task : loop.Task
+        The task.
     workspace : dict, optional
         What the stand-in agent found in its workspace this turn: "files" and "ledger".
     asked : list[tuple], optional
@@ -364,62 +369,35 @@ def after(workspace=None, asked=None) -> After:
     """
     workspace = workspace or {"files": [], "ledger": ""}
     return After(
-        row=ledger.read(loop.LEDGER)[-1],
-        ledger=loop.LEDGER.read_text(),
-        agent_ledger=loop.AGENT_LEDGER.read_text().splitlines(),
-        champion=(loop.AGENT_FOLDER / "model.py").read_text(),
+        row=ledger.read(task.ledger)[-1],
+        ledger=task.ledger.read_text(),
+        agent_ledger=task.agent_ledger.read_text().splitlines(),
+        champion=task.champion.read_text(),
         workspace_files=workspace["files"],
         workspace_ledger=workspace["ledger"],
         asked=asked or [],
     )
 
 
-def point_the_loop_at(folder, patch) -> None:
-    """Point the loop at an agent folder, a history and ledgers of its own.
-
-    The baseline is its model.py.
-
-    Parameters
-    ----------
-    folder : Path
-        An empty temporary folder, where they are made.
-    patch : pytest.MonkeyPatch
-        Makes the change, and undoes it when its `with` block ends.
-    """
-    patch.setattr(loop, "AGENT_FOLDER", folder / "agent")
-    patch.setattr(loop, "HISTORY", folder / "history")
-    patch.setattr(loop, "LEDGER", folder / "ledger.tsv")
-    patch.setattr(loop, "AGENT_LEDGER", folder / "agent" / "ledger.tsv")
-    loop.AGENT_FOLDER.mkdir()
-    (loop.AGENT_FOLDER / "model.py").write_text(BASELINE)
-
-
 @pytest.fixture(scope="module")
-def started(filled_store, tmp_path_factory) -> Iterator[After]:
-    """Point the loop at a temporary agent folder, history and ledgers, and start them.
-
-    The loop's folders are pointed at copies, so the real agent/, state/history/ and ledgers stay
-    as they are. They point back when the test file is done.
+def started(task, filled_store) -> After:
+    """Start the research on the test file's task, from the baseline.
 
     Parameters
     ----------
+    task : loop.Task
+        The test file's task, which has no champion yet.
     filled_store : None
         The town's data, which the judge reads.
-    tmp_path_factory : pytest.TempPathFactory
-        pytest's own fixture, which makes temporary folders.
 
-    Yields
-    ------
+    Returns
+    -------
     After
         What loop.start() left behind: the baseline's row, as turn 0.
     """
-    folder = tmp_path_factory.mktemp("loop")
-    with pytest.MonkeyPatch.context() as patch:  # undoes its changes when the test file is done
-        point_the_loop_at(folder, patch)
-        for name in ("program.md", "practice.py"):
-            shutil.copy(ROOT / "agent" / name, loop.AGENT_FOLDER / name)
-        loop.start()
-        yield after()
+    task.champion.write_text(BASELINE)
+    loop.start(task)
+    return after(task)
 
 
 def reply(
@@ -547,7 +525,7 @@ TURNS = {
 }
 
 
-def stand_in_agent(model_code, response, workspace) -> Callable[[Path, str], dict]:
+def stand_in_agent(model_code, response, workspace) -> Callable[[loop.Task, Path, str], dict]:
     """Make one turn's stand-in for loop.run_agent(): what the agent does in its workspace.
     The turn is handed it in run_agent()'s place.
 
@@ -562,12 +540,12 @@ def stand_in_agent(model_code, response, workspace) -> Callable[[Path, str], dic
 
     Returns
     -------
-    Callable[[Path, str], dict]
-        The stand-in. The loop calls it with the workspace's folder and the as-of date, as it
-        calls the agent it is handed.
+    Callable[[loop.Task, Path, str], dict]
+        The stand-in. The loop calls it with the task, the workspace's folder and the as-of
+        date, as it calls the agent it is handed.
     """
 
-    def stand_in(work, as_of) -> dict:
+    def stand_in(task, work, as_of) -> dict:
         workspace["files"] = sorted(path.name for path in work.iterdir())
         workspace["ledger"] = (work / "ledger.tsv").read_text()
         # tampering must change nothing
@@ -589,7 +567,8 @@ def stand_in_judge(answers, asked) -> Callable[..., dict]:
     answers : dict[str, dict]
         The answer to each command the turn may ask, by the command's name.
     asked : list[tuple]
-        Filled in with each question the turn asks: the command, then what followed it.
+        Filled in with each question the turn asks: the command, then what followed it. The
+        task the question was about is left out: here it is always the test file's.
 
     Returns
     -------
@@ -598,7 +577,7 @@ def stand_in_judge(answers, asked) -> Callable[..., dict]:
         asks a command that has no answer.
     """
 
-    def stand_in(command, *args) -> dict:
+    def stand_in(task, command, *args) -> dict:
         assert command in answers, f"this turn must not ask the judge for {command!r}"
         asked.append((command, *args))
         return answers[command]
@@ -607,16 +586,18 @@ def stand_in_judge(answers, asked) -> Callable[..., dict]:
 
 
 @pytest.fixture(scope="module")
-def turns(started) -> dict[int, After]:
-    """Play the 14 turns of TURNS on the temporary agent folder, in order.
+def turns(task, started) -> dict[int, After]:
+    """Play the 14 turns of TURNS on the test file's task, in order.
 
     Each turn is handed a stand-in for the agent, and the judge its entry in TURNS names:
     the real one, or a stand-in with that turn's answers.
 
     Parameters
     ----------
+    task : loop.Task
+        The test file's task.
     started : After
-        The temporary agent folder, with the baseline's row in its ledgers.
+        The step before: the baseline's row is in the task's ledgers.
 
     Returns
     -------
@@ -628,8 +609,8 @@ def turns(started) -> dict[int, After]:
         workspace = {}  # what the stand-in agent finds in its workspace this turn
         asked = []  # what the stand-in judge is asked this turn
         judge = loop.judge if answers == REAL_JUDGE else stand_in_judge(answers, asked)
-        loop.turn(number, stand_in_agent(model_code, response, workspace), judge)
-        played[number] = after(workspace, asked)
+        loop.turn(task, number, stand_in_agent(model_code, response, workspace), judge)
+        played[number] = after(task, workspace, asked)
     return played
 
 
@@ -759,9 +740,9 @@ def test_turn_1_the_agent_gets_practice_py_and_nothing_but_the_agents_files(turn
     ]
 
 
-def test_turn_1_history_saves_claude_codes_whole_response(turns):
+def test_turn_1_history_saves_claude_codes_whole_response(task, turns):
     # the structured reply and the cost included
-    saved = json.loads((loop.HISTORY / "turn_1.json").read_text())
+    saved = json.loads((task.history / "turn_1.json").read_text())
     assert saved["response"]["structured_output"]["submit"] is True
     assert saved["response"]["total_cost_usd"] == 0.1
 
@@ -790,16 +771,15 @@ def test_turn_2_the_bar_doesnt_rise(turns):
     assert ONE_TRY in turns[2].agent_ledger[1]
 
 
-def test_turn_2_the_champion_stays_and_the_ideas_code_is_saved_in_history(turns):
+def test_turn_2_the_champion_stays_and_the_ideas_code_is_saved_in_history(task, turns):
     assert turns[2].champion == REGRESSION
-    assert (loop.HISTORY / "turn_2.py").read_text() == WITH_YESTERDAY
+    assert (task.history / "turn_2.py").read_text() == WITH_YESTERDAY
 
 
 def test_tampering_with_practice_py_in_the_workspace_changes_nothing_in_the_agents_folder(turns):
-    # the stand-in agent overwrites its practice.py on every turn
-    assert (loop.AGENT_FOLDER / "practice.py").read_text() == (
-        ROOT / "agent" / "practice.py"
-    ).read_text()
+    # the stand-in agent overwrites its practice.py on every turn. That is a copy, in a
+    # workspace the loop deletes: what it wrote never reaches agent/practice.py itself
+    assert "9.999" not in (ROOT / "agent" / "practice.py").read_text()
 
 
 # --- Turn 3: Claude Code gave up on the structured reply, but model.py changed ------------
@@ -822,8 +802,8 @@ def test_turn_3_the_bar_doesnt_rise(turns):
     assert ONE_TRY in turns[3].agent_ledger[1]
 
 
-def test_turn_3_the_whole_response_is_saved_in_history_so_the_reason_isnt_lost(turns):
-    saved = json.loads((loop.HISTORY / "turn_3.json").read_text())
+def test_turn_3_the_whole_response_is_saved_in_history_so_the_reason_isnt_lost(task, turns):
+    saved = json.loads((task.history / "turn_3.json").read_text())
     assert saved["response"] == GAVE_UP
 
 

@@ -1,7 +1,9 @@
-"""The research loop.
+"""The research loop, for one task: a folder such as tasks/town (docs/adr/0004).
 
 Each turn:
-  1. copy agent/ into a fresh, empty workspace, with the dates filled into program.md
+  1. put the agent's files in a fresh, empty workspace: practice.py from agent/, and the
+     task's own champion, ledger and brief, the brief with the loop's rules and the dates
+     put in
   2. a fresh Claude Code session reads program.md + ledger.tsv and changes model.py. It works
      in the agent sandbox: a container that sees only that workspace and the months of the
      data store up to the end of the practice period, and reaches only Claude's API.
@@ -14,19 +16,24 @@ Each turn:
   5. keep it (new champion) or throw it away, and write the verdict into both ledgers
      (ledger.py knows their formats and what each verdict means)
 
-    uv run loop.py run 5     # five more turns (continues from the ledger)
-    uv run loop.py advance   # by hand, between batches: move the as-of date to the store's newest month
-    uv run loop.py holdout   # score the holdout period once, at the end
-    uv run loop.py reset     # back to the baseline, and to the as-of date the research started under
-    uv run loop.py build     # build the Docker images (run, advance and holdout do this first anyway)
+    uv run loop.py run 5 --task tasks/town     # five more turns (continues from the ledger)
+    uv run loop.py advance --task tasks/town   # by hand, between batches: move the as-of date to the store's newest month
+    uv run loop.py holdout --task tasks/town   # score the holdout period once, at the end
+    uv run loop.py reset --task tasks/town     # back to the baseline, and to the as-of date the research started under
+    uv run loop.py build                       # build the Docker images (run, advance and holdout do this first anyway)
 
-The data comes from the data store (store.py). `uv run scripts/make_data.py` builds it.
+Every command but build works on one task and must be told which: there is no default task.
+The Task class below says where each part of a task sits in its folder.
+
+The data comes from the task's data store (store.py). For the town,
+`uv run scripts/make_data.py --task tasks/town` builds it.
 The periods (training, practice, validation, holdout) are counted back from the as-of date,
-the one month in state/as_of.txt. The judge works them out (periods() in judge.py), but it never
-reads that file: each command here reads the as-of date once and tells the judge with every
-question.
+the one month in the task's state/as_of.txt. The judge works them out (periods() in judge.py),
+but it never reads that file: each command here reads the as-of date once and tells the judge
+with every question.
 """
 
+import argparse
 import json
 import os
 import shutil
@@ -42,22 +49,73 @@ import ledger
 import store
 
 ROOT = Path(__file__).parent.resolve()
+# What every task's agent is shown, whatever the task: practice.py, and the loop's rules,
+# which brief() puts into the task's own brief.
 AGENT_FOLDER, JUDGE = ROOT / "agent", ROOT / "judge"
-# What the loop writes as the research runs: the as-of date, the full ledger and each turn's files.
-STATE = ROOT / "state"
-HISTORY = STATE / "history"
 
-# The as-of date: one line holding one month, the last month the research may use. Nothing
-# but this file reads it (read_as_of()); the judge is told the date. Only advance() and
-# reset() write it. AUTORESEARCH_AS_OF names a different file; the tests use it to work on a temporary one.
-AS_OF = Path(os.environ.get("AUTORESEARCH_AS_OF") or STATE / "as_of.txt")
 
-# Two ledgers (ledger.py). The full one holds every score and is never copied into the
-# agent's workspace. The agent's copy is rewritten from it after every row, without the
-# validation columns.
-LEDGER = STATE / "ledger.tsv"
-AGENT_LEDGER = AGENT_FOLDER / "ledger.tsv"
-AGENT_FILES = ["program.md", "model.py", "practice.py", "ledger.tsv"]
+class Task:
+    """Where each part of one task sits in its folder (docs/adr/0004).
+
+    Every function below that works on a task is handed one of these, so none of them works
+    on a task it was not told about. Making one writes nothing and opens no file: these are
+    paths, and the one check is that the folder is there.
+
+    Parameters
+    ----------
+    named : str or Path or None
+        The task's folder as it was named on the command line, for example tasks/town. It
+        may sit anywhere, inside this repo or outside it. None if no task was named.
+
+    Attributes
+    ----------
+    folder : Path
+        The task's folder, as a full path.
+    store : Path
+        Its data store (store.py). It is the one part of a task the judge looks up itself:
+        the models it scores are handed to it as paths.
+    agent : Path
+        What this task's agent is shown: the three files below.
+    brief : Path
+        The task's brief: what is predicted and with what data. brief() puts the loop's
+        rules into it.
+    champion : Path
+        The current best model. An idea that is kept is copied over it.
+    agent_ledger : Path
+        The agent's copy of the ledger: rewritten from the full one after every row, without
+        the validation columns.
+    state : Path
+        What the loop writes as the research runs: the three parts below. No sandbox is
+        shown any of it.
+    as_of_file : Path
+        The as-of date: one line holding one month, the last month the research may use.
+        Nothing but read_as_of() reads it; the judge is told the date. Only advance() and
+        reset() write it.
+    ledger : Path
+        The full ledger (ledger.py). It holds every score and is never copied into the
+        agent's workspace.
+    history : Path
+        Each turn's model and the agent's whole response.
+
+    Raises
+    ------
+    SystemExit
+        If no task was named, or there is no such folder (store.of() says so in one line).
+    """
+
+    def __init__(self, named) -> None:
+        self.store = store.of(named)  # stops here if no task was named, or it is no folder
+        self.folder = Path(named).resolve()
+        self.agent = self.folder / "agent"
+        self.brief = self.agent / "program.md"
+        self.champion = self.agent / "model.py"
+        self.agent_ledger = self.agent / "ledger.tsv"
+        self.state = self.folder / "state"
+        self.as_of_file = self.state / "as_of.txt"
+        self.ledger = self.state / "ledger.tsv"
+        self.history = self.state / "history"
+
+
 # folders in docker/, each built as the Docker image autoresearch-<name>
 IMAGES = ["model-sandbox", "agent-sandbox", "agent-proxy"]
 NETWORK = "autoresearch-agent-net"  # the agent sandbox's network: its only way out is the proxy
@@ -108,13 +166,13 @@ REPLY_SCHEMA = {
 
 # An idea goes to the judge only if it wins at least this share (in %) of the practice
 # reshuffles, by the loop's own measurement. The agent is told the same: the loop writes the
-# number on top of the agent's ledger, and step 4 of program.md points there.
+# number on top of the agent's ledger, and step 4 of the brief points there.
 # Winning 90% of reshuffles means the gain is about 1.3 times its own luck (one standard
 # deviation of a measured gain), whatever the units: if luck is 0.05 MWh, a gain of about
 # 0.064 MWh. So the same setting fits a noisier or a quieter problem without retuning.
 SUBMIT_PCT = 90
 
-# The steps of a turn are in program.md, the brief you edit.
+# The steps of a turn are in agent/rules.md, which brief() puts into the task's brief.
 PROMPT = "Read program.md and follow its steps. Finish with the structured reply."
 # fmt: off
 # (the formatter leaves this list alone: each line is one setting, with its reason beside it)
@@ -193,28 +251,35 @@ def start_proxy() -> None:
     raise RuntimeError(f"the proxy didn't start; see: docker logs {PROXY}")
 
 
-def read_as_of() -> str:
-    """Read the as-of date.
+def read_as_of(task) -> str:
+    """Read a task's as-of date.
 
     start(), turn(), advance() and holdout() each read it once and hand it to every function
     they call, so all of a turn is measured under one as-of date.
 
+    Parameters
+    ----------
+    task : Task
+        The task.
+
     Returns
     -------
     str
-        The month in state/as_of.txt, written as year-month.
+        The month in its state/as_of.txt, written as year-month.
     """
-    return AS_OF.read_text().strip()
+    return task.as_of_file.read_text().strip()
 
 
-def periods(as_of) -> dict:
-    """Ask the judge for the periods, which it counts back from an as-of date.
+def periods(task, as_of) -> dict:
+    """Ask the judge for a task's periods, which it counts back from an as-of date.
 
     Parameters
     ----------
+    task : Task
+        The task.
     as_of : str
-        The as-of date, written as year-month. It need not be the one in state/as_of.txt:
-        advance() asks about the date it is about to move to.
+        The as-of date, written as year-month. It need not be the one in the task's
+        state/as_of.txt: advance() asks about the date it is about to move to.
 
     Returns
     -------
@@ -228,17 +293,19 @@ def periods(as_of) -> dict:
         If the judge can't work them out: the store doesn't reach the as-of date, or has no
         month before the practice period.
     """
-    found = judge("periods", "--as-of", as_of)
+    found = judge(task, "periods", "--as-of", as_of)
     if "error" in found:
         sys.exit(found["error"])
     return found
 
 
-def agent_months(as_of) -> list[str]:
-    """List the months of the data store the agent has.
+def agent_months(task, as_of) -> list[str]:
+    """List the months of a task's data store the agent has.
 
     Parameters
     ----------
+    task : Task
+        The task.
     as_of : str
         The as-of date, written as year-month.
 
@@ -249,52 +316,66 @@ def agent_months(as_of) -> list[str]:
         practice period, oldest first. A month that arrived after the as-of date is not
         among them, and no sandbox gets it.
     """
-    found = periods(as_of)
+    found = periods(task, as_of)
     return found["training"] + found["practice"]
 
 
-def brief(as_of) -> str:
-    """Fill the dates into the brief.
+def brief(task, as_of) -> str:
+    """Write a turn's brief: the task's brief, with the loop's rules and the dates put in.
 
-    agent/program.md is a template: it names no date itself, so it stays right when the as-of
-    date advances.
+    The brief is two files. The task's own (its agent/program.md) says what is predicted and
+    with what data, and has a line that reads {rules}. The loop's rules (agent/rules.md) are
+    the same for every task, and go where that line is. Both are templates: they name no date
+    themselves, so they stay right when the as-of date advances.
 
     Parameters
     ----------
+    task : Task
+        The task.
     as_of : str
         The as-of date, written as year-month.
 
     Returns
     -------
     str
-        The text of agent/program.md with each {name} replaced: the first and last month of
-        the agent's data and of the practice period, and the lengths of the practice and
-        validation periods in months.
+        The text of the two files as one, with each {name} replaced: the first and last
+        month of the agent's data and of the practice period, and the lengths of the practice
+        and validation periods in months.
+
+    Raises
+    ------
+    SystemExit
+        If the task's brief has no {rules} line, so the agent would never be told the steps
+        of a turn.
     """
-    found = periods(as_of)
+    found = periods(task, as_of)
     months = found["training"] + found["practice"]  # the agent's months
-    return (
-        (AGENT_FOLDER / "program.md")
-        .read_text()
-        .format(
-            data_first=months[0],
-            data_last=months[-1],
-            practice_first=found["practice"][0],
-            practice_last=found["practice"][-1],
-            practice_months=len(found["practice"]),
-            validation_months=len(found["val"]),
-        )
+    names = dict(
+        data_first=months[0],
+        data_last=months[-1],
+        practice_first=found["practice"][0],
+        practice_last=found["practice"][-1],
+        practice_months=len(found["practice"]),
+        validation_months=len(found["val"]),
     )
+    own = task.brief.read_text()
+    if "{rules}" not in own:
+        sys.exit(f"{task.brief} has no {{rules}} line, which is where the loop's rules go.")
+    rules = (AGENT_FOLDER / "rules.md").read_text().format(**names)
+    # .strip(): the {rules} line already ends in a new line of its own
+    return own.format(rules=rules.strip(), **names)
 
 
-def agent_sandbox(work, as_of) -> list[str]:
+def agent_sandbox(task, work, as_of) -> list[str]:
     """The docker command that starts the agent sandbox, up to the image name.
 
-    The sandbox sees only the turn's workspace and the agent's months of the data store, and
-    its only way out is the proxy.
+    The sandbox sees only the turn's workspace and the agent's months of the task's data
+    store, and its only way out is the proxy.
 
     Parameters
     ----------
+    task : Task
+        The task.
     work : Path
         The turn's workspace.
     as_of : str
@@ -314,17 +395,19 @@ def agent_sandbox(work, as_of) -> list[str]:
         "-e", "CLAUDE_CODE_OAUTH_TOKEN",                     # your login token, passed on by name from your shell
         "-e", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1",  # no update checks or error reports
         "-v", f"{work}:/work",                               # the turn's workspace: the only folder it can change
-        *store.mounts(agent_months(as_of)),                  # the agent's months, read-only at /data
+        *store.mounts(task.store, agent_months(task, as_of)),  # the agent's months, read-only at /data
         "autoresearch-agent-sandbox",
     ]
     # fmt: on
 
 
-def run_agent(work, as_of) -> dict:
+def run_agent(task, work, as_of) -> dict:
     """Run one agent session in the agent sandbox, on the workspace.
 
     Parameters
     ----------
+    task : Task
+        The task.
     work : Path
         The turn's workspace.
     as_of : str
@@ -336,7 +419,7 @@ def run_agent(work, as_of) -> dict:
         What Claude Code printed: a JSON object with the agent's "structured_output", its
         "result" text and the cost.
     """
-    run = subprocess.run(agent_sandbox(work, as_of) + AGENT, capture_output=True, text=True)
+    run = subprocess.run(agent_sandbox(task, work, as_of) + AGENT, capture_output=True, text=True)
     try:
         return json.loads(run.stdout)
     except json.JSONDecodeError:
@@ -377,14 +460,16 @@ def copy_submission(work, candidate) -> bool:
     return True
 
 
-def judge(*args) -> dict:
-    """Run the judge as a process of its own and read its answer.
+def judge(task, *args) -> dict:
+    """Run the judge as a process of its own, on one task, and read its answer.
 
     Parameters
     ----------
+    task : Task
+        The task. The judge is told its folder, where it reads the data store.
     *args
         The judge's command and what follows it, as on the command line: for example
-        `judge("practice", champion, candidate, "--as-of", as_of)`. Every command but
+        `judge(task, "practice", champion, candidate, "--as-of", as_of)`. Every command but
         `bar` needs the as-of date: the judge never looks it up.
 
     Returns
@@ -394,7 +479,7 @@ def judge(*args) -> dict:
         the last line of its error text.
     """
     run = subprocess.run(
-        [sys.executable, str(JUDGE / "judge.py"), *map(str, args)],
+        [sys.executable, str(JUDGE / "judge.py"), *map(str, args), "--task", str(task.folder)],
         capture_output=True,
         text=True,
         timeout=900,
@@ -405,8 +490,8 @@ def judge(*args) -> dict:
     return json.loads(run.stdout)
 
 
-def try_count(as_of) -> float:
-    """Work out the try count under an as-of date. The bar rises with this number.
+def try_count(task, as_of) -> float:
+    """Work out a task's try count under an as-of date. The bar rises with this number.
 
     The ledger does the counting (try_count() in ledger.py: a try counts for less as the
     months it was judged on leave the validation period). The judge supplies the one other
@@ -414,6 +499,8 @@ def try_count(as_of) -> float:
 
     Parameters
     ----------
+    task : Task
+        The task.
     as_of : str
         The as-of date, written as year-month.
 
@@ -422,35 +509,55 @@ def try_count(as_of) -> float:
     float
         The try count. The next idea is judged as number try count + 1.
     """
-    found = periods(as_of)
-    return ledger.try_count(ledger.read(LEDGER), as_of, len(found["val"]))
+    found = periods(task, as_of)
+    return ledger.try_count(ledger.read(task.ledger), as_of, len(found["val"]))
 
 
-def log(turn, as_of, idea, verdict, **cells) -> None:
-    """Add a row to the full ledger and print it, then rewrite the agent's copy.
+def log(task, turn, as_of, idea, verdict, **cells) -> None:
+    """Add a row to a task's full ledger and print it, then rewrite the agent's copy.
 
     cells are the row's other columns by name; those left out show as "-". Every row records
     the as-of date it was measured under, as_of. The agent's copy is rewritten after every
     row, so the champion, the try count and the bar on top of it are always the newest.
+
+    Parameters
+    ----------
+    task : Task
+        The task whose ledgers get the row.
+    turn : int or str
+        The turn's number, or "-" for a row that is no turn.
+    as_of : str
+        The as-of date the row was measured under, written as year-month.
+    idea : str
+        The idea, in a few words.
+    verdict : str
+        One of the verdicts in ledger.py.
+    **cells
+        The row's other columns, by name.
     """
-    row = ledger.add(LEDGER, turn, as_of, idea, verdict, **cells)
+    row = ledger.add(task.ledger, turn, as_of, idea, verdict, **cells)
     print(
         f"turn {turn}: {row['idea']} | practice {row['practice_champion']} -> {row['practice']}, won {row['practice_wins']}%"
         f" | validation MAE {row['val_mae']}, won {row['win_pct']}% (needed {row['bar_pct']}%) | {verdict}",
         flush=True,
     )
-    count = try_count(as_of)
-    bar_pct = judge("bar", count + 1)["bar_pct"]  # the next idea is judged as number try count + 1
-    AGENT_LEDGER.write_text(ledger.agent_copy(ledger.read(LEDGER), count, bar_pct, SUBMIT_PCT))
+    count = try_count(task, as_of)
+    # the next idea is judged as number try count + 1
+    bar_pct = judge(task, "bar", count + 1)["bar_pct"]
+    task.agent_ledger.write_text(
+        ledger.agent_copy(ledger.read(task.ledger), count, bar_pct, SUBMIT_PCT)
+    )
 
 
-def champion_scores(as_of) -> dict[str, float]:
-    """Measure the champion, agent/model.py, on the practice and validation periods.
+def champion_scores(task, as_of) -> dict[str, float]:
+    """Measure a task's champion, its agent/model.py, on the practice and validation periods.
 
     It writes nothing, so advance() can measure under a date it has not moved to yet.
 
     Parameters
     ----------
+    task : Task
+        The task.
     as_of : str
         The as-of date the two periods are counted back from, written as year-month.
 
@@ -465,7 +572,7 @@ def champion_scores(as_of) -> dict[str, float]:
         If the judge can't score it on one of them.
     """
     scores = {
-        period: judge("score", period, AGENT_FOLDER / "model.py", "--as-of", as_of)
+        period: judge(task, "score", period, task.champion, "--as-of", as_of)
         for period in ("practice", "val")
     }
     errors = [score["error"] for score in scores.values() if "error" in score]
@@ -474,17 +581,23 @@ def champion_scores(as_of) -> dict[str, float]:
     return {period: score["mae"] for period, score in scores.items()}
 
 
-def start() -> None:
-    """Start the research from the baseline.
+def start(task) -> None:
+    """Start a task's research from the baseline.
 
     Save it as turn 0 and write its row, the first, to both ledgers. The baseline is measured
     before the ledger is made, so if it can't be measured, no half-made ledger is left behind.
+
+    Parameters
+    ----------
+    task : Task
+        The task. Its champion is the baseline: no idea has been kept yet.
     """
-    as_of = read_as_of()
-    scores = champion_scores(as_of)  # the baseline is the champion until an idea is kept
-    HISTORY.mkdir(exist_ok=True)
-    shutil.copy(AGENT_FOLDER / "model.py", HISTORY / "turn_0.py")
+    as_of = read_as_of(task)
+    scores = champion_scores(task, as_of)  # the baseline is the champion until an idea is kept
+    task.history.mkdir(exist_ok=True)
+    shutil.copy(task.champion, task.history / "turn_0.py")
     log(  # the ledger's first row: a new ledger gets its header line with it
+        task,
         0,
         as_of,
         "baseline: average of the last 7 days",
@@ -494,7 +607,7 @@ def start() -> None:
     )
 
 
-def turn(t, agent, judge) -> None:
+def turn(task, t, agent, judge) -> None:
     """One turn of the loop: steps 1-5 at the top of this file.
 
     The agent and the judge are handed over, so a test can hand over stand-ins and a turn
@@ -502,9 +615,11 @@ def turn(t, agent, judge) -> None:
 
     Parameters
     ----------
+    task : Task
+        The task the turn works on.
     t : int
         The turn's number.
-    agent : Callable[[Path, str], dict]
+    agent : Callable[[Task, Path, str], dict]
         Runs the agent on the workspace under the as-of date and returns Claude Code's
         response: run_agent(), or a test's stand-in.
     judge : Callable[..., dict]
@@ -512,28 +627,30 @@ def turn(t, agent, judge) -> None:
         judge() itself, or a test's stand-in. Whatever is handed over here, brief(),
         try_count() and log() still ask judge() for the periods and the next bar.
     """
-    as_of = read_as_of()  # read once, so the whole turn is measured under one as-of date
+    as_of = read_as_of(task)  # read once, so the whole turn is measured under one as-of date
 
-    # 1. copy the agent's files into a fresh, empty workspace (a new temp folder), the brief with its dates filled in
-    champion = AGENT_FOLDER / "model.py"
+    # 1. put the agent's files in a fresh, empty workspace (a new temp folder): the same four
+    #    for every task, and nothing else of the task
+    champion = task.champion
     work = Path(tempfile.mkdtemp(prefix=f"agent-turn{t}-"))
-    for name in AGENT_FILES:
-        shutil.copy(AGENT_FOLDER / name, work / name)
-    (work / "program.md").write_text(brief(as_of))
+    shutil.copy(AGENT_FOLDER / "practice.py", work / "practice.py")  # the same for every task
+    shutil.copy(champion, work / "model.py")
+    shutil.copy(task.agent_ledger, work / "ledger.tsv")
+    (work / "program.md").write_text(brief(task, as_of))  # the loop's rules and the dates put in
 
     # 2. the agent changes model.py in the agent sandbox, and finishes with a structured reply
     began = time.time()
-    result = agent(work, as_of)
+    result = agent(task, work, as_of)
     reply = result.get("structured_output")  # missing if the run ended without a valid one
     valid = jsonschema.Draft202012Validator(REPLY_SCHEMA).is_valid(reply)
 
-    # 3. bring back model.py, delete the workspace, and save the turn in state/history/
-    candidate = HISTORY / f"turn_{t}.py"
+    # 3. bring back model.py, delete the workspace, and save the turn in the task's state/history/
+    candidate = task.history / f"turn_{t}.py"
     if not copy_submission(work, candidate):  # only model.py comes back
         shutil.copy(champion, candidate)  # no plain model.py: the same as changing nothing
     shutil.rmtree(work)
     # the whole response, not picked fields: a run that fails has "errors" where "result" would be
-    (HISTORY / f"turn_{t}.json").write_text(
+    (task.history / f"turn_{t}.json").write_text(
         json.dumps({"seconds": round(time.time() - began), "response": result}, indent=2)
     )
 
@@ -542,7 +659,7 @@ def turn(t, agent, judge) -> None:
     # the loop's practice numbers; None if model.py didn't change or didn't run
     measured, crashed = None, False
     if changed:
-        measured = judge("practice", champion, candidate, "--as-of", as_of)
+        measured = judge(task, "practice", champion, candidate, "--as-of", as_of)
         if "error" in measured:
             measured, crashed = None, True
     row = {}  # the row's cells so far
@@ -556,35 +673,37 @@ def turn(t, agent, judge) -> None:
     # the verdicts that never reach the judge. None of them counts as a try, so the bar stays put
     if reply is None or not valid:  # a missing reply is never valid; naming it tells pyright so
         # the practice numbers, if any, are still logged
-        log(t, as_of, "-", ledger.INVALID_REPLY, **row)
+        log(task, t, as_of, "-", ledger.INVALID_REPLY, **row)
         return
     idea = reply["idea"]
     row["lesson"] = reply["lesson"]
     row["reply_check"] = check_reply(reply["practice"], measured)
     if not changed:
-        log(t, as_of, idea, ledger.NO_CHANGE, **row)
+        log(task, t, as_of, idea, ledger.NO_CHANGE, **row)
         return
     if crashed:
         # only the word: a model's error text could carry anything
-        log(t, as_of, idea, ledger.CRASHED, **row)
+        log(task, t, as_of, idea, ledger.CRASHED, **row)
         return
     assert measured is not None  # the model changed and ran, so the loop measured it
     # the loop goes by its own practice numbers, so a wrong number in the reply can't get an idea judged
     if not reply["submit"] or measured["win_pct"] < SUBMIT_PCT:
-        log(t, as_of, idea, ledger.DROPPED, **row)
+        log(task, t, as_of, idea, ledger.DROPPED, **row)
         return
 
     # 4. the judge compares it with the champion on the validation period; the bar rises with the try count
     # the idea is judged as number try count + 1
-    judged = judge("compare", champion, candidate, try_count(as_of) + 1, "--as-of", as_of)
+    number = try_count(task, as_of) + 1
+    judged = judge(task, "compare", champion, candidate, number, "--as-of", as_of)
 
     # 5. keep it (new champion) or throw it away, and write the verdict into both ledgers
     if "error" in judged:
-        log(t, as_of, idea, ledger.CRASHED, **row)
+        log(task, t, as_of, idea, ledger.CRASHED, **row)
         return
     if judged["keep"]:
         shutil.copy(candidate, champion)
     log(
+        task,
         t,
         as_of,
         idea,
@@ -596,8 +715,8 @@ def turn(t, agent, judge) -> None:
     )
 
 
-def advance() -> None:
-    """Move the as-of date forward to the newest month in the data store.
+def advance(task) -> None:
+    """Move a task's as-of date forward to the newest month in its data store.
 
     The months that have arrived since become part of the research. Run it by hand, between
     batches.
@@ -613,6 +732,11 @@ def advance() -> None:
     one: the judge is told the date, so nothing has to be written to ask. Only then are the
     three files written: as_of.txt and the two ledgers.
 
+    Parameters
+    ----------
+    task : Task
+        The task. No other task's as-of date or ledgers change.
+
     Raises
     ------
     SystemExit
@@ -621,18 +745,20 @@ def advance() -> None:
         judge's error, a timeout, Ctrl-C). While the champion is measured nothing has been
         written. While the three files are written, about a second, they are put back first.
     """
-    old, new = read_as_of(), store.months()[-1]
+    old, new = read_as_of(task), store.months(task.store)[-1]
     if new <= old:
         sys.exit(
             f"Nothing to advance to: the as-of date is {old}, and the data store's newest month is {new}."
         )
-    if not LEDGER.exists():
-        start()  # as `run` does: the baseline's row records the as-of date the research started under
+    if not task.ledger.exists():
+        start(
+            task
+        )  # as `run` does: the baseline's row records the as-of date the research started under
     # the three files an advance writes, as they were. Empty until just before the first write
     before = {}
     try:
-        found = periods(new)  # the measuring writes nothing,
-        scores = champion_scores(new)  # so cut short here, there is nothing to put back
+        found = periods(task, new)  # the measuring writes nothing,
+        scores = champion_scores(task, new)  # so cut short here, there is nothing to put back
         print(
             f"as-of date {old} -> {new}: "
             + ", ".join(
@@ -640,10 +766,12 @@ def advance() -> None:
                 for period in ("training", "practice", "val", "holdout")
             )
         )
-        champion = ledger.champion(ledger.read(LEDGER))
-        before = {path: path.read_bytes() for path in (AS_OF, LEDGER, AGENT_LEDGER)}
-        AS_OF.write_text(new + "\n")
+        champion = ledger.champion(ledger.read(task.ledger))
+        written = (task.as_of_file, task.ledger, task.agent_ledger)
+        before = {path: path.read_bytes() for path in written}
+        task.as_of_file.write_text(new + "\n")
         log(
+            task,
             "-",
             new,
             f"as-of date advanced from {old} to {new}: the champion (turn {champion['turn']}) measured again",
@@ -659,62 +787,101 @@ def advance() -> None:
         raise
 
 
-def holdout() -> None:
-    """Score the baseline and every kept model on the holdout period.
+def holdout(task) -> None:
+    """Score a task's baseline and every kept model on the holdout period.
 
     The holdout period is the newest months, which no decision about any idea has used.
     Beside each holdout score goes the model's validation score, measured now on the current
     validation period: the val_mae in an old ledger row may come from other months.
+
+    Parameters
+    ----------
+    task : Task
+        The task.
     """
-    as_of = read_as_of()
-    found = periods(as_of)
+    as_of = read_as_of(task)
+    found = periods(task, as_of)
     print(
         f"as-of date {as_of}: validation is {found['val'][0]} to {found['val'][-1]}, "
         f"holdout is {found['holdout'][0]} to {found['holdout'][-1]}"
     )
     print(f"{'model':<58}{'val':>6}{'holdout':>9}")
-    for r in ledger.champions(ledger.read(LEDGER)):
-        model = HISTORY / f"turn_{r['turn']}.py"
+    for r in ledger.champions(ledger.read(task.ledger)):
+        model = task.history / f"turn_{r['turn']}.py"
         val_mae, holdout_mae = (
-            judge("score", period, model, "--as-of", as_of)["mae"] for period in ("val", "holdout")
+            judge(task, "score", period, model, "--as-of", as_of)["mae"]
+            for period in ("val", "holdout")
         )
         print(f"{'turn ' + r['turn'] + ': ' + r['idea']:<58.58}{val_mae:>6.2f}{holdout_mae:>9.2f}")
 
 
-def reset() -> None:
-    """Go back to the baseline, and to the as-of date the research started under.
+def reset(task) -> None:
+    """Take a task back to the baseline, and to the as-of date its research started under.
 
-    That as-of date is the one in the ledger's `start` row. The ledgers and state/history/ are
-    cleared. The data store is left alone, so months that have arrived stay.
+    That as-of date is the one in the ledger's `start` row. The ledgers and the task's
+    state/history/ are cleared. The data store is left alone, so months that have arrived stay.
+
+    Parameters
+    ----------
+    task : Task
+        The task. Its champion becomes the baseline again, from its history's turn 0.
     """
-    AS_OF.write_text(ledger.start_as_of(ledger.read(LEDGER)) + "\n")
-    shutil.copy(HISTORY / "turn_0.py", AGENT_FOLDER / "model.py")
-    shutil.rmtree(HISTORY)
-    LEDGER.unlink()
-    AGENT_LEDGER.unlink()
+    task.as_of_file.write_text(ledger.start_as_of(ledger.read(task.ledger)) + "\n")
+    shutil.copy(task.history / "turn_0.py", task.champion)
+    shutil.rmtree(task.history)
+    task.ledger.unlink()
+    task.agent_ledger.unlink()
+
+
+def arguments() -> argparse.Namespace:
+    """Read the command line: one of the five commands at the top of this file.
+
+    Returns
+    -------
+    argparse.Namespace
+        "command"; "turns" for run; and "task" for every command but build: None if it was
+        left out, which Task() stops on with one line.
+    """
+    parser = argparse.ArgumentParser(description="The research loop, for one task.")
+    commands = parser.add_subparsers(dest="command", required=True)
+    # every command but build works on one task
+    tasked = argparse.ArgumentParser(add_help=False)
+    tasked.add_argument("--task", metavar="TASK", help="the task's folder, for example tasks/town")
+    run = commands.add_parser("run", parents=[tasked], help="play more turns")
+    run.add_argument("turns", type=int, nargs="?", default=5, help="how many (default 5)")
+    for name, does in [
+        ("advance", "move the as-of date to the store's newest month"),
+        ("holdout", "score the holdout period"),
+        ("reset", "go back to the baseline"),
+    ]:
+        commands.add_parser(name, parents=[tasked], help=does)
+    commands.add_parser("build", help="build the Docker images")
+    return parser.parse_args()
 
 
 if __name__ == "__main__":
-    cmd = sys.argv[1] if len(sys.argv) > 1 else "run"
-    if cmd == "build":
+    asked = arguments()
+    if asked.command == "build":  # the one command that works on no task
         build()
-    elif cmd == "run":
-        store.need()
+        sys.exit()
+    task = Task(asked.task)
+    if asked.command == "run":
+        store.need(task.store)
         need_login_token()
         build()
         start_proxy()
-        if not LEDGER.exists():
-            start()
-        last = ledger.last_turn(ledger.read(LEDGER))
-        for t in range(last + 1, last + 1 + int(sys.argv[2] if len(sys.argv) > 2 else 5)):
-            turn(t, run_agent, judge)
-    elif cmd == "advance":
-        store.need()
+        if not task.ledger.exists():
+            start(task)
+        last = ledger.last_turn(ledger.read(task.ledger))
+        for t in range(last + 1, last + 1 + asked.turns):
+            turn(task, t, run_agent, judge)
+    elif asked.command == "advance":
+        store.need(task.store)
         build()
-        advance()
-    elif cmd == "holdout":
-        store.need()
+        advance(task)
+    elif asked.command == "holdout":
+        store.need(task.store)
         build()
-        holdout()
-    elif cmd == "reset":
-        reset()
+        holdout(task)
+    elif asked.command == "reset":
+        reset(task)

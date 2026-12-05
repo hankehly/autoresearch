@@ -4,7 +4,24 @@ The loop, the two ledgers, the data store, the sandboxes, the periods, the keep 
 the try count and the simulations. `CLAUDE.md` has the short version. The findings
 cited by number are in `docs/findings.md`.
 
-- `loop.py run N`: each turn copies `agent/` to a temp folder, where a fresh `claude -p` agent
+- A task is a folder, and every command is told which one: `--task tasks/town` (reasons in
+  `docs/adr/0004`). There is no default task: a command given none, or a folder that is not
+  there, stops with one line (`store.of()`). The folder may sit outside the repo.
+
+  | In the task's folder | What it is | Who reads it |
+  |---|---|---|
+  | `agent/program.md` | The task's brief: what is predicted, and with what data | The loop, each turn |
+  | `agent/model.py` | The champion | The loop, which hands its path to the judge to score |
+  | `agent/ledger.tsv` | The agent's copy of the ledger | The loop, each turn |
+  | `state/` | The as-of date, the full ledger, the history | The loop only |
+  | `data/store/` | The data store, not in git | The loop, the judge and the task's scripts, through `store.py` |
+
+  The top-level `agent/` holds what is the same for every task: `practice.py` and
+  `rules.md`. In `loop.py`, `Task` names each of these paths, and every function that works
+  on a task is handed one. The judge is told the task's folder and looks up one thing in it,
+  the data store. The models it scores are handed to it as paths, and it never reads `state/`.
+- `loop.py run N --task tasks/town`: each turn puts the agent's four files in a temp folder
+  (`practice.py`, and the task's brief, champion and ledger), where a fresh `claude -p` agent
   reads `program.md` and `ledger.tsv`, changes only `model.py` and scores it against the
   champion on the practice period with `practice.py`, which also shows a crash. It finishes with a
   structured reply (idea, lesson, practice numbers, submit or not), which the loop checks
@@ -13,18 +30,23 @@ cited by number are in `docs/findings.md`.
   submitted it and the loop measured at least `SUBMIT_PCT` (90%) of practice reshuffles won,
   `judge/judge.py` compares it with the champion on the validation period, and it is kept or
   thrown away.
-- `agent/program.md` is a template: it names no date. Each turn `brief()` in `loop.py` fills
-  in the `{names}` (the agent's months, the practice period, the period lengths) and writes
-  the result into the workspace. It uses Python's `str.format`, so a brace meant to reach
-  the agent as text must be doubled (`{{`), and a misspelt name stops the turn.
+- The brief is two files, and both are templates: they name no date. The task's own,
+  `agent/program.md` in its folder, has a line that reads `{rules}`. The loop's rules,
+  `agent/rules.md`, are the same for every task and go where that line is. Each turn
+  `brief()` in `loop.py` joins the two, fills in the other `{names}` (the agent's months, the
+  practice period, the period lengths) and writes the result into the workspace as
+  `program.md`. It uses Python's `str.format`, so a brace meant to reach the agent as text
+  must be doubled (`{{`), and a misspelt name stops the turn. So does a task's brief with no
+  `{rules}` line. `tests/test_task.py` holds the SHA-256 of the town's brief as it was when
+  it was one file, so the join can't change a character unnoticed.
 - Two ledgers (`ledger.py`). That file holds both formats, the eight verdicts with what
   each one means (one table, `VERDICTS`), and the questions the loop asks of the ledger: the
   champion, the newest turn, the try count. It never starts the judge and never reads
-  `state/as_of.txt`: `loop.py` hands it the as-of date, the validation period's length and the
-  bar. `add()` stops on a verdict that is not in the table.
-  `state/ledger.tsv` is the full record, validation scores
+  the task's `state/as_of.txt`: `loop.py` hands it the as-of date, the validation period's
+  length and the bar. `add()` stops on a verdict that is not in the table.
+  The task's `state/ledger.tsv` is the full record, validation scores
   included, and the try count behind the bar comes from its verdicts and its `as_of`
-  column. `agent/ledger.tsv` is the agent's
+  column. Its `agent/ledger.tsv` is the agent's
   copy, rewritten from it after every turn: practice numbers, verdict and lesson, and no
   number from the validation period. Verdicts: `KEPT` and `thrown away` were judged and count
   as tries; `dropped on practice` (changed, but not submitted or under `SUBMIT_PCT`),
@@ -35,13 +57,15 @@ cited by number are in `docs/findings.md`.
   and validation scores under the new as-of date. The top line of the agent's copy uses the
   champion's newest practice score, and the second gives the try count (to two decimals)
   with the bar the next idea must clear.
-- Data store (`store.py`; `data/`, not in git). One folder per month in the layout Spark
-  writes: `data/store/month=2023-01/part.parquet`, columns `date`, `temp_forecast`, `load`.
-  The loop, the judge and the scripts reach the data only through `store.py`'s functions
-  (list months, read months, write a month), so a real store later changes that one file.
-  `scripts/make_data.py` builds `data/future/` (a pretend future, 2023-01 to 2042-12) and
-  fills the store through 2025-12. `scripts/ingest.py --through 2026-06` moves later months
-  from the future into the store: whole months, never changing one already there. Nothing
+- Data store (`store.py`; each task's `data/`, not in git). One folder per month in the
+  layout Spark writes: `tasks/town/data/store/month=2023-01/part.parquet`, columns `date`,
+  `temp_forecast`, `load`. The loop, the judge and the scripts reach the data only through
+  `store.py`'s functions (where a task's store is, list months, read months, write a month),
+  so a real store later changes that one file. Each function is handed the store's folder.
+  For the town, `scripts/make_data.py --task tasks/town` builds `data/future/` (a pretend
+  future, 2023-01 to 2042-12) and fills the store through 2025-12, and
+  `scripts/ingest.py --through 2026-06 --task tasks/town` moves later months from the future
+  into the store: whole months, never changing one already there. Nothing
   reads a month after the as-of date, and no sandbox is shown one.
 - Isolation (`docker/`). The host runs only code a human wrote (`loop.py`, `judge.py`) and
   holds the whole data store. The agent works in the agent sandbox, a container that sees
@@ -56,9 +80,10 @@ cited by number are in `docs/findings.md`.
   isolation holds.
 - Periods and the as-of date (issue #4; words in `GLOSSARY.md`, reasons in `docs/adr/0001`).
   Every score walks forward a month at a time, training on everything before it. No period
-  is written down as dates: `state/as_of.txt` holds one month, the as-of date, and
+  is written down as dates: the task's `state/as_of.txt` holds one month, the as-of date, and
   `periods()` in `judge/judge.py` counts the periods back from it with three settings there.
-  `uv run judge/judge.py periods --as-of 2025-12` prints them; `loop.py` asks the judge the same way.
+  `uv run judge/judge.py periods --as-of 2025-12 --task tasks/town` prints them; `loop.py`
+  asks the judge the same way.
 - The judge is told the as-of date; it never reads `state/as_of.txt`. Every judge command but
   `bar` needs `--as-of`, and `loop.py` is the one reader of the file: `start()`, `turn()`,
   `advance()` and `holdout()` each read it once (`read_as_of()`) and hand the date to every
@@ -110,7 +135,7 @@ cited by number are in `docs/findings.md`.
   close to the best possible but not a hard floor: adding yesterday's temperatures beats it
   slightly, because that sharpens the estimate of today's actual temperature. A real project
   has no answer key, so the loop never runs it; score it with
-  `uv run judge/judge.py score val scripts/answer_key.py --as-of 2025-12`.
+  `uv run judge/judge.py score val scripts/answer_key.py --as-of 2025-12 --task tasks/town`.
 - `scripts/loop_sim.py` re-implements the judge's walk for speed (it reproduced the judge's
   scores exactly, under every as-of date from 2025-12 to 2026-12, when last checked by hand
   on 2026-11-23) and simulates whole batches with a random-tweak robot. Its towns are made by `make_data.py`'s own `town()`: generators 7 and

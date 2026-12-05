@@ -38,11 +38,13 @@ def write_model(folder, code) -> Path:
     return path
 
 
-def months_of(period) -> list[str]:
-    """List the months of one period under the as-of date 2025-12.
+def months_of(task, period) -> list[str]:
+    """List the months of one period of a task under the as-of date 2025-12.
 
     Parameters
     ----------
+    task : loop.Task
+        The task.
     period : str
         "practice", "val" or "holdout".
 
@@ -51,7 +53,7 @@ def months_of(period) -> list[str]:
     list[str]
         Its months, oldest first: what the judge's scoring functions are handed.
     """
-    return judge.periods("2025-12", store.months())[period]
+    return judge.periods("2025-12", store.months(task.store))[period]
 
 
 # --- The model sandbox: honest models score exactly as before ----------------------
@@ -109,8 +111,8 @@ def predict(state, history, today) -> float:
         ),
     ],
 )
-def test_an_honest_model_scores_as_before(code, old_score, tmp_path):
-    misses = judge.daily_misses(write_model(tmp_path, code), months_of("val"))
+def test_an_honest_model_scores_as_before(code, old_score, task, tmp_path):
+    misses = judge.daily_misses(task.store, write_model(tmp_path, code), months_of(task, "val"))
     assert round(float(misses.mean()), 3) == old_score
 
 
@@ -183,10 +185,10 @@ def predict(state, history, today) -> float:
 
 
 @pytest.mark.parametrize("code", CHEATS.values(), ids=CHEATS.keys())
-def test_a_cheat_is_stopped(code, tmp_path):
-    cheat = write_model(tmp_path, code.replace(HOST_STORE, str(store.STORE)))
+def test_a_cheat_is_stopped(code, task, tmp_path):
+    cheat = write_model(tmp_path, code.replace(HOST_STORE, str(task.store)))
     with pytest.raises(RuntimeError):
-        judge.daily_misses(cheat, months_of("val"))
+        judge.daily_misses(task.store, cheat, months_of(task, "val"))
 
 
 # --- The model sandbox: it starts with the months before the scored period, and no others ---
@@ -210,10 +212,10 @@ def predict(state, history, today) -> float:
     "period, newest", [("practice", 202306), ("val", 202406), ("holdout", 202506)]
 )
 def test_the_model_sandboxs_newest_month_is_the_one_before_the_first_scored_month(
-    period, newest, tmp_path
+    period, newest, task, tmp_path
 ):
     model = write_model(tmp_path, NAMES_ITS_NEWEST_MONTH)
-    sandbox = judge.open_model_sandbox(model, months_of(period)[0])
+    sandbox = judge.open_model_sandbox(task.store, model, months_of(task, period)[0])
     guess = judge.request(sandbox, {"op": "predict", "today": {"date": "2000-01-01"}})["guess"]
     assert sandbox.stdin is not None  # open_model_sandbox() opens it as a pipe
     sandbox.stdin.close()
@@ -299,11 +301,13 @@ print(json.dumps({
 
 
 @pytest.fixture(scope="module")
-def seen(filled_store, tmp_path_factory) -> dict:
+def seen(task, filled_store, tmp_path_factory) -> dict:
     """Start the proxy, run the probe once in the agent sandbox, and return what it saw.
 
     Parameters
     ----------
+    task : loop.Task
+        The test file's task.
     filled_store : None
         The town's data, which the agent sandbox mounts.
     tmp_path_factory : pytest.TempPathFactory
@@ -326,7 +330,7 @@ def seen(filled_store, tmp_path_factory) -> dict:
 
     work = tmp_path_factory.mktemp("agent-workspace")
     probe = subprocess.run(
-        [*loop.agent_sandbox(work, "2025-12"), "python", "-c", PROBE, str(ROOT)],
+        [*loop.agent_sandbox(task, work, "2025-12"), "python", "-c", PROBE, str(ROOT)],
         capture_output=True,
         text=True,
     )
@@ -355,8 +359,8 @@ def test_the_agent_sandbox_has_the_months_up_to_the_end_of_the_practice_period(s
     assert (len(months), months[0], months[-1]) == (18, "month=2023-01", "month=2024-06")
 
 
-def test_the_agent_sandbox_cannot_read_any_month_after_the_practice_period(seen):
-    assert len(store.months()) > 18  # the store does hold later months
+def test_the_agent_sandbox_cannot_read_any_month_after_the_practice_period(task, seen):
+    assert len(store.months(task.store)) > 18  # the store does hold later months
     assert not any(month > "month=2024-06" for month in seen["months"])
 
 

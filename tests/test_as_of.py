@@ -2,9 +2,9 @@
 
     uv run pytest tests/test_as_of.py
 
-Everything here happens in temporary folders: the test file's own data folder and as-of file
-(see data_folder and as_of_file in conftest.py) and a copy of agent/. So data/, state/ and
-agent/ are never touched. The judge and the model sandbox are the real ones. Only the agent
+Everything here happens in the test file's own task folder (see task in conftest.py), with a
+data store, an as-of date and ledgers of its own. So tasks/town is never touched. The judge
+and the model sandbox are the real ones. Only the agent
 is replaced: a stand-in that changes model.py and returns a reply, as Claude Code would, so
 no login token is needed. About 1 minute.
 
@@ -22,7 +22,6 @@ import re
 import shutil
 import subprocess
 import sys
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -36,14 +35,16 @@ import store
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def run(*command) -> subprocess.CompletedProcess:
-    """Run one of the repo's scripts from the repo root, the way a person would, but with no
-    login token: nothing here may start a real agent turn.
+def run(task, *command) -> subprocess.CompletedProcess:
+    """Run one of the repo's scripts on a task from the repo root, the way a person would, but
+    with no login token: nothing here may start a real agent turn.
 
     Parameters
     ----------
+    task : loop.Task
+        The task the script is told to work on, with --task.
     *command : str
-        The script and its arguments, as typed after `uv run`.
+        The script and its other arguments, as typed after `uv run`.
 
     Returns
     -------
@@ -54,15 +55,21 @@ def run(*command) -> subprocess.CompletedProcess:
         name: value for name, value in os.environ.items() if name != "CLAUDE_CODE_OAUTH_TOKEN"
     }
     return subprocess.run(
-        [sys.executable, *command], cwd=ROOT, env=no_token, capture_output=True, text=True
+        [sys.executable, *command, "--task", str(task.folder)],
+        cwd=ROOT,
+        env=no_token,
+        capture_output=True,
+        text=True,
     )
 
 
-def periods(as_of) -> dict:
-    """Ask the judge for the periods, with `judge.py periods`.
+def periods(task, as_of) -> dict:
+    """Ask the judge for a task's periods, with `judge.py periods`.
 
     Parameters
     ----------
+    task : loop.Task
+        The task.
     as_of : str
         The as-of date to ask about. The judge is told it: it never reads the as-of file.
 
@@ -72,7 +79,7 @@ def periods(as_of) -> dict:
         "as_of", the as-of date, and for each period its first month, its last month and
         how many months it has. If the judge stopped: "stopped", the line it stopped with.
     """
-    printed = run("judge/judge.py", "periods", "--as-of", as_of)
+    printed = run(task, "judge/judge.py", "periods", "--as-of", as_of)
     if printed.returncode != 0:
         return {"stopped": printed.stderr.strip()}
     found = json.loads(printed.stdout)
@@ -82,11 +89,13 @@ def periods(as_of) -> dict:
     }
 
 
-def score(period, model_path, as_of) -> float | None:
-    """Score a model on one period, with `judge.py score`.
+def score(task, period, model_path, as_of) -> float | None:
+    """Score a model on one period of a task, with `judge.py score`.
 
     Parameters
     ----------
+    task : loop.Task
+        The task.
     period : str
         "practice", "val" or "holdout".
     model_path : Path
@@ -99,7 +108,7 @@ def score(period, model_path, as_of) -> float | None:
     float or None
         Its average miss in MWh, or None if the judge printed no score.
     """
-    scored = run("judge/judge.py", "score", period, str(model_path), "--as-of", as_of)
+    scored = run(task, "judge/judge.py", "score", period, str(model_path), "--as-of", as_of)
     return json.loads(scored.stdout or "{}").get("mae")
 
 
@@ -214,7 +223,7 @@ def models(tmp_path_factory) -> dict[str, Path]:
 
 
 # The scores a model should get under each as-of date. Those for 2025-12 are the example run's
-# (state/ledger.tsv and the README's table). The later ones were worked out once, by a separate
+# (tasks/town/state/ledger.tsv and the README's table). The later ones were worked out once, by a separate
 # script that had each period's months typed in by hand and never called the judge.
 #                       practice  val    holdout
 EXPECTED = {
@@ -245,16 +254,17 @@ PERIODS = {
 # --- No date is written into the code or the brief ----------------------------------------
 # The periods come from the as-of date, so a date typed into these files would go stale at the
 # next advance. A written-out date is a four-digit year, or two month names side by side.
-# agent/ledger.tsv is not searched: it is a record, and its as_of column holds months.
+# Of a task, only its brief is searched. Its ledgers are records, whose as_of column holds
+# months, and its champion is the agent's code.
 
 MONTH = "(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)"
 WRITTEN_DATE = re.compile(rf"\b(?:19|20)\d\d\b|\b{MONTH}\W{{0,3}}{MONTH}\b")
 
 
-def test_no_written_out_date_in_loop_py_judge_agent_or_docker():
-    searched = [ROOT / "loop.py"]
+def test_no_written_out_date_in_loop_py_judge_agent_docker_or_a_tasks_brief():
+    searched = [ROOT / "loop.py", *sorted(ROOT.glob("tasks/*/agent/program.md"))]
     for folder in ("judge", "agent", "docker"):
-        # the code, the brief and the sandboxes' files. Nothing else: a stray file that isn't text would stop the search
+        # the code, the loop's rules and the sandboxes' files. Nothing else: a stray file that isn't text would stop the search
         searched += [
             path
             for path in sorted((ROOT / folder).rglob("*"))
@@ -279,23 +289,30 @@ def test_the_search_itself_finds_a_year_a_month_beside_a_year_and_two_months_sid
 
 
 @pytest.fixture(scope="module")
-def made() -> subprocess.CompletedProcess:
-    """Run make_data.py, as a person does once after a fresh checkout.
+def made(task) -> subprocess.CompletedProcess:
+    """Run make_data.py on the test file's task, as a person does once after a fresh checkout.
+
+    Parameters
+    ----------
+    task : loop.Task
+        The test file's task.
 
     Returns
     -------
     subprocess.CompletedProcess
-        The finished run. The store then holds 2023-01 to 2025-12.
+        The finished run. The task's store then holds 2023-01 to 2025-12.
     """
-    return run("scripts/make_data.py")
+    return run(task, "scripts/make_data.py")
 
 
 @pytest.fixture(scope="module")
-def at_2025_12(made, models) -> dict:
+def at_2025_12(task, made, models) -> dict:
     """Ask the judge for the periods and the two models' scores, under the as-of date 2025-12.
 
     Parameters
     ----------
+    task : loop.Task
+        The test file's task.
     made : subprocess.CompletedProcess
         The step before: the store holds 2023-01 to 2025-12.
     models : dict[str, Path]
@@ -307,14 +324,14 @@ def at_2025_12(made, models) -> dict:
         "periods", what `judge.py periods` printed, and "scores": for "baseline" and
         "regression", the practice, validation and holdout scores.
     """
-    as_of = (
-        loop.read_as_of()
-    )  # what the loop would tell the judge: the test file's as-of file says 2025-12
+    # what the loop would tell the judge: the task's as-of file says 2025-12
+    as_of = loop.read_as_of(task)
     return {
-        "periods": periods(as_of),
+        "periods": periods(task, as_of),
         "scores": {
             name: tuple(
-                score(period, models[name], as_of) for period in ("practice", "val", "holdout")
+                score(task, period, models[name], as_of)
+                for period in ("practice", "val", "holdout")
             )
             for name in ("baseline", "regression")
         },
@@ -340,12 +357,14 @@ def test_as_of_2025_12_the_model_scores_as_it_always_has_on_practice_validation_
 
 
 @pytest.fixture(scope="module")
-def judge_stopped(at_2025_12, models) -> dict:
+def judge_stopped(task, at_2025_12, models) -> dict:
     """Ask the judge about two as-of dates the store can't serve. Nothing is written to ask:
     the as-of file says 2025-12 throughout.
 
     Parameters
     ----------
+    task : loop.Task
+        The test file's task.
     at_2025_12 : dict
         The step before: the store ends at 2025-12.
     models : dict[str, Path]
@@ -360,9 +379,9 @@ def judge_stopped(at_2025_12, models) -> dict:
     """
     baseline = str(models["baseline"])
     return {
-        "store_too_short": periods("2026-06").get("stopped", ""),
-        "score_run": run("judge/judge.py", "score", "val", baseline, "--as-of", "2026-06"),
-        "nothing_to_learn_from": periods("2025-06").get("stopped", ""),
+        "store_too_short": periods(task, "2026-06").get("stopped", ""),
+        "score_run": run(task, "judge/judge.py", "score", "val", baseline, "--as-of", "2026-06"),
+        "nothing_to_learn_from": periods(task, "2025-06").get("stopped", ""),
     }
 
 
@@ -385,45 +404,20 @@ def test_the_judge_stops_with_one_line_if_the_store_has_no_month_before_the_prac
     assert "before the practice period, 2023-01 to 2023-12" in stopped
 
 
-# --- A temporary agent folder for the loop to work on, and a stand-in for the agent --------
+# --- A stand-in for the agent, and what the tests read of the task -------------------------
 
 PRACTICE = ("practice_champion", "practice", "practice_wins")
 VALIDATION = ("val_mae", "win_pct", "bar_pct")
 
 
-@pytest.fixture(scope="module")
-def agent_folder(tmp_path_factory) -> Iterator[None]:
-    """Point the loop at a temporary agent folder, history and ledgers.
-
-    The baseline is its model.py.
-
-    The loop's folders are pointed at copies, so the real agent/, state/history/ and ledgers stay
-    as they are. They point back when the test file is done.
+def play(task, model_code) -> tuple[dict[str, str], str]:
+    """Run a task's next turn. The stand-in agent writes model_code over model.py and asks for
+    it to be judged.
 
     Parameters
     ----------
-    tmp_path_factory : pytest.TempPathFactory
-        pytest's own fixture, which makes temporary folders.
-    """
-    folder = tmp_path_factory.mktemp("loop")
-    with pytest.MonkeyPatch.context() as patch:  # undoes its changes when the test file is done
-        patch.setattr(loop, "AGENT_FOLDER", folder / "agent")
-        patch.setattr(loop, "HISTORY", folder / "history")
-        patch.setattr(loop, "LEDGER", folder / "ledger.tsv")
-        patch.setattr(loop, "AGENT_LEDGER", folder / "agent" / "ledger.tsv")
-        loop.AGENT_FOLDER.mkdir()
-        for name in ("program.md", "practice.py"):
-            shutil.copy(ROOT / "agent" / name, loop.AGENT_FOLDER / name)
-        (loop.AGENT_FOLDER / "model.py").write_text(BASELINE)
-        yield
-
-
-def play(model_code) -> tuple[dict[str, str], str]:
-    """Run the next turn. The stand-in agent writes model_code over model.py and asks for it
-    to be judged.
-
-    Parameters
-    ----------
+    task : loop.Task
+        The task.
     model_code : str
         The model the stand-in agent leaves in its workspace.
 
@@ -435,7 +429,7 @@ def play(model_code) -> tuple[dict[str, str], str]:
     """
     found = {}
 
-    def stand_in(work, as_of) -> dict:
+    def stand_in(task, work, as_of) -> dict:
         found["brief"] = (work / "program.md").read_text()
         (work / "model.py").write_text(model_code)
         return {
@@ -448,8 +442,8 @@ def play(model_code) -> tuple[dict[str, str], str]:
         }
 
     # the turn is handed the stand-in agent and the real judge
-    loop.turn(ledger.last_turn(ledger.read(loop.LEDGER)) + 1, stand_in, loop.judge)
-    return ledger.read(loop.LEDGER)[-1], found["brief"]
+    loop.turn(task, ledger.last_turn(ledger.read(task.ledger)) + 1, stand_in, loop.judge)
+    return ledger.read(task.ledger)[-1], found["brief"]
 
 
 def cells(row, *names) -> list[str]:
@@ -470,13 +464,15 @@ def cells(row, *names) -> list[str]:
     return [row[name] for name in names]
 
 
-def stops(action) -> str:
+def stops(action, *args) -> str:
     """Run something that may stop the program, such as loop.advance.
 
     Parameters
     ----------
     action : Callable
         What to run.
+    *args
+        What to hand it: for loop.advance, the task.
 
     Returns
     -------
@@ -484,29 +480,36 @@ def stops(action) -> str:
         The line it stopped with, or "" if it ran to the end.
     """
     try:
-        action()
+        action(*args)
     except SystemExit as stop:
         return str(stop.code)
     return ""
 
 
-def agent_ledger() -> list[str]:
-    """Read the agent's copy of the ledger.
+def agent_ledger(task) -> list[str]:
+    """Read the agent's copy of a task's ledger.
+
+    Parameters
+    ----------
+    task : loop.Task
+        The task.
 
     Returns
     -------
     list[str]
         Its lines: three comment lines, the column names, then one line per row.
     """
-    return loop.AGENT_LEDGER.read_text().splitlines()
+    return task.agent_ledger.read_text().splitlines()
 
 
-def in_agent_sandbox(work, *command) -> str:
+def in_agent_sandbox(task, work, *command) -> str:
     """Run a command in an agent sandbox with the agent's months at /data and no network.
     Its workspace holds practice.py, the regression as champion.py and WITH_YESTERDAY as model.py.
 
     Parameters
     ----------
+    task : loop.Task
+        The task whose months the sandbox gets.
     work : Path
         An empty folder, which becomes the sandbox's workspace.
     *command : str
@@ -534,7 +537,7 @@ def in_agent_sandbox(work, *command) -> str:
             "none",
             "-v",
             f"{work}:/work",
-            *store.mounts(loop.agent_months(loop.read_as_of())),
+            *store.mounts(task.store, loop.agent_months(task, loop.read_as_of(task))),
             "autoresearch-agent-sandbox",
             *command,
         ],
@@ -548,31 +551,33 @@ def in_agent_sandbox(work, *command) -> str:
 
 
 @pytest.fixture(scope="module")
-def turn_1(judge_stopped, agent_folder) -> dict:
-    """Start the ledgers (loop.start()) and play turn 1: the regression, under 2025-12.
+def turn_1(task, judge_stopped) -> dict:
+    """Start the ledgers from the baseline (loop.start()) and play turn 1: the regression,
+    under 2025-12.
 
     Parameters
     ----------
+    task : loop.Task
+        The test file's task, which has no champion yet.
     judge_stopped : dict
         The step before: the as-of date is 2025-12 again.
-    agent_folder : None
-        The temporary agent folder.
 
     Returns
     -------
     dict
         "row", turn 1's row in the full ledger; "rows", the full ledger; "agent_ledger", the
         lines of the agent's copy; "brief", the program.md in the agent's workspace; and
-        "template", agent/program.md itself.
+        "template", the task's own brief, agent/program.md in its folder.
     """
-    loop.start()
-    row, brief = play(REGRESSION)
+    task.champion.write_text(BASELINE)
+    loop.start(task)
+    row, brief = play(task, REGRESSION)
     return {
         "row": row,
-        "rows": ledger.read(loop.LEDGER),
-        "agent_ledger": agent_ledger(),
+        "rows": ledger.read(task.ledger),
+        "agent_ledger": agent_ledger(task),
         "brief": brief,
-        "template": (loop.AGENT_FOLDER / "program.md").read_text(),
+        "template": task.brief.read_text(),
     }
 
 
@@ -604,7 +609,7 @@ def test_the_brief_in_the_workspace_has_its_dates_filled_in(turn_1):
     assert [line for line in brief.splitlines() if "{" in line] == []  # no {name} is left unfilled
 
 
-def test_agent_program_md_itself_is_a_template_and_names_no_date(turn_1):
+def test_the_tasks_own_brief_is_a_template_and_names_no_date(turn_1):
     assert "{data_first} to {data_last}" in turn_1["template"]
 
 
@@ -612,11 +617,13 @@ def test_agent_program_md_itself_is_a_template_and_names_no_date(turn_1):
 
 
 @pytest.fixture(scope="module")
-def six_months_arrived(turn_1) -> dict:
+def six_months_arrived(task, turn_1) -> dict:
     """Run `ingest.py --through 2026-06`, and ask where the periods and the agent's months are.
 
     Parameters
     ----------
+    task : loop.Task
+        The test file's task.
     turn_1 : dict
         The step before: one kept idea, under the as-of date 2025-12.
 
@@ -626,12 +633,12 @@ def six_months_arrived(turn_1) -> dict:
         "run", the finished ingest; "newest", the store's newest month; "periods", what
         `judge.py periods` printed; and "agent_newest", the newest month the agent has.
     """
-    ingest = run("scripts/ingest.py", "--through", "2026-06")
+    ingest = run(task, "scripts/ingest.py", "--through", "2026-06")
     return {
         "run": ingest,
-        "newest": store.months()[-1],
-        "periods": periods(loop.read_as_of()),
-        "agent_newest": loop.agent_months(loop.read_as_of())[-1],
+        "newest": store.months(task.store)[-1],
+        "periods": periods(task, loop.read_as_of(task)),
+        "agent_newest": loop.agent_months(task, loop.read_as_of(task))[-1],
     }
 
 
@@ -648,7 +655,7 @@ def test_the_agents_months_still_end_at_2024_06(six_months_arrived):
     assert six_months_arrived["agent_newest"] == "2024-06"
 
 
-# --- loop.advance(): an advance happens whole or not at all ------------------------------
+# --- loop.advance(task): an advance happens whole or not at all ------------------------------
 
 
 def interrupted(*values) -> None:
@@ -657,24 +664,24 @@ def interrupted(*values) -> None:
     raise KeyboardInterrupt
 
 
-def files_an_advance_writes(as_of_file) -> list[bytes]:
+def files_an_advance_writes(task) -> list[bytes]:
     """Read the three files an advance writes: the as-of file and the two ledgers.
 
     Parameters
     ----------
-    as_of_file : Path
-        The test file's as-of file.
+    task : loop.Task
+        The test file's task.
 
     Returns
     -------
     list[bytes]
         The contents of the as-of file, the full ledger and the agent's copy, in that order.
     """
-    return [path.read_bytes() for path in (as_of_file, loop.LEDGER, loop.AGENT_LEDGER)]
+    return [path.read_bytes() for path in (task.as_of_file, task.ledger, task.agent_ledger)]
 
 
 @pytest.fixture(scope="module")
-def advances_cut_short(six_months_arrived, as_of_file) -> dict:
+def advances_cut_short(six_months_arrived, task) -> dict:
     """Try three advances that can't finish: one whose champion crashes, one interrupted
     while the champion is measured, and one interrupted while it writes the ledgers. The
     champion is the regression again afterwards.
@@ -683,8 +690,8 @@ def advances_cut_short(six_months_arrived, as_of_file) -> dict:
     ----------
     six_months_arrived : dict
         The step before: the store reaches 2026-06, and the as-of date is still 2025-12.
-    as_of_file : Path
-        The test file's as-of file.
+    task : loop.Task
+        The test file's task.
 
     Returns
     -------
@@ -696,28 +703,28 @@ def advances_cut_short(six_months_arrived, as_of_file) -> dict:
         "after_measuring", the three files after it. "after_interrupted", the three files
         after the third.
     """
-    seen: dict[str, Any] = {"before": files_an_advance_writes(as_of_file)}
+    seen: dict[str, Any] = {"before": files_an_advance_writes(task)}
 
-    (loop.AGENT_FOLDER / "model.py").write_text(CRASHES)
-    seen["crashed"] = stops(loop.advance)
-    seen["after_crashed"] = files_an_advance_writes(as_of_file)
-    (loop.AGENT_FOLDER / "model.py").write_text(REGRESSION)
+    task.champion.write_text(CRASHES)
+    seen["crashed"] = stops(loop.advance, task)
+    seen["after_crashed"] = files_an_advance_writes(task)
+    task.champion.write_text(REGRESSION)
 
-    def interrupted_while_measuring(as_of) -> dict[str, float]:
+    def interrupted_while_measuring(task, as_of) -> dict[str, float]:
         """Stands in for loop.champion_scores() when Ctrl-C arrives while the champion is measured."""
         seen["measured_under"] = as_of
-        seen["as_of_file_then"] = as_of_file.read_text()
+        seen["as_of_file_then"] = task.as_of_file.read_text()
         raise KeyboardInterrupt
 
     with pytest.MonkeyPatch.context() as patch, pytest.raises(KeyboardInterrupt):
         patch.setattr(loop, "champion_scores", interrupted_while_measuring)
-        loop.advance()
-    seen["after_measuring"] = files_an_advance_writes(as_of_file)
+        loop.advance(task)
+    seen["after_measuring"] = files_an_advance_writes(task)
 
     with pytest.MonkeyPatch.context() as patch, pytest.raises(KeyboardInterrupt):
         patch.setattr(ledger, "agent_copy", interrupted)
-        loop.advance()
-    seen["after_interrupted"] = files_an_advance_writes(as_of_file)
+        loop.advance(task)
+    seen["after_interrupted"] = files_an_advance_writes(task)
     return seen
 
 
@@ -743,35 +750,35 @@ def test_an_advance_interrupted_while_it_writes_the_ledgers_leaves_the_as_of_dat
     assert advances_cut_short["after_interrupted"] == advances_cut_short["before"]
 
 
-# --- loop.advance(): the as-of date moves to the store's newest month ---------------------
+# --- loop.advance(task): the as-of date moves to the store's newest month ---------------------
 
 
 @pytest.fixture(scope="module")
-def advanced_to_2026_06(advances_cut_short, as_of_file) -> dict:
+def advanced_to_2026_06(advances_cut_short, task) -> dict:
     """Advance: loop.advance(), with the store reaching 2026-06.
 
     Parameters
     ----------
     advances_cut_short : dict
         The step before: the as-of date is still 2025-12, and the champion is the regression.
-    as_of_file : Path
-        The test file's as-of file.
+    task : loop.Task
+        The test file's task.
 
     Returns
     -------
     dict
         "stopped", the line the advance stopped with ("" if it ran to the end); "as_of", the
         text of the as-of file; "periods", what `judge.py periods` printed; "rows", the full
-        ledger; "agent_ledger", the lines of the agent's copy; and "champion", agent/model.py.
+        ledger; "agent_ledger", the lines of the agent's copy; and "champion", the task's agent/model.py.
     """
-    stopped = stops(loop.advance)
+    stopped = stops(loop.advance, task)
     return {
         "stopped": stopped,
-        "as_of": as_of_file.read_text(),
-        "periods": periods(loop.read_as_of()),
-        "rows": ledger.read(loop.LEDGER),
-        "agent_ledger": agent_ledger(),
-        "champion": (loop.AGENT_FOLDER / "model.py").read_text(),
+        "as_of": task.as_of_file.read_text(),
+        "periods": periods(task, loop.read_as_of(task)),
+        "rows": ledger.read(task.ledger),
+        "agent_ledger": agent_ledger(task),
+        "champion": task.champion.read_text(),
     }
 
 
@@ -833,7 +840,7 @@ def test_agents_copy_the_advanced_row_shows_the_new_practice_score_and_no_valida
 
 
 @pytest.fixture(scope="module")
-def turn_2(advanced_to_2026_06, as_of_file, tmp_path_factory) -> dict:
+def turn_2(advanced_to_2026_06, task, tmp_path_factory) -> dict:
     """Under the as-of date 2026-06: look into the agent sandbox, play turn 2 (WITH_YESTERDAY),
     and try a second advance.
 
@@ -841,8 +848,8 @@ def turn_2(advanced_to_2026_06, as_of_file, tmp_path_factory) -> dict:
     ----------
     advanced_to_2026_06 : dict
         The step before: the as-of date is 2026-06.
-    as_of_file : Path
-        The test file's as-of file.
+    task : loop.Task
+        The test file's task.
     tmp_path_factory : pytest.TempPathFactory
         pytest's own fixture, which makes temporary folders.
 
@@ -854,20 +861,20 @@ def turn_2(advanced_to_2026_06, as_of_file, tmp_path_factory) -> dict:
         "brief", turn 2's row and brief; "second_advance", the line a second advance stopped
         with; and "as_of" and "rows", the as-of file and the full ledger after it.
     """
-    months = sorted(in_agent_sandbox(tmp_path_factory.mktemp("agent"), "ls", "/data").split())
+    months = sorted(in_agent_sandbox(task, tmp_path_factory.mktemp("agent"), "ls", "/data").split())
     printed = in_agent_sandbox(
-        tmp_path_factory.mktemp("agent"), "python", "practice.py", "champion.py", "model.py"
+        task, tmp_path_factory.mktemp("agent"), "python", "practice.py", "champion.py", "model.py"
     )
     lines = [line.split() for line in printed.splitlines() if ":" in line]
-    row, brief = play(WITH_YESTERDAY)
+    row, brief = play(task, WITH_YESTERDAY)
     return {
         "months": months,
         "practice": {words[0].rstrip(":"): float(words[1]) for words in lines},
         "row": row,
         "brief": brief,
-        "second_advance": stops(loop.advance),
-        "as_of": as_of_file.read_text(),
-        "rows": ledger.read(loop.LEDGER),
+        "second_advance": stops(loop.advance, task),
+        "as_of": task.as_of_file.read_text(),
+        "rows": ledger.read(task.ledger),
     }
 
 
@@ -914,11 +921,13 @@ def test_a_second_advance_stops_nothing_newer_to_advance_to(turn_2):
 # --- One more month arrives: before the next advance it is mounted nowhere -------------------
 
 
-def newest_month_in_the_model_sandbox(model_path, period) -> float:
+def newest_month_in_the_model_sandbox(task, model_path, period) -> float:
     """Start a model sandbox for one period and ask the model that names its newest month.
 
     Parameters
     ----------
+    task : loop.Task
+        The task whose store the sandbox's months come from.
     model_path : Path
         The saved NAMES_ITS_NEWEST_MONTH model.
     period : str
@@ -929,8 +938,8 @@ def newest_month_in_the_model_sandbox(model_path, period) -> float:
     float
         Its newest month folder, as a number: month=2024-06 is 202406.
     """
-    months = judge.periods(loop.read_as_of(), store.months())[period]
-    sandbox = judge.open_model_sandbox(model_path, months[0])
+    months = judge.periods(loop.read_as_of(task), store.months(task.store))[period]
+    sandbox = judge.open_model_sandbox(task.store, model_path, months[0])
     guess = judge.request(sandbox, {"op": "predict", "today": {"date": "2000-01-01"}})["guess"]
     assert sandbox.stdin is not None  # open_model_sandbox() opens it as a pipe
     sandbox.stdin.close()
@@ -939,11 +948,13 @@ def newest_month_in_the_model_sandbox(model_path, period) -> float:
 
 
 @pytest.fixture(scope="module")
-def one_more_month_arrived(turn_2, models) -> dict:
+def one_more_month_arrived(task, turn_2, models) -> dict:
     """Run `ingest.py --through 2026-07`, and ask what the sandboxes hold: the as-of date is still 2026-06.
 
     Parameters
     ----------
+    task : loop.Task
+        The test file's task.
     turn_2 : dict
         The step before: the as-of date is 2026-06, and so is the store's newest month.
     models : dict[str, Path]
@@ -955,12 +966,12 @@ def one_more_month_arrived(turn_2, models) -> dict:
         "newest", the store's newest month; "agent_newest", the newest month the agent has;
         and "model_sandbox_newest", the newest month in the model sandbox for each period.
     """
-    run("scripts/ingest.py", "--through", "2026-07")
+    run(task, "scripts/ingest.py", "--through", "2026-07")
     return {
-        "newest": store.months()[-1],
-        "agent_newest": loop.agent_months(loop.read_as_of())[-1],
+        "newest": store.months(task.store)[-1],
+        "agent_newest": loop.agent_months(task, loop.read_as_of(task))[-1],
         "model_sandbox_newest": {
-            period: newest_month_in_the_model_sandbox(models["newest"], period)
+            period: newest_month_in_the_model_sandbox(task, models["newest"], period)
             for period in ("practice", "val", "holdout")
         },
     }
@@ -987,15 +998,15 @@ def test_model_sandbox_under_2026_06_its_newest_month_is_the_one_before_the_peri
 
 
 @pytest.fixture(scope="module")
-def advanced_to_2026_07(one_more_month_arrived, as_of_file) -> dict:
+def advanced_to_2026_07(one_more_month_arrived, task) -> dict:
     """Advance again, with the store reaching 2026-07, and play turn 3 (WITH_YESTERDAY again).
 
     Parameters
     ----------
     one_more_month_arrived : dict
         The step before: the store reaches 2026-07, and the as-of date is 2026-06.
-    as_of_file : Path
-        The test file's as-of file.
+    task : loop.Task
+        The test file's task.
 
     Returns
     -------
@@ -1004,14 +1015,14 @@ def advanced_to_2026_07(one_more_month_arrived, as_of_file) -> dict:
         text of the as-of file; "advanced_row", the row the advance added; "agent_ledger_top",
         the first line of the agent's copy; and "row", turn 3's row.
     """
-    stopped = stops(loop.advance)
+    stopped = stops(loop.advance, task)
     seen = {
         "stopped": stopped,
-        "as_of": as_of_file.read_text(),
-        "advanced_row": ledger.read(loop.LEDGER)[-1],
-        "agent_ledger_top": agent_ledger()[0],
+        "as_of": task.as_of_file.read_text(),
+        "advanced_row": ledger.read(task.ledger)[-1],
+        "agent_ledger_top": agent_ledger(task)[0],
     }
-    seen["row"], _ = play(WITH_YESTERDAY)
+    seen["row"], _ = play(task, WITH_YESTERDAY)
     return seen
 
 
@@ -1051,15 +1062,17 @@ def test_turn_1s_try_counts_5_12_by_then_so_the_bar_is_96_47_pct(advanced_to_202
     assert cells(advanced_to_2026_07["row"], *VALIDATION) == ["2.812", "44.65", "96.47"]
 
 
-# --- loop.holdout(): the holdout period of the as-of date, with validation measured now ------
+# --- loop.holdout(task): the holdout period of the as-of date, with validation measured now ------
 
 
 @pytest.fixture(scope="module")
-def holdout_printed(advanced_to_2026_07) -> str:
+def holdout_printed(task, advanced_to_2026_07) -> str:
     """Run loop.holdout() under the as-of date 2026-07.
 
     Parameters
     ----------
+    task : loop.Task
+        The test file's task.
     advanced_to_2026_07 : dict
         The step before: the as-of date is 2026-07, and one idea has been kept.
 
@@ -1070,7 +1083,7 @@ def holdout_printed(advanced_to_2026_07) -> str:
     """
     printed = io.StringIO()
     with contextlib.redirect_stdout(printed):
-        loop.holdout()
+        loop.holdout(task)
     return printed.getvalue()
 
 
@@ -1089,33 +1102,33 @@ def test_holdout_it_says_which_months_those_are(holdout_printed):
     assert "validation is 2025-02 to 2026-01, holdout is 2026-02 to 2026-07" in holdout_printed
 
 
-# --- loop.reset(): back to the as-of date in the start row; the store keeps its months -------
+# --- loop.reset(task): back to the as-of date in the start row; the store keeps its months -------
 
 
 @pytest.fixture(scope="module")
-def after_reset(holdout_printed, as_of_file) -> dict:
+def after_reset(holdout_printed, task) -> dict:
     """Reset: loop.reset().
 
     Parameters
     ----------
     holdout_printed : str
         The step before: the as-of date is 2026-07.
-    as_of_file : Path
-        The test file's as-of file.
+    task : loop.Task
+        The test file's task.
 
     Returns
     -------
     dict
         "as_of", the text of the as-of file; "newest", the store's newest month; "model",
-        agent/model.py; and "left_behind", which of the ledgers and the history folder still exist.
+        the task's agent/model.py; and "left_behind", which of the ledgers and the history folder still exist.
     """
-    loop.reset()
+    loop.reset(task)
     return {
-        "as_of": as_of_file.read_text(),
-        "newest": store.months()[-1],
-        "model": (loop.AGENT_FOLDER / "model.py").read_text(),
+        "as_of": task.as_of_file.read_text(),
+        "newest": store.months(task.store)[-1],
+        "model": task.champion.read_text(),
         "left_behind": [
-            path.name for path in (loop.LEDGER, loop.AGENT_LEDGER, loop.HISTORY) if path.exists()
+            path.name for path in (task.ledger, task.agent_ledger, task.history) if path.exists()
         ],
     }
 
@@ -1139,15 +1152,15 @@ def test_reset_the_baseline_is_back_and_the_ledgers_and_history_are_cleared(afte
 
 
 @pytest.fixture(scope="module")
-def advanced_with_no_ledger(after_reset, as_of_file) -> dict:
+def advanced_with_no_ledger(after_reset, task) -> dict:
     """With no ledger: try an advance whose baseline crashes, then advance, then reset again.
 
     Parameters
     ----------
     after_reset : dict
         The step before: no ledgers, the baseline as model.py, the as-of date 2025-12.
-    as_of_file : Path
-        The test file's as-of file.
+    task : loop.Task
+        The test file's task.
 
     Returns
     -------
@@ -1157,18 +1170,18 @@ def advanced_with_no_ledger(after_reset, as_of_file) -> dict:
         the second advance stopped with ("" if it ran to the end), and "rows", the full
         ledger after it. "as_of_after_reset", the as-of file after the reset that follows.
     """
-    (loop.AGENT_FOLDER / "model.py").write_text(CRASHES)
+    task.champion.write_text(CRASHES)
     seen = {
-        "crashed": stops(loop.advance),
-        "left_behind": [path.name for path in (loop.LEDGER, loop.AGENT_LEDGER) if path.exists()],
-        "as_of_after_crashed": as_of_file.read_text(),
+        "crashed": stops(loop.advance, task),
+        "left_behind": [path.name for path in (task.ledger, task.agent_ledger) if path.exists()],
+        "as_of_after_crashed": task.as_of_file.read_text(),
     }
-    (loop.AGENT_FOLDER / "model.py").write_text(BASELINE)
+    task.champion.write_text(BASELINE)
 
-    seen["stopped"] = stops(loop.advance)
-    seen["rows"] = ledger.read(loop.LEDGER)
-    loop.reset()
-    seen["as_of_after_reset"] = as_of_file.read_text()
+    seen["stopped"] = stops(loop.advance, task)
+    seen["rows"] = ledger.read(task.ledger)
+    loop.reset(task)
+    seen["as_of_after_reset"] = task.as_of_file.read_text()
     return seen
 
 
