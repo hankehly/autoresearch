@@ -7,6 +7,8 @@ ledger.py never starts the judge, so this file needs no data store and no Docker
 takes under a second.
 """
 
+from pathlib import Path
+
 import pytest
 
 import ledger
@@ -164,6 +166,7 @@ FIVE_ROWS = [
         val_mae="2.915",
         win_pct="100.0",
         bar_pct="95.0",
+        margin="0.249",
         lesson="weekdays matter",
         reply_check="ok",
     ),
@@ -177,6 +180,7 @@ FIVE_ROWS = [
         val_mae="2.893",
         win_pct="67.91",
         bar_pct="97.5",
+        margin="0.087",
         lesson="a small gain",
         reply_check="ok",
     ),
@@ -228,7 +232,7 @@ def test_add_gives_a_new_ledger_its_header_line_and_its_first_row_together(tmp_p
     ledger.add(path, 0, "2025-12", "baseline", "start", practice=5.656, val_mae=5.782)
     assert path.read_text().splitlines() == [
         "\t".join(ledger.COLUMNS),
-        "0\t2025-12\tbaseline\t-\t5.656\t-\t5.782\t-\t-\tstart\t-\t-",
+        "0\t2025-12\tbaseline\t-\t5.656\t-\t5.782\t-\t-\tstart\t-\t-\t-",
     ]
 
 
@@ -263,6 +267,83 @@ def test_add_stops_on_a_verdict_that_is_not_in_the_table_and_writes_nothing(tmp_
     with pytest.raises(ValueError, match="'thrown out' is not a verdict"):
         ledger.add(path, 1, "2025-12", "an idea", "thrown out")
     assert not path.exists()
+
+
+# --- The margin of error: the full ledger's newest column (issue #32) -----------------------
+# It is the last column, so a row written before it existed is a row with one cell fewer, and
+# no old row has to be written again.
+
+
+def test_the_margin_of_error_is_the_full_ledgers_last_column_and_not_in_the_agents():
+    assert ledger.COLUMNS[-1] == "margin"
+    assert "margin" not in ledger.AGENT_COLUMNS
+
+
+def test_a_judged_ideas_row_holds_its_margin_of_error(tmp_path):
+    path = tmp_path / "ledger.tsv"
+    ledger.add(path, 0, "2025-12", "baseline", "start", val_mae=2.915)
+    ledger.add(path, 1, "2025-12", "an idea", "thrown away", val_mae=2.847, margin=0.141)
+    assert [row["margin"] for row in ledger.read(path)] == ["-", "0.141"]
+
+
+# A full ledger as the loop wrote it before the margin column: the header and two rows.
+OLD_LEDGER = [
+    "turn\tas_of\tidea\tpractice_champion\tpractice\tpractice_wins\tval_mae\twin_pct\tbar_pct\tverdict\tlesson\treply_check",
+    "0\t2025-12\tbaseline\t-\t5.656\t-\t5.782\t-\t-\tstart\t-\t-",
+    "1\t2025-12\tweekday levels\t5.656\t3.036\t100.0\t2.915\t100.0\t95.0\tKEPT\tweekdays matter\tok",
+]
+
+
+@pytest.fixture
+def old_ledger(tmp_path) -> Path:
+    """Write OLD_LEDGER to a file: a ledger from before the margin column.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        pytest's own fixture: a temporary folder.
+
+    Returns
+    -------
+    Path
+        The ledger's file.
+    """
+    path = tmp_path / "ledger.tsv"
+    path.write_text("\n".join(OLD_LEDGER) + "\n")
+    return path
+
+
+def test_a_row_written_before_the_margin_column_reads_with_an_empty_margin(old_ledger):
+    rows = ledger.read(old_ledger)
+    assert [row["margin"] for row in rows] == ["-", "-"]
+    assert rows[1] == row(
+        1,
+        "KEPT",
+        idea="weekday levels",
+        practice_champion="5.656",
+        practice="3.036",
+        practice_wins="100.0",
+        val_mae="2.915",
+        win_pct="100.0",
+        bar_pct="95.0",
+        lesson="weekdays matter",
+        reply_check="ok",
+    )
+
+
+def test_a_new_row_in_an_old_ledger_leaves_the_old_rows_as_they_were_written(old_ledger):
+    ledger.add(old_ledger, 2, "2025-12", "an idea", "thrown away", val_mae=2.893, margin=0.087)
+    lines = old_ledger.read_text().splitlines()
+    assert lines[1:3] == OLD_LEDGER[1:]  # not one character of an old row has changed
+    assert lines[3].split("\t")[-1] == "0.087"
+    assert len(lines) == 4
+
+
+def test_a_new_row_in_an_old_ledger_brings_the_header_line_up_to_date(old_ledger):
+    # or the new row's margin would sit under no column name
+    ledger.add(old_ledger, 2, "2025-12", "an idea", "thrown away", margin=0.087)
+    assert old_ledger.read_text().splitlines()[0] == "\t".join(ledger.COLUMNS)
+    assert [row["margin"] for row in ledger.read(old_ledger)] == ["-", "-", "0.087"]
 
 
 # --- The agent's ledger -----------------------------------------------------------------
@@ -309,8 +390,11 @@ def test_the_agents_copy_has_no_validation_column():
 
 
 def test_the_agents_copy_holds_no_number_from_the_validation_period():
-    # every val_mae, win_pct and bar_pct in FIVE_ROWS that is not also a practice number
-    validation_numbers = ["5.782", "2.915", "2.893", "67.91", "97.5", "95.0", "2.768"]
+    # every val_mae, win_pct, bar_pct and margin in FIVE_ROWS that is not also a practice number
+    validation_numbers = [
+        *["5.782", "2.915", "2.893", "67.91", "97.5", "95.0", "2.768"],
+        *["0.249", "0.087"],  # the two margins of error
+    ]
     assert [number for number in validation_numbers if number in "\n".join(AGENTS_COPY)] == []
 
 

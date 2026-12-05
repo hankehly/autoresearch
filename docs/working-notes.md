@@ -83,12 +83,30 @@ checks in full. `CLAUDE.md` has the short version.
 - If you change `ledger.py` (the ledgers' formats, the verdicts or the try count), run
   `tests/test_ledger.py` first: under a second, with no data store, and it passes with
   Docker stopped. It holds the try count's table (8 tries, then 1, 6, 12 and 13 months on),
-  checked from rows typed into the test.
+  checked from rows typed into the test. It also adds a row to a ledger typed in as the
+  loop wrote it before the `margin` column, and checks that the old rows are left as they
+  were written.
+- If you change the judge's reshuffle (`re_dealt_gains()`, `win_share()` or
+  `margin_of_error()` in `judge/judge.py`), run `tests/test_margin.py` first: about a
+  second, with no data store, and it passes with Docker stopped. On misses made up in the
+  test, it checks that an idea is kept exactly when its gain is bigger than its margin of
+  error: at a bar the idea just reaches, at a bar one re-deal higher, and for 36 ideas at
+  six bars each. `tests/test_loop.py` asks the real judge for turn 3's margins at a 95%
+  and a 99.5% bar, and expects the 0.073 and 0.109 of issue #32's table. The other 13
+  numbers of that table are in no test. They were measured by hand on 2026-12-05, by
+  calling `margin_of_error()` with each bar on the daily misses of the town's
+  `state/history/turn_33.py`, `turn_19.py` and `turn_3.py` against `turn_1.py`. One line
+  of it can be asked of the judge: `uv run judge/judge.py compare
+  tasks/town/state/history/turn_1.py tasks/town/state/history/turn_33.py 16 --as-of 2025-12
+  --task tasks/town` gives turn 33's gain of 0.068 and margin of 0.141 at its own bar, 99.69%.
 - If you change `turn()`, `log()` or the reply schema, run `tests/test_loop.py` (about 1
   minute; a stand-in agent, no token needed). `turn()` is handed its agent and its judge. In
   that file, turn 1 (kept) and turn 11 (a crash in the judge's run) are handed the real judge
   and use the model sandbox. The other 12 turns are handed a stand-in judge with fixed,
-  made-up answers: they prove the loop's rules, not the judge.
+  made-up answers: they prove the loop's rules, not the judge. Turns 1 and 12 are the two
+  that are judged: the file checks that each prints its `Gain ... ± ...` line and records
+  its margin of error in the full ledger, and that no margin is in the agent's ledger or
+  in any file of a later turn's workspace.
 - `agent/practice.py` carries its own copy of the judge's walk and reshuffle, typed out again,
   because no code the judge runs is ever in the agent's workspace (reasons in
   `docs/adr/0003`). It reads the target, the unit and the practice period's length from the

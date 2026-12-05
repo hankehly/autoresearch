@@ -1,7 +1,7 @@
 # How it works
 
 The loop, the two ledgers, the data store, the sandboxes, the periods, the settings, the
-keep rule, the try count and the simulations. `CLAUDE.md` has the short version. The findings
+keep rule, the margin of error, the try count and the simulations. `CLAUDE.md` has the short version. The findings
 cited by number are in `docs/findings.md`.
 
 - A task is a folder, and every command is told which one: `--task tasks/town` (reasons in
@@ -37,7 +37,8 @@ cited by number are in `docs/findings.md`.
   back. The loop measures it on the practice period itself (`judge.py practice`, in the
   model sandbox). If the agent submitted it and the loop measured at least `SUBMIT_PCT`
   (90%) of practice reshuffles won, `judge/judge.py` compares it with the champion on the
-  validation period, and it is kept or thrown away.
+  validation period, and it is kept or thrown away. The loop then prints the idea's gain
+  with its margin of error (below).
 - The brief is two files, and both are templates: they name no date. The task's own,
   `agent/program.md` in its folder, has a line that reads `{rules}`. The loop's rules,
   `agent/rules.md`, are the same for every task and go where that line is. Each turn
@@ -61,7 +62,12 @@ cited by number are in `docs/findings.md`.
   number from the validation period. Verdicts: `KEPT` and `thrown away` were judged and count
   as tries; `dropped on practice` (changed, but not submitted or under `SUBMIT_PCT`),
   `no change`, `crashed` and `invalid reply` weren't and don't. `reply_check` in the full ledger says whether the
-  agent's practice numbers matched the loop's. Every row records the as-of date it was
+  agent's practice numbers matched the loop's. `margin`, the full ledger's last column,
+  is the margin of error of a judged idea's gain (below). It is measured on the
+  validation period, so the agent's copy has no such column. A new column goes last, so a
+  row written before it existed is a row with one cell fewer, which `read()` gives a `-`.
+  The first time a row is added to such a ledger, `add()` brings the header line up to date
+  and leaves the old rows as they were written. Every row records the as-of date it was
   measured under (`as_of`); old rows are never measured again. An `advanced` row is added by
   `loop.py advance`: it has no turn number, is not a try, and holds the champion's practice
   and validation scores under the new as-of date. The top line of the agent's copy uses the
@@ -149,6 +155,82 @@ cited by number are in `docs/findings.md`.
   least 1 - 5% / (try count + 1) of reshuffles (95% for the 1st idea, 99.5% for the 10th,
   99.95% for the 100th), which keeps the expected number of false positives under one for a
   300-idea batch.
+- Margin of error (issue #32; `margin_of_error()` in `judge/judge.py`; the word is in
+  `GLOSSARY.md`). The verdict says kept or thrown away. The margin of error says how close
+  the idea came, and whether the validation period is long enough for the task. For each
+  judged idea the loop prints one more line:
+
+      Gain 0.068 ± 0.141 MWh at the 99.69% bar: thrown away
+
+  | Part of the line | What it is |
+  |---|---|
+  | `0.068` | The gain: the champion's average miss on the validation period, minus the idea's |
+  | `0.141` | The gain's margin of error: how much of the gain could be chance, at this idea's bar |
+  | `99.69%` | The bar: the share of re-deals this idea must win (the keep rule, above) |
+
+  | What the line shows | Verdict |
+  |---|---|
+  | The gain is bigger than its margin of error | Kept |
+  | The gain is not bigger than its margin of error | Thrown away |
+
+  It is the ± of an opinion poll, which says how far the result could move if other people
+  had been asked. This one says how far the gain could move if other weeks had been scored.
+
+  How it is worked out: the judge already re-deals the scored weeks 10,000 times to count
+  wins. Each re-deal has a gain of its own. Line the 10,000 gains up, smallest first, and
+  take the one that the bar's share of them reach: at a 95% bar, the gain that 9,500
+  re-deals reach and 500 fall below. The margin of error is the measured gain minus that one.
+
+  Example, the town's turn 33 at a 95% bar. Its measured gain is 0.068 MWh. Of the 10,000
+  re-deals, 9,500 gain -0.019 MWh or more. The margin of error is 0.068 - (-0.019) = 0.087
+  MWh. That is bigger than the gain, so at a 95% bar turn 33 is thrown away: in more than
+  5% of the re-deals it has no gain left.
+
+  The verdict still comes from counting wins against the bar. The margin is a second
+  reading of the same re-deals, so the two never disagree: a gain is bigger than its margin
+  exactly when the gain that the bar's share of re-deals reach is above zero, which is
+  when the idea wins that share of them. `margin_of_error()` finds that re-deal with the
+  comparison `compare()` makes, a share against the bar, so both stand on one count.
+  The printed numbers are rounded to three decimals, so a call closer than that can print
+  the same number twice: turn 19 at a 95% bar is `0.015 ± 0.015` and kept, with 95.36% of
+  re-deals won. The rounding can make the two numbers equal, never put them the wrong way
+  round. One exception is known, found with made-up misses in review: an idea whose
+  changes on three days cancel exactly (0.1 and 0.2 better, 0.3 worse). In a re-deal that
+  draws only those changes its gain is zero, but the computer's arithmetic leaves about
+  0.000000000000000001, which counts as a win. Subtracting so small a number from the
+  measured gain changes nothing, so the idea can be kept with a margin equal to its gain.
+
+  The town's turns 33, 19 and 3, each against the champion on the validation period under
+  as-of date 2025-12 (measured again on 2026-12-05; the same numbers as in issue #32):
+
+  | Idea | Gain | Re-deals won | Margin at a 90% bar | At 95% | At 99.5% | At 99.7% |
+  |---|---|---|---|---|---|---|
+  | Turn 33 | 0.068 | 89.75% | 0.069 | 0.087 | 0.135 | 0.141 |
+  | Turn 19 | 0.015 | 95.36% | 0.011 | 0.015 | 0.023 | 0.024 |
+  | Turn 3 | 0.022 | 67.91% | 0.057 | 0.073 | 0.109 | 0.118 |
+
+  The margin grows with the bar, so a gain that would be kept as the 1st idea can be thrown
+  away as the 16th. After a short batch, compare the margins in the full ledger with the
+  smallest gain you want the judge to be able to keep:
+
+  | The full ledger's margins | The validation period |
+  |---|---|
+  | No bigger than that gain | Long enough |
+  | Bigger than that gain | Too short. `reset`, and start again with a longer one: a period 4 times as long halves the margin (finding 5) |
+
+  Example: turn 3 is truly better by 0.039 MWh (finding 4), and its margin as the 10th
+  idea is 0.109 MWh, 2.8 times as big. To keep a gain that size the validation period
+  would have to be about 2.8 x 2.8 = 8 times as long. That is worked out, not measured.
+
+  The margin is read off one validation period, so it is rough itself. For these three
+  ideas the re-deals' gains spread by 0.053, 0.009 and 0.045 MWh (standard deviations),
+  where 100 made-up towns gave 0.039, 0.011 and 0.028 to 0.034 (issue #25).
+
+  The margin of error is validation information. It goes to the full ledger's `margin`
+  column and to the terminal, and never to the agent's ledger or a turn's workspace. The
+  practice comparison (`judge.py practice`, and `agent/practice.py`) gets none. Rows judged
+  before issue #32, the town's 16 among them, keep an empty margin: no old row is measured
+  again.
 - Try count (issue #5; `try_count()` in `ledger.py`; reasons in `docs/adr/0002`). A try counts
   in proportion to how many of the months it was judged on are still in the validation
   period: for each judged row, `(12 - months between its as-of date and the current one) / 12`,
