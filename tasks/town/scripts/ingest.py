@@ -1,6 +1,6 @@
 """Let time pass: move months from the pretend future into the data store.
 
-    uv run scripts/ingest.py --through 2026-06 --task tasks/town
+    uv run tasks/town/scripts/ingest.py --through 2026-06 --task tasks/town
 
 Copies every month up to 2026-06 that the store does not have yet from the task's
 data/future/ to its data/store/. It adds whole months only, never changes a month the store
@@ -17,7 +17,8 @@ from pathlib import Path
 
 import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+# This file is tasks/town/scripts/ingest.py, so the repo root is three folders up.
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 import store  # imported after the path is set: store.py lives in the repo root, not here
 
 
@@ -97,6 +98,6 @@ if __name__ == "__main__":
         + (
             f"The store holds {have[0]} to {have[-1]}."
             if have
-            else "The store is empty: run scripts/make_data.py on the task first."
+            else "The store is empty: run tasks/town/scripts/make_data.py on the task first."
         )
     )

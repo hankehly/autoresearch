@@ -68,7 +68,7 @@ def wide_store(task) -> subprocess.CompletedProcess:
     subprocess.CompletedProcess
         The finished run.
     """
-    return run(task, "scripts/make_data.py", "--start", "2006-01", "--filler", "300")
+    return run(task, "tasks/town/scripts/make_data.py", "--start", "2006-01", "--filler", "300")
 
 
 def test_make_data_start_2006_01_filler_300_fills_a_store_with_20_years_of_months(task, wide_store):

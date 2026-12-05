@@ -132,7 +132,7 @@ def test_with_a_24_month_validation_period_a_try_fades_half_as_fast():
 
 
 def test_faded_count_is_the_same_rule_on_plain_numbers_of_months():
-    # what scripts/loop_sim.py calls: 12/12 + 11/12 + 6/12 + 0 + 0
+    # what tasks/town/scripts/loop_sim.py calls: 12/12 + 11/12 + 6/12 + 0 + 0
     assert ledger.faded_count([0, 1, 6, 12, 13], 12) == 29 / 12
 
 

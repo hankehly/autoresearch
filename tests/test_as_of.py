@@ -302,7 +302,7 @@ def made(task) -> subprocess.CompletedProcess:
     subprocess.CompletedProcess
         The finished run. The task's store then holds 2023-01 to 2025-12.
     """
-    return run(task, "scripts/make_data.py")
+    return run(task, "tasks/town/scripts/make_data.py")
 
 
 @pytest.fixture(scope="module")
@@ -633,7 +633,7 @@ def six_months_arrived(task, turn_1) -> dict:
         "run", the finished ingest; "newest", the store's newest month; "periods", what
         `judge.py periods` printed; and "agent_newest", the newest month the agent has.
     """
-    ingest = run(task, "scripts/ingest.py", "--through", "2026-06")
+    ingest = run(task, "tasks/town/scripts/ingest.py", "--through", "2026-06")
     return {
         "run": ingest,
         "newest": store.months(task.store)[-1],
@@ -966,7 +966,7 @@ def one_more_month_arrived(task, turn_2, models) -> dict:
         "newest", the store's newest month; "agent_newest", the newest month the agent has;
         and "model_sandbox_newest", the newest month in the model sandbox for each period.
     """
-    run(task, "scripts/ingest.py", "--through", "2026-07")
+    run(task, "tasks/town/scripts/ingest.py", "--through", "2026-07")
     return {
         "newest": store.months(task.store)[-1],
         "agent_newest": loop.agent_months(task, loop.read_as_of(task))[-1],

@@ -80,7 +80,7 @@ def filled_store(task) -> None:
         The test file's task.
     """
     subprocess.run(
-        [sys.executable, "scripts/make_data.py", "--task", str(task.folder)],
+        [sys.executable, "tasks/town/scripts/make_data.py", "--task", str(task.folder)],
         cwd=ROOT,
         check=True,
         capture_output=True,

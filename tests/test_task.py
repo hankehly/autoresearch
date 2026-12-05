@@ -6,9 +6,11 @@ reads is still the one it always read. Run it from the repo root:
 A task is a folder (docs/adr/0004): tasks/town, or the temporary one each test file gets (the
 task fixture in conftest.py). The other test files show that the loop, the judge and the
 sandboxes work on such a folder. This file checks the edges: no task named, a folder that
-is not there, and the two files the brief is made of. About 10 seconds.
+is not there, the two files the brief is made of, and that the framework's code imports
+nothing from a task. About 10 seconds.
 """
 
+import ast
 import hashlib
 import os
 import subprocess
@@ -50,13 +52,13 @@ COMMANDS = [
     ["loop.py", "advance"],
     ["loop.py", "holdout"],
     ["loop.py", "reset"],
-    ["judge/judge.py", "score", "val", "scripts/answer_key.py", "--as-of", "2025-12"],
+    ["judge/judge.py", "score", "val", "tasks/town/scripts/answer_key.py", "--as-of", "2025-12"],
     ["judge/judge.py", "compare", "a.py", "b.py", "3", "--as-of", "2025-12"],
     ["judge/judge.py", "practice", "a.py", "b.py", "--as-of", "2025-12"],
     ["judge/judge.py", "periods", "--as-of", "2025-12"],
     ["judge/judge.py", "bar", "3"],
-    ["scripts/make_data.py"],
-    ["scripts/ingest.py", "--through", "2026-06"],
+    ["tasks/town/scripts/make_data.py"],
+    ["tasks/town/scripts/ingest.py", "--through", "2026-06"],
 ]
 names = pytest.mark.parametrize("command", COMMANDS, ids=lambda command: " ".join(command[:2]))
 
@@ -162,3 +164,73 @@ def test_the_towns_data_is_not_in_git():
         ["git", "check-ignore", "tasks/town/data/store"], cwd=ROOT, capture_output=True
     )
     assert ignored.returncode == 0  # 0: git ignores it
+
+
+def test_the_towns_scripts_folder_holds_its_five_scripts_and_the_top_level_one_is_gone():
+    assert tracked("tasks/town/scripts") == [
+        "answer_key.py",
+        "bundle_sim.py",
+        "ingest.py",
+        "loop_sim.py",
+        "make_data.py",
+    ]
+    assert tracked("scripts") == []
+
+
+# --- The framework imports nothing from a task -----------------------------------------------
+# A task's scripts may import the framework: the town's simulations call the judge's own
+# period rule, reshuffle and bar. The other way round would tie the framework to one task
+# (docs/adr/0004). The files searched are every Python file git holds outside tasks/ and
+# tests/. The tests are left out: they run the town's scripts as programs, and a test may
+# need to import a task's script to check it. A task's modules are the scripts in its
+# scripts/ folder, by name, and anything imported through the name `tasks`. A task's model.py
+# is not one of them: the model sandbox and the practice script import the model they are
+# handed, which is what they are for.
+# The search reads `import` lines only: it does not find a module that is named in a string
+# and imported with importlib.
+
+
+def imported(code) -> set[str]:
+    """List the modules a piece of Python code imports.
+
+    Parameters
+    ----------
+    code : str
+        The code, as text. It is read, never run.
+
+    Returns
+    -------
+    set[str]
+        The first part of each imported name: "tasks" for `from tasks.town.scripts import
+        ingest`, "make_data" for `import make_data`.
+    """
+    modules = set()
+    for node in ast.walk(ast.parse(code)):
+        if isinstance(node, ast.Import):
+            modules |= {alias.name.split(".")[0] for alias in node.names}
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            modules.add(node.module.split(".")[0])
+    return modules
+
+
+def test_no_code_outside_tasks_and_tests_imports_from_a_tasks_folder():
+    listed = subprocess.run(
+        ["git", "ls-files", "*.py"], cwd=ROOT, capture_output=True, text=True, check=True
+    )
+    framework = [
+        name for name in listed.stdout.splitlines() if not name.startswith(("tasks/", "tests/"))
+    ]
+    assert "loop.py" in framework and "judge/judge.py" in framework  # the search has files to read
+    task_modules = {"tasks"} | {path.stem for path in ROOT.glob("tasks/*/scripts/*.py")}
+    assert "make_data" in task_modules  # and names to look for
+    imports_found = [
+        f"{name} imports {module}"
+        for name in framework
+        for module in sorted(imported((ROOT / name).read_text()) & task_modules)
+    ]
+    assert imports_found == []
+
+
+def test_the_search_itself_finds_both_ways_of_importing_a_module():
+    code = "import os\nimport make_data as recipe\nfrom tasks.town.scripts import ingest\n"
+    assert imported(code) == {"os", "make_data", "tasks"}

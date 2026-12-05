@@ -1,22 +1,24 @@
 """Make a fake town's daily electricity use: a long pretend future, and a data store to start from.
 
-    uv run scripts/make_data.py --task tasks/town                                # the town's data
-    uv run scripts/make_data.py --task FOLDER --start 2006-01 --filler 300       # a long, wide table (tests/test_size.py)
+    uv run tasks/town/scripts/make_data.py --task tasks/town    # the town's data
+    uv run tasks/town/scripts/make_data.py --task FOLDER --start 2006-01 --filler 300
+                                    # a long, wide table (tests/test_size.py)
 
 --task is the task's folder the data goes into: tasks/town, or any other folder that exists,
 which then holds a copy of the town's data. --start and --filler add earlier days and extra
 columns. They never change a value of the days and columns the town began with.
 
 It rebuilds two folders in the task's folder from nothing (see store.py for the layout):
-  data/future/  every month from --start to 2042-12. Nothing but scripts/ingest.py reads it.
+  data/future/  every month from --start to 2042-12. Nothing but ingest.py, beside this
+                file, reads it.
   data/store/   the months up to 2025-12, copied from the future. The loop and the judge
-                read these. scripts/ingest.py adds later months, which is how time passes.
+                read these. ingest.py adds later months, which is how time passes.
 
 We write the recipe ourselves, so we know the best score any model could get
-(scripts/answer_key.py). The days 2023-01-01 to 2025-12-31 are the ones the town's ledger,
-its state/history/ and the findings in docs/findings.md describe, so they must never change,
-whatever the settings: they come from their own random generator, in the same order of
-draws as always.
+(answer_key.py, beside this file). The days 2023-01-01 to 2025-12-31 are the ones the
+town's ledger, its state/history/ and the findings in docs/findings.md describe, so they
+must never change, whatever the settings: they come from their own random generator, in
+the same order of draws as always.
 tests/test_store.py checks them.
 """
 
@@ -28,7 +30,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+# This file is tasks/town/scripts/make_data.py, so the repo root is three folders up.
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 import store  # imported after the path is set: store.py lives in the repo root, not here
 from ingest import as_month, future, ingest
 
@@ -153,5 +156,5 @@ if __name__ == "__main__":
     to_come, have = store.months(future_folder), store.months(store_folder)
     print(f"Made {len(days)} days, {to_come[0]} to {to_come[-1]}, in {future_folder}.")
     print(
-        f"The store, {store_folder}, holds {have[0]} to {have[-1]}. Later months arrive with scripts/ingest.py."
+        f"The store, {store_folder}, holds {have[0]} to {have[-1]}. Later months arrive with tasks/town/scripts/ingest.py."
     )

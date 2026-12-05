@@ -36,7 +36,7 @@ itself there with agent/practice.py. The loop asks the judge for the same number
 ledger records a measurement the agent can't touch.
 
 The data comes from the task's data store (store.py). For the town,
-`uv run scripts/make_data.py --task tasks/town` builds it.
+`uv run tasks/town/scripts/make_data.py --task tasks/town` builds it.
 """
 
 import argparse
@@ -226,7 +226,7 @@ def win_share(old, new) -> float:
     when its average miss is the lower one.
     Whole weeks move together because neighbouring days share weather.
     agent/practice.py carries a copy of this function and of PICKS. Change them together.
-    scripts/loop_sim.py calls this function itself.
+    The town's simulation (tasks/town/scripts/loop_sim.py) calls this function itself.
     """
     week = np.minimum(np.arange(len(old)) // 7, WEEKS - 1)
     gaps = np.bincount(week, weights=new - old, minlength=WEEKS)

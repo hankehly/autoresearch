@@ -7,7 +7,7 @@ checks in full. `CLAUDE.md` has the short version.
   `uv run` (for example `uv run loop.py run 5 --task tasks/town`), not `python3`, and add packages with `uv add`.
   numpy, pandas and pyarrow are pinned to the sandboxes' versions: change them in
   `pyproject.toml` and both sandbox Dockerfiles together. scipy is only for the simulations.
-- A fresh checkout has no data: run `uv run scripts/make_data.py --task tasks/town` once. It
+- A fresh checkout has no data: run `uv run tasks/town/scripts/make_data.py --task tasks/town` once. It
   makes the same days every time, and `loop.py` and `judge.py` stop with one line asking for
   it if the store is missing.
 - Every command that works on a task needs `--task` and the task's folder. There is no
@@ -18,8 +18,22 @@ checks in full. `CLAUDE.md` has the short version.
   scores it expects don't depend on what the town's `state/as_of.txt` says.
 - If you had a `data/` folder at the repo root from before tasks were folders, move it:
   `mv data tasks/town/data`. Or build it again with the command above and bring it up to the
-  town's as-of date with `scripts/ingest.py`: the days are the same every time.
-- `scripts/` holds the town's helpers outside the main loop (`make_data.py`, `ingest.py`, `answer_key.py`, the simulations). Run them from the repo root. `make_data.py` and `ingest.py` need `--task`; the simulations make their own towns and work on no task.
+  town's as-of date with `tasks/town/scripts/ingest.py`: the days are the same every time.
+- `tasks/town/scripts/` holds the town's own programs, outside the main loop. Run each from
+  the repo root:
+
+  | Script | Command | `--task` |
+  |---|---|---|
+  | `make_data.py` | `uv run tasks/town/scripts/make_data.py --task tasks/town` | Needed |
+  | `ingest.py` | `uv run tasks/town/scripts/ingest.py --through 2026-06 --task tasks/town` | Needed |
+  | `answer_key.py` | `uv run judge/judge.py score val tasks/town/scripts/answer_key.py --as-of 2025-12 --task tasks/town` | Needed: it is a model, and the judge scores it |
+  | `loop_sim.py` | `uv run tasks/town/scripts/loop_sim.py` (about 5 minutes), or the same with `advance` (about 16 minutes) | None: it makes its own towns |
+  | `bundle_sim.py` | `uv run tasks/town/scripts/bundle_sim.py` (about 30 seconds) | None: it makes its own towns |
+
+  A task's scripts may import the framework: the town's put the repo root on Python's path,
+  three folders up from their own file. The framework imports nothing from a task. No test
+  runs the simulations (they are too slow), so after moving or renaming anything they
+  import (`judge.py`, `ledger.py`, `make_data.py`), run both by hand.
 - `tests/` holds the tests, which run with pytest. One command from the repo root runs them all:
   `uv run pytest` (about 3.5 minutes; Docker running, no token, no `make_data.py` first). One file:
   `uv run pytest tests/test_store.py`. Tests by name: `uv run pytest -k proxy`. `tests/conftest.py`
@@ -42,7 +56,10 @@ checks in full. `CLAUDE.md` has the short version.
   The rules, and each rule left out with its reason, are in `pyproject.toml` (`[tool.ruff]`,
   `[tool.pyright]`), `.hadolint.yaml` and `.gitleaks.toml`. Ruff and pyright skip
   each task's `agent/model.py` and `state/history/`: the agent writes those, and a kept idea must never fail a
-  style check. Three docker argument lists sit between `# fmt: off` and `# fmt: on`, so each
+  style check. A task's `scripts/` are checked like the framework's code: ruff reads every
+  file it is not told to skip, and pyright reads `tasks/**/scripts`. Scripts that import
+  each other by bare name, as the town's do, need their folder in `extraPaths` and in
+  ruff's `src`. Three docker argument lists sit between `# fmt: off` and `# fmt: on`, so each
   setting keeps its reason beside it. The actions in `ci.yml` are pinned to commit hashes:
   to update one, change the hash and the version in the comment beside it.
 - Docker Desktop must be running. `uv run loop.py build` builds the three images (`run`,
@@ -85,12 +102,14 @@ checks in full. `CLAUDE.md` has the short version.
 - If you change how a task is named on a command line, `Task` in `loop.py`, `store.of()`, or
   either file of the brief, run `tests/test_task.py` (about 10 s). It runs every command with
   no task and with a folder that is not there, and it holds the SHA-256 of the town's brief
-  from before the brief was two files.
+  from before the brief was two files. It also reads every Python file git holds outside
+  `tasks/` and `tests/`, and fails if one imports a task's script by name, or anything
+  through the name `tasks`.
 - If you change the periods, `advance`, `reset`, `holdout` or the brief's templates, run
   `tests/test_as_of.py` (about 1 minute; a temporary task folder). It also
   searches `loop.py`, `judge/`, `agent/`, `docker/` and each task's brief for written-out
   dates and fails if it finds one: write periods as rules there, and dates in ISO 8601 (`2025-12`) everywhere else.
-- If you change `store.py`, `scripts/make_data.py` or `scripts/ingest.py`, run
+- If you change `store.py`, `tasks/town/scripts/make_data.py` or `tasks/town/scripts/ingest.py`, run
   `tests/test_store.py` (about 30 s). It holds the SHA-256 of the old `judge/full_data.csv`,
   so the days 2023-01-01 to 2025-12-31 can't change unnoticed. `tests/test_size.py` scores a
   20-year, 303-column store; run it with `-s` to see the time printed (about 12 s for the
