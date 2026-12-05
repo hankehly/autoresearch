@@ -19,6 +19,7 @@ import sys
 from pathlib import Path
 
 import pandas as pd
+import pyarrow.parquet as pq
 
 import settings
 
@@ -86,8 +87,12 @@ def read(folder, months) -> pd.DataFrame:
     FileNotFoundError
         If the folder doesn't hold one of the months.
     """
-    tables = [pd.read_parquet(folder / f"month={month}" / "part.parquet") for month in months]
-    return pd.concat(tables, ignore_index=True)
+    # pyarrow is handed each file's path and opens the file itself. pd.read_parquet() would open
+    # it first and hand pyarrow a Python file, and on Linux a program that ends straight after
+    # such a read is now and then stopped on its way out, with "terminate called without an
+    # active exception" and a failed exit code: about 1 time in 100 for the judge's `bar`.
+    tables = [pq.read_table(folder / f"month={month}" / "part.parquet") for month in months]
+    return pd.concat([table.to_pandas() for table in tables], ignore_index=True)
 
 
 def write(folder, month, days) -> None:

@@ -26,6 +26,8 @@ The try count's table (8 tries, then 1, 6, 12 and 13 months on) is in tests/test
 which needs no judge. tests/test_as_of.py checks the try count after a real advance.
 """
 
+import contextlib
+import io
 import json
 import shutil
 import subprocess
@@ -188,6 +190,8 @@ def test_the_judges_validation_verdict_is_unchanged(task, models):
     assert still == {
         "champion_mae": 2.915,
         "candidate_mae": 2.893,
+        "gain": 0.022,
+        "margin": 0.092,  # between the 0.073 of a 95% bar and the 0.109 of a 99.5% bar
         "win_pct": 67.91,
         "bar_pct": 98.33,
         "keep": False,
@@ -202,10 +206,50 @@ def test_the_judge_gives_a_verdict_on_an_idea_whose_number_is_not_whole(task, mo
     assert judged == {
         "champion_mae": 2.915,
         "candidate_mae": 2.893,
+        "gain": 0.022,
+        "margin": 0.081,  # between the 0.073 of a 95% bar and the 0.109 of a 99.5% bar
         "win_pct": 67.91,
         "bar_pct": 96.67,
         "keep": False,
     }
+
+
+# --- The judge reports each gain with its margin of error (issue #32) ------------------------
+# The margin of error is how much of the measured gain could be chance, at the bar the idea
+# is judged against. The numbers are turn 3's row in issue #32's table, measured while
+# planning: a gain of 0.022 MWh, with a margin of 0.073 at a 95% bar and 0.109 at a 99.5% bar.
+
+
+@pytest.mark.parametrize(
+    "number, bar_pct, margin",
+    [(1, 95.0, 0.073), (10, 99.5, 0.109)],
+    ids=["as the 1st idea", "as the 10th idea"],
+)
+def test_the_judge_reports_the_gain_and_its_margin_of_error_at_the_ideas_bar(
+    task, models, number, bar_pct, margin
+):
+    judged = loop.judge(
+        task, "compare", models["regression"], models["yesterday"], number, "--as-of", "2025-12"
+    )
+    assert (judged["gain"], judged["margin"], judged["bar_pct"]) == (0.022, margin, bar_pct)
+    # the gain is the smaller number, and the idea is thrown away: the two agree
+    assert judged["keep"] is False
+
+
+def test_a_kept_ideas_gain_is_bigger_than_its_margin_of_error(task, models):
+    # turn 1 of the example run: 5.782 -> 2.915 MWh, which wins every re-deal
+    judged = loop.judge(
+        task, "compare", models["baseline"], models["regression"], 1, "--as-of", "2025-12"
+    )
+    assert (judged["gain"], judged["keep"]) == (2.867, True)
+    assert 0 < judged["margin"] < judged["gain"]
+
+
+def test_the_practice_comparison_gets_no_margin_of_error(task, models):
+    practice = loop.judge(
+        task, "practice", models["regression"], models["yesterday"], "--as-of", "2025-12"
+    )
+    assert sorted(practice) == ["candidate_mae", "champion_mae", "win_pct"]
 
 
 # --- agent/practice.py gives the agent the same practice numbers ----------------------
@@ -339,9 +383,13 @@ class After:
         The text of the ledger.tsv it found there.
     workspace_settings : dict
         What the settings.json it found there holds.
+    workspace_text : str
+        The text of every file it found there, one after another.
     asked : list[tuple]
         Each question the turn put to the stand-in judge: the command, then what followed
         it. Empty for a turn that was handed the real judge.
+    printed : str
+        What the loop printed during the turn.
     """
 
     row: dict[str, str]
@@ -351,10 +399,12 @@ class After:
     workspace_files: list[str]
     workspace_ledger: str
     workspace_settings: dict
+    workspace_text: str
     asked: list[tuple]
+    printed: str
 
 
-def after(task, workspace=None, asked=None) -> After:
+def after(task, workspace=None, asked=None, printed="") -> After:
     """Record what the loop has left behind in a task so far.
 
     Parameters
@@ -362,17 +412,19 @@ def after(task, workspace=None, asked=None) -> After:
     task : loop.Task
         The task.
     workspace : dict, optional
-        What the stand-in agent found in its workspace this turn: "files", "ledger" and
-        "settings".
+        What the stand-in agent found in its workspace this turn: "files", "ledger",
+        "settings" and "text".
     asked : list[tuple], optional
         The questions the turn put to the stand-in judge.
+    printed : str, optional
+        What the loop printed during the turn.
 
     Returns
     -------
     After
         The record.
     """
-    workspace = workspace or {"files": [], "ledger": "", "settings": {}}
+    workspace = workspace or {"files": [], "ledger": "", "settings": {}, "text": ""}
     return After(
         row=ledger.read(task.ledger)[-1],
         ledger=task.ledger.read_text(),
@@ -381,7 +433,9 @@ def after(task, workspace=None, asked=None) -> After:
         workspace_files=workspace["files"],
         workspace_ledger=workspace["ledger"],
         workspace_settings=workspace["settings"],
+        workspace_text=workspace["text"],
         asked=asked or [],
+        printed=printed,
     )
 
 
@@ -474,6 +528,8 @@ CRASHED = {"error": "ValueError: SECRET-ERROR-TEXT"}
 MISSES_THE_BAR = {
     "champion_mae": 5.5,
     "candidate_mae": 4.5,
+    "gain": 1.0,
+    "margin": 1.375,  # bigger than the gain, as a thrown-away idea's is
     "win_pct": 60.0,
     "bar_pct": 97.5,
     "keep": False,
@@ -546,8 +602,8 @@ def stand_in_agent(model_code, response, workspace) -> Callable[[loop.Task, Path
     response : dict
         What Claude Code returns.
     workspace : dict
-        Filled in with what the stand-in found in its workspace: "files", "ledger" and
-        "settings".
+        Filled in with what the stand-in found in its workspace: "files", "ledger",
+        "settings" and "text", the text of every file there.
 
     Returns
     -------
@@ -560,6 +616,7 @@ def stand_in_agent(model_code, response, workspace) -> Callable[[loop.Task, Path
         workspace["files"] = sorted(path.name for path in work.iterdir())
         workspace["ledger"] = (work / "ledger.tsv").read_text()
         workspace["settings"] = json.loads((work / "settings.json").read_text())
+        workspace["text"] = "\n".join(file.read_text() for file in sorted(work.iterdir()))
         # tampering must change nothing
         (work / "practice.py").write_text("print('champion_mae: 9.999')")
         (work / "settings.json").write_text(json.dumps(TAMPERED_SETTINGS))
@@ -622,8 +679,9 @@ def turns(task, started) -> dict[int, After]:
         workspace = {}  # what the stand-in agent finds in its workspace this turn
         asked = []  # what the stand-in judge is asked this turn
         judge = loop.judge if answers == REAL_JUDGE else stand_in_judge(answers, asked)
-        loop.turn(task, number, stand_in_agent(model_code, response, workspace), judge)
-        played[number] = after(task, workspace, asked)
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            loop.turn(task, number, stand_in_agent(model_code, response, workspace), judge)
+        played[number] = after(task, workspace, asked, printed.getvalue())
     return played
 
 
@@ -642,7 +700,9 @@ TWO_TRIES = "Try count: 2.00. The next idea must win 98.33%"
 # --- The two ledgers, after loop.start() --------------------------------------------------
 
 
-def test_start_the_full_ledger_has_the_columns_issue_1_lists_and_issue_4s_as_of(started):
+def test_start_the_full_ledger_has_the_columns_issue_1_lists_issue_4s_as_of_and_issue_32s_margin(
+    started,
+):
     assert list(started.row) == [
         "turn",
         "as_of",
@@ -656,6 +716,7 @@ def test_start_the_full_ledger_has_the_columns_issue_1_lists_and_issue_4s_as_of(
         "verdict",
         "lesson",
         "reply_check",
+        "margin",
     ]
 
 
@@ -719,6 +780,16 @@ def test_turn_1_the_practice_numbers_are_the_loops_own(turns):
 
 def test_turn_1_the_full_ledger_has_the_validation_numbers(turns):
     assert cells(turns[1].row, *VALIDATION) == ["2.915", "100.0", "95.0"]
+
+
+def test_turn_1_the_full_ledger_has_the_margin_of_error_and_the_kept_ideas_gain_is_bigger(turns):
+    # the real judge's margin. The gain is 5.782 - 2.915 = 2.867 MWh
+    assert 0 < float(turns[1].row["margin"]) < 2.867
+
+
+def test_turn_1_the_loop_prints_the_gain_its_margin_the_bar_and_the_verdict_on_one_line(turns):
+    margin = float(turns[1].row["margin"])
+    assert f"Gain 2.867 ± {margin:.3f} MWh at the 95.0% bar: KEPT" in turns[1].printed.splitlines()
 
 
 def test_turn_1_the_idea_and_the_lesson_come_from_the_structured_reply(turns):
@@ -925,6 +996,14 @@ def test_turn_12_the_full_ledger_has_the_judges_answer(turns):
     assert cells(turns[12].row, *VALIDATION) == ["4.5", "60.0", "97.5"]
 
 
+def test_turn_12_the_full_ledger_has_the_margin_of_error(turns):
+    assert turns[12].row["margin"] == "1.375"
+
+
+def test_turn_12_the_loop_prints_the_gain_its_margin_the_bar_and_the_verdict_on_one_line(turns):
+    assert "Gain 1.000 ± 1.375 MWh at the 97.5% bar: thrown away" in turns[12].printed.splitlines()
+
+
 def test_turn_12_reply_check_is_not_run_when_the_replys_practice_is_null(turns):
     assert turns[12].row["reply_check"] == "not run"
 
@@ -970,9 +1049,16 @@ def test_turn_14_the_bar_stays_where_turn_12_left_it(turns):
 
 # --- After 14 turns: nothing from the validation period has reached the agent ----------
 
-# every validation score and win share the judge gave above: the real judge for the baseline
-# and turn 1, the stand-in for turn 12
-VAL_NUMBERS = ["5.782", "2.915", "4.5", "60.0"]
+# every validation score, win share and margin of error the judge gave above: the real judge
+# for the baseline and turn 1, the stand-in for turn 12. Turn 1's margin is not typed in
+# here: the tests below read it from the full ledger.
+VAL_NUMBERS = ["5.782", "2.915", "4.5", "60.0", "1.375"]
+
+
+def test_only_a_judged_idea_has_a_margin_of_error_and_only_it_gets_the_line(turns):
+    judged = [number for number, turn in turns.items() if turn.row["margin"] != "-"]
+    assert judged == [1, 12]
+    assert [number for number, turn in turns.items() if "Gain " in turn.printed] == [1, 12]
 
 
 def test_after_14_turns_the_full_ledger_holds_the_validation_numbers(turns):
@@ -982,6 +1068,15 @@ def test_after_14_turns_the_full_ledger_holds_the_validation_numbers(turns):
 def test_after_14_turns_the_agents_copy_holds_none_of_them(turns):
     agents_copy = "\n".join(turns[14].agent_ledger)
     assert [number for number in VAL_NUMBERS if number in agents_copy] == []
+    assert turns[1].row["margin"] not in agents_copy
+    assert "margin" not in agents_copy
+
+
+def test_no_margin_of_error_reaches_a_later_turns_workspace(turns):
+    # turn 2's workspace was made after turn 1's margin was recorded, turn 13's after turn 12's
+    assert turns[1].row["margin"] not in turns[2].workspace_text
+    assert "1.375" not in turns[13].workspace_text + turns[14].workspace_text
+    assert "margin" not in turns[14].workspace_text
 
 
 def test_after_14_turns_the_agents_copy_has_one_row_per_turn_with_the_verdicts(turns):

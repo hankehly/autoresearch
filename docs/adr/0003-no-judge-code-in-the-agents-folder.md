@@ -12,8 +12,10 @@ and the agent use, so that one line stays true and easy to check: nothing the ju
 ever in the agent's folder.
 
 Example: the reshuffle is three short functions, `weeks()`, `re_deals()` and `win_share()`,
-in `judge.py`, and the same functions again in `practice.py`. Four tests score the same
-models both ways and compare the numbers (two in `tests/test_loop.py`, one in
+in `practice.py`, and the same rule again in `judge.py`. Since issue #32 the judge's third
+function is in two parts, `re_dealt_gains()` and `win_share()`, because the margin of error
+reads the same re-deals. The agent's copy gets no margin of error and was left as it was.
+Four tests score the same models both ways and compare the numbers (two in `tests/test_loop.py`, one in
 `tests/test_as_of.py` after an advance, and one in `tests/test_settings.py` under settings
 other than the town's), so a copy that drifts fails a test.
 

@@ -14,7 +14,9 @@ Each turn:
      the judge compares it with the champion on the validation period, with a bar that
      rises with the try count (see try_count() in ledger.py, and judge.py)
   5. keep it (new champion) or throw it away, and write the verdict into both ledgers
-     (ledger.py knows their formats and what each verdict means)
+     (ledger.py knows their formats and what each verdict means). One more line is printed
+     for a judged idea, "Gain 0.068 ± 0.141 MWh at the 99.69% bar: thrown away": the gain,
+     and its margin of error, which is how much of the gain could be chance at that bar
 
     uv run loop.py run 5 --task tasks/town     # five more turns (continues from the ledger)
     uv run loop.py advance --task tasks/town   # by hand, between batches: move the as-of date to the store's newest month
@@ -817,16 +819,26 @@ def turn(task, t, agent, judge) -> None:
         return
     if judged["keep"]:
         shutil.copy(candidate, champion)
+    verdict = ledger.KEPT if judged["keep"] else ledger.THROWN_AWAY
     log(
         task,
         t,
         as_of,
         idea,
-        ledger.KEPT if judged["keep"] else ledger.THROWN_AWAY,
+        verdict,
         val_mae=judged["candidate_mae"],
         win_pct=judged["win_pct"],
         bar_pct=judged["bar_pct"],
+        margin=judged["margin"],  # to the full ledger only, like the three above it
         **row,
+    )
+    # How close the idea came: it is kept exactly when its gain is bigger than its margin of
+    # error, which is how much of the gain could be chance at this bar (margin_of_error() in
+    # judge.py). If good ideas keep losing to their margins, the validation period is too short.
+    print(
+        f"Gain {judged['gain']:.3f} ± {judged['margin']:.3f} {task.settings['unit']}"
+        f" at the {judged['bar_pct']}% bar: {verdict}",
+        flush=True,
     )
 
 

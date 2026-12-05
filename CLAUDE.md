@@ -6,7 +6,7 @@ new detail goes into one of them.
 
 | File | What is in it | Read it when |
 |---|---|---|
-| `docs/how-it-works.md` | The loop, the two ledgers, the data store, the sandboxes, periods and the as-of date, the settings, `advance`, the keep rule, the try count, the simulations | Changing `loop.py`, `ledger.py`, `judge/`, `store.py`, `settings.py`, `docker/` or a task's `scripts/` |
+| `docs/how-it-works.md` | The loop, the two ledgers, the data store, the sandboxes, periods and the as-of date, the settings, `advance`, the keep rule, the margin of error, the try count, the simulations | Changing `loop.py`, `ledger.py`, `judge/`, `store.py`, `settings.py`, `docker/` or a task's `scripts/` |
 | `docs/findings.md` | Findings 1 to 9. Other files cite them by number | A question about what was learned, or a design choice that rests on a finding |
 | `docs/open-threads.md` | What is undecided or unproven | Before proposing new work |
 | `docs/working-notes.md` | Setup, the token, the proxy's log, each test file and what it guards, the code checks in full | Setting up, running the loop, or when a test or a check fails |
@@ -44,6 +44,9 @@ The lessons are meant to carry over to real problems like these.
   date.
 - Keep rule: an idea must win at least 1 - 5% / (try count + 1) of 10,000 reshuffles of the
   scored weeks (52 in 12 months): 95% for the 1st idea, 99.5% for the 10th.
+- Margin of error: how much of a judged idea's gain could be chance at its bar, read off the
+  same reshuffles. An idea is kept exactly when its gain is the bigger number. The loop prints
+  both, and the margin goes to the full ledger's last column, never to the agent.
 
 ## Rules for changing code
 - Run everything with `uv run` (for example `uv run loop.py run 5 --task tasks/town`), not `python3`, and add
@@ -57,6 +60,7 @@ The lessons are meant to carry over to real problems like these.
   |---|---|---|
   | `ledger.py` | `tests/test_ledger.py` | Under 1 s, no Docker |
   | `periods()` in the judge, or its command line | `tests/test_periods.py` | Under 1 s, no Docker |
+  | The judge's reshuffle: `re_dealt_gains()`, `win_share()` or `margin_of_error()` | `tests/test_margin.py` | About 1 s, no Docker |
   | `turn()`, `log()` or the reply schema | `tests/test_loop.py` | About 1 min |
   | The periods, `advance`, `reset`, `holdout` or the brief's template | `tests/test_as_of.py` | About 1 min |
   | A sandbox or the messages | `tests/test_sandboxes.py` | About 30 s |
