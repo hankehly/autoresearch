@@ -11,10 +11,11 @@ decided to keep the second copy rather than put the rules in one file that both 
 and the agent use, so that one line stays true and easy to check: nothing the judge runs is
 ever in the agent's folder.
 
-Example: the reshuffle is one short function, `win_share()`, in `judge.py`, and the same
-function again in `practice.py`. Three tests score the same models both ways and compare the
-numbers (two in `tests/test_loop.py`, and one in `tests/test_as_of.py` after an advance), so
-a copy that drifts fails a test.
+Example: the reshuffle is three short functions, `weeks()`, `re_deals()` and `win_share()`,
+in `judge.py`, and the same functions again in `practice.py`. Four tests score the same
+models both ways and compare the numbers (two in `tests/test_loop.py`, one in
+`tests/test_as_of.py` after an advance, and one in `tests/test_settings.py` under settings
+other than the town's), so a copy that drifts fails a test.
 
 ## Considered options
 
@@ -32,7 +33,11 @@ a copy that drifts fails a test.
 - A change to the walk or the reshuffle is made in two places: `judge/judge.py` (with
   `docker/model-sandbox/runner.py`) and `agent/practice.py`. The tests above fail if only one
   is changed.
-- The practice period's length is a setting in both files (`PRACTICE_MONTHS`) for the same
+- The task's settings reach `practice.py` as values, never as code: each turn the loop
+  writes the three it needs (the target column, the unit and the practice period's length)
+  into the workspace as `settings.json`, and `practice.py` reads them. The agent may change
+  that file, but nothing recorded depends on it. Until tasks had settings files (issue #31),
+  the practice period's length was typed into both files (`PRACTICE_MONTHS`) for the same
   reason.
 - Code that never reaches the agent's folder has no such limit. `tasks/town/scripts/loop_sim.py` calls
   the judge's own period rule, reshuffle and bar. It keeps a walk of its own only because

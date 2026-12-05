@@ -3,8 +3,8 @@
 The agent's model.py never runs in here, next to the answers. It runs in the model sandbox:
 a locked container (docker/model-sandbox) with no internet, and no files from your Mac except
 model.py and the month folders before the first scored month, read-only. The judge sends it
-messages, one line of JSON at a time, and reveals each day's actual load only after the
-model has sent back its guess for that day.
+messages, one line of JSON at a time, and reveals each day's answer (its target: the column
+the model predicts, the town's load) only after the model has sent back its guess for that day.
 
     uv run judge/judge.py score val     model.py --as-of MONTH --task TASK           # the validation period: what the agent is graded on
     uv run judge/judge.py score holdout model.py --as-of MONTH --task TASK           # the holdout period: scored once, at the end
@@ -14,8 +14,10 @@ model has sent back its guess for that day.
     uv run judge/judge.py bar 12 --task TASK                                         # the share of reshuffles the idea judged as number 12 must win
 
 TASK is the task's folder, for example tasks/town. Every command needs it: there is no
-default task. The judge looks up one thing in it, the data store (data/store). The models it
-scores are handed to it as paths, and it never reads the task's record.
+default task. The judge looks up two things in it: its settings (task.toml, read by
+settings.py), which name the target column and give the lengths of the periods, and its data
+store (data/store). The models it scores are handed to it as paths, and it never reads the
+task's record.
 
 MONTH is the as-of date, the last month the research may use, written as year-month. The
 judge is told it with every question and never looks it up: the task's state/as_of.txt
@@ -29,7 +31,8 @@ the validation period. So the number need not be whole: `bar 8.33` is the bar af
 one-month advance.
 
 No period is written down as dates. periods() counts the holdout, validation and practice
-periods back from the as-of date, and they stay put until `loop.py advance` moves it.
+periods back from the as-of date, with the lengths in the task's settings, and they stay put
+until `loop.py advance` moves it.
 
 The practice period is the agent's own: it has those months of the data store and scores
 itself there with agent/practice.py. The loop asks the judge for the same numbers, so the
@@ -49,21 +52,11 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-import store  # imported after the path is set: store.py lives in the repo root, not here
+# imported after the path is set: settings.py and store.py live in the repo root, not here
+import settings
+import store
 
-# How long each period is, in months. periods() counts them back from the as-of date.
-HOLDOUT_MONTHS = 6  # the newest months: scored once, at the end
-VALIDATION_MONTHS = 12  # the months before those: they decide what's kept
-PRACTICE_MONTHS = 12  # the months before those: the agent's own, it has these answers
-# Every earlier month in the store is the training period.
-
-# A scored period in 7-day blocks. Any 12 months are 365 or 366 days, which is 51 blocks of
-# 7 days and a last block of 8 or 9. Change it together with VALIDATION_MONTHS and PRACTICE_MONTHS.
-WEEKS = 52
-RESHUFFLES = 10_000  # how many times we re-deal the weeks
-# The re-deals themselves, one in each row: the 52 weeks it draws, some twice and some not at
-# all. They are drawn once, from a fixed seed, so every comparison meets the same re-deals.
-PICKS = np.random.default_rng(0).integers(0, WEEKS, size=(RESHUFFLES, WEEKS))
+RESHUFFLES = 10_000  # how many times we re-deal a scored period's weeks
 
 # TODO: Where does this threshold come from? Was it used by a related project?
 FALSE_POSITIVE_BUDGET = 0.05  # an idea must win at least 1 - 5% / (try count + 1) of the re-deals
@@ -72,10 +65,13 @@ FALSE_POSITIVE_BUDGET = 0.05  # an idea must win at least 1 - 5% / (try count + 
 CRASHED = "model.py crashed or ran out of time (its error, if any, is printed above)"
 
 
-def periods(as_of, stored) -> dict[str, list[str]]:
+def periods(
+    as_of, stored, *, holdout_months, validation_months, practice_months
+) -> dict[str, list[str]]:
     """Work out the four periods by counting back from an as-of date.
 
-    It reads no file: the same two values always give the same periods.
+    It reads no file: the same values always give the same periods. The judge's command line
+    hands it the three lengths in the task's settings (settings.py).
 
     Parameters
     ----------
@@ -83,6 +79,14 @@ def periods(as_of, stored) -> dict[str, list[str]]:
         The as-of date: a month, written as year-month.
     stored : list[str]
         The months in the data store, oldest first, each written as year-month.
+    holdout_months : int
+        How many months the holdout period has: the newest, scored once, at the end.
+    validation_months : int
+        How many months the validation period has: the months before those, which decide
+        what is kept.
+    practice_months : int
+        How many months the practice period has: the months before those, the agent's own.
+        Every earlier month in the store is the training period, and there must be one.
 
     Returns
     -------
@@ -101,9 +105,9 @@ def periods(as_of, stored) -> dict[str, list[str]]:
     as_of = pd.Period(as_of, "M")
     found, last = {}, as_of
     for name, length in [
-        ("holdout", HOLDOUT_MONTHS),
-        ("val", VALIDATION_MONTHS),
-        ("practice", PRACTICE_MONTHS),
+        ("holdout", holdout_months),
+        ("val", validation_months),
+        ("practice", practice_months),
     ]:
         found[name] = [str(month) for month in pd.period_range(end=last, periods=length, freq="M")]
         last -= length  # the next period back ends just before this one starts
@@ -174,16 +178,16 @@ def request(sandbox, message) -> dict:
 
 
 def as_rows(days) -> list[dict]:
-    """Days as plain rows that a message can carry: date, temp_forecast, load and any other column."""
+    """Days as plain rows that a message can carry: the date and every other column."""
     return days.assign(date=days.date.dt.strftime("%Y-%m-%d")).to_dict("records")
 
 
-def daily_misses(store_folder, model_path, months) -> np.ndarray:
+def daily_misses(store_folder, model_path, months, target) -> np.ndarray:
     """Score a model on the months it is given, walking forward one month at a time, like real life.
 
     fit() learns from every day before the month. predict() sees every day before today,
-    plus every column of today except its load. Each day's load is revealed only after the
-    model has guessed it.
+    plus every column of today except its target. Each day's target is revealed only after
+    the model has guessed it.
     The sandbox starts with the months before the first scored one already in it, so the
     judge reads only the scored months, one at a time.
 
@@ -196,22 +200,24 @@ def daily_misses(store_folder, model_path, months) -> np.ndarray:
     months : list[str]
         The months to score, oldest first, each written as year-month: one of the periods
         that periods() found. This function knows nothing of periods or the as-of date.
+    target : str
+        The name of the column the model predicts, from the task's settings: the town's is load.
 
     Returns
     -------
     np.ndarray
-        The model's miss on each day of those months, in MWh, oldest day first.
+        The model's miss on each day of those months, in the task's unit, oldest day first.
     """
     sandbox = open_model_sandbox(store_folder, model_path, months[0])
     misses = []
     for month in months:
         request(sandbox, {"op": "fit"})
         for day in as_rows(store.read(store_folder, [month])):
-            today = {column: value for column, value in day.items() if column != "load"}
+            today = {column: value for column, value in day.items() if column != target}
             guess = float(request(sandbox, {"op": "predict", "today": today})["guess"])
             if not np.isfinite(guess):
                 raise ValueError(f"prediction for {day['date']} is not a number")
-            misses.append(abs(day["load"] - guess))
+            misses.append(abs(day[target] - guess))
             send(sandbox, {"op": "reveal", "days": [day]})  # only now is today the past
     assert sandbox.stdin is not None  # open_model_sandbox() opens it as a pipe
     sandbox.stdin.close()  # no more messages: the runner finishes and Docker removes the container
@@ -219,19 +225,62 @@ def daily_misses(store_folder, model_path, months) -> np.ndarray:
     return np.array(misses)
 
 
-def win_share(old, new) -> float:
-    """Re-deal the period's 52 weeks 10,000 times and return the share the new model wins.
+def weeks(days) -> np.ndarray:
+    """Number each day of a scored period by the 7-day block it falls in.
 
-    A re-deal draws 52 weeks, some twice and some not at all. The new model wins a re-deal
-    when its average miss is the lower one.
-    Whole weeks move together because neighbouring days share weather.
-    agent/practice.py carries a copy of this function and of PICKS. Change them together.
-    The town's simulation (tasks/town/scripts/loop_sim.py) calls this function itself.
+    A period has as many blocks as it has whole weeks, and the last block takes the days left
+    over. Any 12 months are 365 or 366 days: 52 blocks, the last of 8 or 9 days. 18 months of
+    548 days are 78 blocks, the last of 9.
+
+    Parameters
+    ----------
+    days : int
+        How many days the period has: at least 7.
+
+    Returns
+    -------
+    np.ndarray
+        One block number per day, oldest day first: 0 for the first 7 days, 1 for the next 7,
+        and so on.
     """
-    week = np.minimum(np.arange(len(old)) // 7, WEEKS - 1)
-    gaps = np.bincount(week, weights=new - old, minlength=WEEKS)
-    days = np.bincount(week, minlength=WEEKS)
-    return float((gaps[PICKS].sum(axis=1) / days[PICKS].sum(axis=1) < 0).mean())
+    return np.minimum(np.arange(days) // 7, days // 7 - 1)
+
+
+def re_deals(blocks) -> np.ndarray:
+    """Draw the re-deals of a period's blocks: 10,000 of them, the same every time.
+
+    They come from a fixed seed, so every comparison of a period that long meets the same
+    re-deals. For 52 blocks they are the ones the judge drew when every period it scored was
+    12 months long.
+
+    Parameters
+    ----------
+    blocks : int
+        How many 7-day blocks the period has.
+
+    Returns
+    -------
+    np.ndarray
+        One re-deal in each row: as many blocks as the period has, drawn from its own, some
+        twice and some not at all.
+    """
+    return np.random.default_rng(0).integers(0, blocks, size=(RESHUFFLES, blocks))
+
+
+def win_share(old, new) -> float:
+    """Re-deal the period's weeks 10,000 times and return the share the new model wins.
+
+    A re-deal draws as many weeks as the period has (weeks() above), some twice and some not
+    at all. The new model wins a re-deal when its average miss is the lower one.
+    Whole weeks move together because neighbouring days share weather.
+    agent/practice.py carries a copy of this function, weeks() and re_deals(). Change them
+    together. The town's simulation (tasks/town/scripts/loop_sim.py) calls this function itself.
+    """
+    week, blocks = weeks(len(old)), len(old) // 7
+    picks = re_deals(blocks)
+    gaps = np.bincount(week, weights=new - old, minlength=blocks)
+    days = np.bincount(week, minlength=blocks)
+    return float((gaps[picks].sum(axis=1) / days[picks].sum(axis=1) < 0).mean())
 
 
 def bar(number) -> float:
@@ -255,7 +304,7 @@ def bar(number) -> float:
     return 1 - FALSE_POSITIVE_BUDGET / number
 
 
-def compare(store_folder, champion_path, candidate_path, number, months) -> dict:
+def compare(store_folder, champion_path, candidate_path, number, months, target) -> dict:
     """Give the verdict on the validation period.
 
     An idea is kept only if its average miss is the lower one in at least bar(number) of the
@@ -273,16 +322,18 @@ def compare(store_folder, champion_path, candidate_path, number, months) -> dict
         The number the idea is judged as: the try count plus one (see bar()).
     months : list[str]
         The months of the validation period, oldest first.
+    target : str
+        The name of the column the models predict.
 
     Returns
     -------
     dict
-        "champion_mae" and "candidate_mae", the two average misses in MWh. "win_pct", the
-        share of re-deals the idea won, and "bar_pct", the share it needed, both in %.
-        "keep", the verdict.
+        "champion_mae" and "candidate_mae", the two average misses in the task's unit.
+        "win_pct", the share of re-deals the idea won, and "bar_pct", the share it needed,
+        both in %. "keep", the verdict.
     """
-    old = daily_misses(store_folder, champion_path, months)
-    new = daily_misses(store_folder, candidate_path, months)
+    old = daily_misses(store_folder, champion_path, months, target)
+    new = daily_misses(store_folder, candidate_path, months, target)
     share = win_share(old, new)
     return {
         "champion_mae": round(float(old.mean()), 3),
@@ -293,7 +344,7 @@ def compare(store_folder, champion_path, candidate_path, number, months) -> dict
     }
 
 
-def practice(store_folder, champion_path, candidate_path, months) -> dict:
+def practice(store_folder, champion_path, candidate_path, months, target) -> dict:
     """The same comparison on the practice period, with no bar and no verdict.
 
     The loop logs these numbers, so the ledger never depends on the ones the agent reports.
@@ -308,15 +359,17 @@ def practice(store_folder, champion_path, candidate_path, months) -> dict:
         The idea's model.py.
     months : list[str]
         The months of the practice period, oldest first.
+    target : str
+        The name of the column the models predict.
 
     Returns
     -------
     dict
-        "champion_mae" and "candidate_mae", the two average misses in MWh, and "win_pct",
-        the share of re-deals the idea won, in %.
+        "champion_mae" and "candidate_mae", the two average misses in the task's unit, and
+        "win_pct", the share of re-deals the idea won, in %.
     """
-    old = daily_misses(store_folder, champion_path, months)
-    new = daily_misses(store_folder, candidate_path, months)
+    old = daily_misses(store_folder, champion_path, months, target)
+    new = daily_misses(store_folder, candidate_path, months, target)
     return {
         "champion_mae": round(float(old.mean()), 3),
         "candidate_mae": round(float(new.mean()), 3),
@@ -373,25 +426,31 @@ def arguments() -> argparse.Namespace:
 
 if __name__ == "__main__":
     asked = arguments()
-    # the task's data store: the one part of a task the judge looks up itself
+    # the two parts of a task the judge looks up itself: its data store and its settings
     store_folder = store.of(asked.task)
-    store.need(store_folder)
+    task_settings = settings.read(asked.task)  # stops here if a setting is missing or misspelt
+    store.need(store_folder, task_settings["target"])
     if asked.command == "bar":  # the one command that needs no period
         print(json.dumps({"bar_pct": round(100 * bar(asked.number), 2)}))
         sys.exit()
     try:  # the periods are worked out once, here, and each command is handed the months it scores
-        found = periods(asked.as_of, store.months(store_folder))
+        found = periods(asked.as_of, store.months(store_folder), **settings.lengths(task_settings))
     except ValueError as stop:
         sys.exit(str(stop))  # one line, as store.need() gives
+    target = task_settings["target"]
     if asked.command == "score":
-        mae = round(float(daily_misses(store_folder, asked.path, found[asked.period]).mean()), 3)
-        print(json.dumps({"period": asked.period, "mae": mae}))
+        misses = daily_misses(store_folder, asked.path, found[asked.period], target)
+        print(json.dumps({"period": asked.period, "mae": round(float(misses.mean()), 3)}))
     elif asked.command == "compare":
-        judged = compare(store_folder, asked.champion, asked.candidate, asked.number, found["val"])
+        judged = compare(
+            store_folder, asked.champion, asked.candidate, asked.number, found["val"], target
+        )
         print(json.dumps(judged))
     elif asked.command == "practice":
         print(
-            json.dumps(practice(store_folder, asked.champion, asked.candidate, found["practice"]))
+            json.dumps(
+                practice(store_folder, asked.champion, asked.candidate, found["practice"], target)
+            )
         )
     elif asked.command == "periods":
         print(json.dumps({"as_of": asked.as_of, **found}))

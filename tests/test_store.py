@@ -17,6 +17,7 @@ itself, so it gives the same result alone, or in any order.
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -166,8 +167,9 @@ def baseline(tmp_path_factory) -> Path:
 
 
 # --- No store yet: the judge and the loop say how to make one -------------------------------
-# Each command is told to work on a task folder that is certainly empty: tmp_path, which pytest
-# makes new for every test. The missing store is the first thing that stops it.
+# Each command is told to work on a task folder that holds the town's settings and nothing
+# else: tmp_path, which pytest makes new for every test. The missing store is the first thing
+# that stops it.
 
 
 @pytest.mark.parametrize(
@@ -190,6 +192,7 @@ def baseline(tmp_path_factory) -> Path:
 def test_without_a_store_the_command_stops_with_one_line_that_says_to_run_make_data(
     command, tmp_path
 ):
+    shutil.copy(ROOT / "tasks" / "town" / "task.toml", tmp_path / "task.toml")  # it is a task
     stopped = run(tmp_path, *command)
     assert stopped.returncode != 0
     assert stopped.stdout == ""

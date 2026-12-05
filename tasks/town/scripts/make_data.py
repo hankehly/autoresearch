@@ -4,9 +4,11 @@
     uv run tasks/town/scripts/make_data.py --task FOLDER --start 2006-01 --filler 300
                                     # a long, wide table (tests/test_size.py)
 
---task is the task's folder the data goes into: tasks/town, or any other folder that exists,
-which then holds a copy of the town's data. --start and --filler add earlier days and extra
-columns. They never change a value of the days and columns the town began with.
+--task is the task's folder the data goes into: tasks/town, or any other task, which then
+holds a copy of the town's data. The load column takes the name of that task's target
+(target in its task.toml), so the town's data can stand in for a task whose target is
+called something else. --start and --filler add earlier days and extra columns. They never
+change a value of the days and columns the town began with.
 
 It rebuilds two folders in the task's folder from nothing (see store.py for the layout):
   data/future/  every month from --start to 2042-12. Nothing but ingest.py, beside this
@@ -32,7 +34,9 @@ import pandas as pd
 
 # This file is tasks/town/scripts/make_data.py, so the repo root is three folders up.
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-import store  # imported after the path is set: store.py lives in the repo root, not here
+# imported after the path is set: settings.py and store.py live in the repo root, not here
+import settings
+import store
 from ingest import as_month, future, ingest
 
 STORE_THROUGH = (
@@ -139,19 +143,21 @@ if __name__ == "__main__":
     parser.add_argument(
         "--filler", type=int, default=0, help="extra input columns of random numbers (default 0)"
     )
-    settings = parser.parse_args()
-    if settings.start > STORE_THROUGH:
+    asked = parser.parse_args()
+    if asked.start > STORE_THROUGH:
         parser.error(f"--start must be {STORE_THROUGH} or earlier, so the store has a first month")
 
-    # the two folders it fills. store.of() stops here if no task was named, or it is no folder
-    store_folder, future_folder = store.of(settings.task), future(settings.task)
+    # stops here if no task was named, it is no task, or a setting is missing or misspelt
+    target = settings.read(asked.task)["target"]
+    store_folder, future_folder = store.of(asked.task), future(asked.task)  # the two it fills
 
-    days = make(settings.start, settings.filler)
+    # the load, under the name the task's settings give its target: the town's is load itself
+    days = make(asked.start, asked.filler).rename(columns={"load": target})
     for folder in (future_folder, store_folder):  # start again from nothing
         shutil.rmtree(folder, ignore_errors=True)
     for name, month_days in days.groupby(days.date.dt.strftime("%Y-%m")):
         store.write(future_folder, name, month_days)
-    ingest(settings.task, STORE_THROUGH)
+    ingest(asked.task, STORE_THROUGH)
 
     to_come, have = store.months(future_folder), store.months(store_folder)
     print(f"Made {len(days)} days, {to_come[0]} to {to_come[-1]}, in {future_folder}.")

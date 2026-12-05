@@ -75,7 +75,9 @@ checks in full. `CLAUDE.md` has the short version.
   lists every request the agent sent through it, until the next run or test run replaces
   the proxy. Attempts to go around the proxy fail without a trace.
 - `uv run loop.py reset --task tasks/town` returns to the baseline and to the as-of date the research started
-  under, and clears the ledger and history.
+  under, and clears the ledger and history. It is also the way to change a task's period
+  lengths: `run`, `advance` and `holdout` refuse lengths other than the ledger was started
+  under, and say so in one line.
 - If you change a sandbox or the messages, run `tests/test_sandboxes.py`. Docker is a
   strong fence for an over-eager agent, not a guarantee against hostile code.
 - If you change `ledger.py` (the ledgers' formats, the verdicts or the try count), run
@@ -89,10 +91,11 @@ checks in full. `CLAUDE.md` has the short version.
   made-up answers: they prove the loop's rules, not the judge.
 - `agent/practice.py` carries its own copy of the judge's walk and reshuffle, typed out again,
   because no code the judge runs is ever in the agent's workspace (reasons in
-  `docs/adr/0003`). Its practice period is the newest 12 months mounted at
-  `/data` (`PRACTICE_MONTHS`, the same setting as the judge's). Change them together;
-  `tests/test_loop.py` checks that they print the same numbers, and `tests/test_as_of.py`
-  checks it again after an advance. It is the agent's crash check too: a model that fails
+  `docs/adr/0003`). It reads the target, the unit and the practice period's length from the
+  `settings.json` the loop writes beside it each turn: values only. Change the copies
+  together; `tests/test_loop.py` checks that they print the same numbers,
+  `tests/test_as_of.py` checks it again after an advance, and `tests/test_settings.py`
+  checks it under settings other than the town's. It is the agent's crash check too: a model that fails
   stops it with the model's own error. A separate `check.py` in the agent's folder did that
   until 2026-12-01.
 - If you change `periods()` in `judge/judge.py` or the judge's command line, run
@@ -101,14 +104,24 @@ checks in full. `CLAUDE.md` has the short version.
   typed into the test.
 - If you change how a task is named on a command line, `Task` in `loop.py`, `store.of()`, or
   either file of the brief, run `tests/test_task.py` (about 10 s). It runs every command with
-  no task and with a folder that is not there, and it holds the SHA-256 of the town's brief
-  from before the brief was two files. It also reads every Python file git holds outside
+  no task, with a folder that is not there, with a folder that has no `task.toml` and with a
+  missing or misspelt setting, and it holds the SHA-256 of the town's brief from before the
+  brief was two files (the line on `settings.json`, added since, is taken out first). It also reads every Python file git holds outside
   `tasks/` and `tests/`, and fails if one imports a task's script by name, or anything
   through the name `tasks`.
 - If you change the periods, `advance`, `reset`, `holdout` or the brief's templates, run
   `tests/test_as_of.py` (about 1 minute; a temporary task folder). It also
   searches `loop.py`, `judge/`, `agent/`, `docker/` and each task's brief for written-out
   dates and fails if it finds one: write periods as rules there, and dates in ISO 8601 (`2025-12`) everywhere else.
+- If you change `settings.py`, or a place that uses a setting (the target, the unit or a period
+  length), run `tests/test_settings.py` (about 1 minute). It makes two more tasks with the
+  town's generator: `renamed` (the target called `demand`, in GWh) and `longer` (that, with
+  periods of 3, 18 and 6 months). The renamed town must get the town's scores, the judge and
+  `practice.py` must agree under the longer lengths, every score printed or written for the
+  agent must be in GWh, a target the store has no column for must stop each command with
+  one line, and the loop must refuse a ledger's changed lengths until `reset`.
+  `tests/test_periods.py` checks other lengths from typed-in dates, and that 12 months still
+  give the same 52-week re-deals.
 - If you change `store.py`, `tasks/town/scripts/make_data.py` or `tasks/town/scripts/ingest.py`, run
   `tests/test_store.py` (about 30 s). It holds the SHA-256 of the old `judge/full_data.csv`,
   so the days 2023-01-01 to 2025-12-31 can't change unnoticed. `tests/test_size.py` scores a

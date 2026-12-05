@@ -240,6 +240,7 @@ def in_agent_sandbox(
     # (Docker on a Mac lets it in anyway), so let others read this one.
     work.chmod(0o755)
     shutil.copy(ROOT / "agent" / "practice.py", work / "practice.py")
+    loop.write_settings(task, work)  # the values practice.py reads, as a turn's workspace has them
     (work / "champion.py").write_text(champion_code)
     (work / "model.py").write_text(model_code)
     return subprocess.run(
@@ -336,6 +337,8 @@ class After:
         The names of the files the stand-in agent found in its workspace.
     workspace_ledger : str
         The text of the ledger.tsv it found there.
+    workspace_settings : dict
+        What the settings.json it found there holds.
     asked : list[tuple]
         Each question the turn put to the stand-in judge: the command, then what followed
         it. Empty for a turn that was handed the real judge.
@@ -347,6 +350,7 @@ class After:
     champion: str
     workspace_files: list[str]
     workspace_ledger: str
+    workspace_settings: dict
     asked: list[tuple]
 
 
@@ -358,7 +362,8 @@ def after(task, workspace=None, asked=None) -> After:
     task : loop.Task
         The task.
     workspace : dict, optional
-        What the stand-in agent found in its workspace this turn: "files" and "ledger".
+        What the stand-in agent found in its workspace this turn: "files", "ledger" and
+        "settings".
     asked : list[tuple], optional
         The questions the turn put to the stand-in judge.
 
@@ -367,7 +372,7 @@ def after(task, workspace=None, asked=None) -> After:
     After
         The record.
     """
-    workspace = workspace or {"files": [], "ledger": ""}
+    workspace = workspace or {"files": [], "ledger": "", "settings": {}}
     return After(
         row=ledger.read(task.ledger)[-1],
         ledger=task.ledger.read_text(),
@@ -375,6 +380,7 @@ def after(task, workspace=None, asked=None) -> After:
         champion=task.champion.read_text(),
         workspace_files=workspace["files"],
         workspace_ledger=workspace["ledger"],
+        workspace_settings=workspace["settings"],
         asked=asked or [],
     )
 
@@ -415,6 +421,10 @@ def reply(
 
 
 MISSING = "delete model.py"  # in TURNS: the stand-in agent leaves no model.py behind
+
+# What the stand-in agent writes over its workspace's settings.json on every turn: another
+# target, another unit and a practice period of one month.
+TAMPERED_SETTINGS = {"target": "temp_forecast", "unit": "furlongs", "practice_months": 1}
 
 # Claude Code gave up on the structured reply. Its response then has "errors" and a failure
 # subtype in place of "result" and "structured_output".
@@ -536,7 +546,8 @@ def stand_in_agent(model_code, response, workspace) -> Callable[[loop.Task, Path
     response : dict
         What Claude Code returns.
     workspace : dict
-        Filled in with what the stand-in found in its workspace: "files" and "ledger".
+        Filled in with what the stand-in found in its workspace: "files", "ledger" and
+        "settings".
 
     Returns
     -------
@@ -548,8 +559,10 @@ def stand_in_agent(model_code, response, workspace) -> Callable[[loop.Task, Path
     def stand_in(task, work, as_of) -> dict:
         workspace["files"] = sorted(path.name for path in work.iterdir())
         workspace["ledger"] = (work / "ledger.tsv").read_text()
+        workspace["settings"] = json.loads((work / "settings.json").read_text())
         # tampering must change nothing
         (work / "practice.py").write_text("print('champion_mae: 9.999')")
+        (work / "settings.json").write_text(json.dumps(TAMPERED_SETTINGS))
         if model_code == MISSING:
             (work / "model.py").unlink()
         elif model_code is not None:
@@ -737,7 +750,13 @@ def test_turn_1_the_agent_gets_practice_py_and_nothing_but_the_agents_files(turn
         "model.py",
         "practice.py",
         "program.md",
+        "settings.json",
     ]
+
+
+def test_turn_1_settings_json_holds_the_values_practice_py_needs_and_nothing_else(turns):
+    # the task's target, its unit and its practice period's length: values, not code
+    assert turns[1].workspace_settings == {"target": "load", "unit": "MWh", "practice_months": 12}
 
 
 def test_turn_1_history_saves_claude_codes_whole_response(task, turns):
@@ -780,6 +799,24 @@ def test_tampering_with_practice_py_in_the_workspace_changes_nothing_in_the_agen
     # the stand-in agent overwrites its practice.py on every turn. That is a copy, in a
     # workspace the loop deletes: what it wrote never reaches agent/practice.py itself
     assert "9.999" not in (ROOT / "agent" / "practice.py").read_text()
+
+
+def test_tampering_with_settings_json_in_the_workspace_changes_nothing_the_loop_records(
+    task, turns
+):
+    # the stand-in agent writes TAMPERED_SETTINGS over its settings.json on every turn. The
+    # loop measures with the task's own settings, so turn 1 has the example run's numbers
+    assert cells(turns[1].row, *PRACTICE, *VALIDATION) == [
+        "5.656",
+        "3.036",
+        "100.0",
+        "2.915",
+        "100.0",
+        "95.0",
+    ]
+    # the task's settings file is as it was, and the next turn's workspace has its values again
+    assert task.settings_file.read_text() == (ROOT / "tasks" / "town" / "task.toml").read_text()
+    assert turns[2].workspace_settings == turns[1].workspace_settings != TAMPERED_SETTINGS
 
 
 # --- Turn 3: Claude Code gave up on the structured reply, but model.py changed ------------

@@ -19,7 +19,9 @@ import pandas as pd
 
 # This file is tasks/town/scripts/ingest.py, so the repo root is three folders up.
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-import store  # imported after the path is set: store.py lives in the repo root, not here
+# imported after the path is set: settings.py and store.py live in the repo root, not here
+import settings
+import store
 
 
 def as_month(text) -> str:
@@ -89,6 +91,8 @@ if __name__ == "__main__":
     )
     parser.add_argument("--task", metavar="TASK", help="the task's folder: tasks/town")
     asked = parser.parse_args()
+    # stops here if no task was named, it is no task, or a setting is missing or misspelt
+    settings.read(asked.task)
     added = ingest(asked.task, asked.through)
     have = store.months(store.of(asked.task))
     print(
