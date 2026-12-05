@@ -167,9 +167,10 @@ REPLY_SCHEMA = {
 # An idea goes to the judge only if it wins at least this share (in %) of the practice
 # reshuffles, by the loop's own measurement. The agent is told the same: the loop writes the
 # number on top of the agent's ledger, and step 4 of the brief points there.
-# Winning 90% of reshuffles means the gain is about 1.3 times its own luck (one standard
-# deviation of a measured gain), whatever the units: if luck is 0.05 MWh, a gain of about
-# 0.064 MWh. So the same setting fits a noisier or a quieter problem without retuning.
+# Winning 90% of reshuffles means the gain is about 0.8 times its margin of error at a 95%
+# bar, whatever the units. That margin is 1.645 standard deviations of a measured gain: if
+# it is 0.08 MWh, the gain is about 0.064 MWh. So the same setting fits a noisier or a
+# quieter problem without retuning.
 SUBMIT_PCT = 90
 
 # The steps of a turn are in agent/rules.md, which brief() puts into the task's brief.

@@ -1,4 +1,4 @@
-"""Test whether ten changes that are each inside the margin of luck add up to a provable gain.
+"""Test whether ten changes that are each inside the margin of error add up to a provable gain.
 
     uv run tasks/town/scripts/bundle_sim.py      # about 30 seconds
 
@@ -8,13 +8,15 @@ Case B: ten pure-noise inputs, each the best of 7 on the scored year, that look 
         but don't clear the 95% bar: near-misses picked on the same year that tests the bundle.
 Case C: the same, but the pieces are picked on the practice year.
 
-First run (MWh; "luck" = one standard deviation of the measured gain):
-    A  one real change         gain  0.018  luck 0.021  clears the bar 20% of the time
-    A  ten real, bundled       gain  0.181  luck 0.066  clears the bar 89%
-    B  ten noise near-misses   gain  0.048  luck 0.030  clears the bar 45%, truly 0.025 worse
-    C  picked on practice      gain -0.059  luck 0.033  clears the bar  0%, truly 0.024 worse
-Real gains add up while luck grows only with the square root of the number of pieces. But luck
-that was picked on the scored year adds up too, so pick the pieces on data the test doesn't use.
+First run (MWh; "margin" = the gain's margin of error at a 95% bar, which is 1.645 standard
+deviations of the measured gain):
+    A  one real change         gain  0.018  margin 0.035  clears the bar 20% of the time
+    A  ten real, bundled       gain  0.181  margin 0.109  clears the bar 89%
+    B  ten noise near-misses   gain  0.048  margin 0.049  clears the bar 45%, truly 0.025 worse
+    C  picked on practice      gain -0.059  margin 0.054  clears the bar  0%, truly 0.024 worse
+Real gains add up while the margin of error grows only with the square root of the number of
+pieces. But gains that were picked on the scored year add up too, though they are not real, so
+pick the pieces on data the test doesn't use.
 """
 
 import numpy as np
@@ -24,6 +26,9 @@ import loop_sim as S
 
 BETA = 1.4  # MWh added on each event day
 EVENTS = tuple(range(2, 22, 2))  # even ids are event calendars (10% of days) in loop_sim.junk
+# A margin of error at a 95% bar is this many standard deviations of the measured gain: when
+# an idea is truly no better, its measured gain comes out bigger than that 5% of the time.
+STANDARD_DEVIATIONS_AT_95 = 1.645
 
 
 class EventTown(S.Town):
@@ -46,17 +51,27 @@ class EventTown(S.Town):
 
 
 def compare(old, new) -> tuple[float, float, bool]:
-    """Measure a change: its gain, its luck, and whether the gain clears the old 95% bar.
+    """Measure a change: its gain, its margin of error, and whether the gain clears the old 95% bar.
+
+    Parameters
+    ----------
+    old : numpy.ndarray
+        The miss on each scored day before the change.
+    new : numpy.ndarray
+        The miss on the same days after it.
 
     Returns
     -------
     tuple[float, float, bool]
-        The gain (positive = better), the luck (one standard deviation of the gain), and
-        whether the gain clears the old 95% bar (about 1.65 times the luck).
+        The gain (positive = better), its margin of error at a 95% bar (1.645 standard
+        deviations of the gain), and whether the gain clears the old 95% bar: whether it is
+        bigger than its margin of error. A change that moves no day's miss has a gain of 0
+        and a margin of 0, and does not clear the bar.
     """
     d = new - old
-    luck = d.std() / np.sqrt(len(d))
-    return -d.mean(), luck, (-d.mean() / luck) >= 1.645
+    gain = -d.mean()
+    margin = STANDARD_DEVIATIONS_AT_95 * d.std() / np.sqrt(len(d))
+    return gain, margin, gain > margin
 
 
 def case_a(worlds=100) -> pd.DataFrame:
@@ -71,7 +86,7 @@ def case_a(worlds=100) -> pd.DataFrame:
     -------
     pandas.DataFrame
         Two rows, "one real change" and "ten real, bundled", with the average gain, the
-        average luck, and the share of times the gain cleared the bar.
+        average margin of error, and the share of times the gain cleared the bar.
     """
     rows = []
     for u in range(worlds):
@@ -84,7 +99,7 @@ def case_a(worlds=100) -> pd.DataFrame:
         rows.append(
             ("ten real, bundled", *compare(base, S.errors(dict(S.BEST, junk=EVENTS), w, S.VAL)))
         )
-    df = pd.DataFrame(rows, columns=["what", "gain", "luck", "clears"])
+    df = pd.DataFrame(rows, columns=["what", "gain", "margin of error", "clears"])
     return df.groupby("what", sort=False).mean()
 
 
@@ -105,12 +120,12 @@ def near_miss_bundle(world, pick_on, first_id, truth_towns) -> tuple[float, floa
         if min(scores) >= base_pick:
             continue  # nothing looked better: nothing submitted
         j = ids[int(np.argmin(scores))]
-        gain, luck, clears = compare(base_val, S.errors(dict(S.BEST, junk=(j,)), world, S.VAL))
+        gain, margin, clears = compare(base_val, S.errors(dict(S.BEST, junk=(j,)), world, S.VAL))
         if pick_on is S.VAL and (clears or gain <= 0):
             continue  # only near-misses: better, but not provably
         chosen.append(j)
     bundle = dict(S.BEST, junk=tuple(chosen))
-    gain, luck, clears = compare(base_val, S.errors(bundle, world, S.VAL))
+    gain, margin, clears = compare(base_val, S.errors(bundle, world, S.VAL))
     true_gain = -np.mean(
         [
             S.errors(bundle, t, S.VAL + S.HOLDOUT).mean()
@@ -118,7 +133,7 @@ def near_miss_bundle(world, pick_on, first_id, truth_towns) -> tuple[float, floa
             for t in truth_towns
         ]
     )
-    return gain, luck, clears, float(true_gain)
+    return gain, margin, clears, float(true_gain)
 
 
 def case_bc(pick_on, worlds=40) -> pd.Series:
@@ -135,15 +150,15 @@ def case_bc(pick_on, worlds=40) -> pd.Series:
     Returns
     -------
     pandas.Series
-        The bundle's average gain on the scored year, its average luck, the share of times
-        it cleared the bar, and its average true gain.
+        The bundle's average gain on the scored year, its average margin of error, the
+        share of times it cleared the bar, and its average true gain.
     """
     truth_towns = [S.Town(3000 + u) for u in range(20)]
     rows = [
         near_miss_bundle(S.Town(2000 + i), pick_on, 10_001 + 1000 * i, truth_towns)
         for i in range(worlds)
     ]
-    return pd.DataFrame(rows, columns=["gain", "luck", "clears", "true gain"]).mean()
+    return pd.DataFrame(rows, columns=["gain", "margin of error", "clears", "true gain"]).mean()
 
 
 if __name__ == "__main__":
@@ -153,3 +168,8 @@ if __name__ == "__main__":
     print(case_bc(S.VAL).round(3).to_string())
     print("\nCase C: ten noise inputs picked on the practice year, bundled (40 towns)")
     print(case_bc(S.PRACTICE).round(3).to_string())
+    print(
+        "\nMWh per day. 'margin of error' = at a 95% bar: "
+        f"{STANDARD_DEVIATIONS_AT_95} standard deviations of the measured gain."
+    )
+    print("'clears' = the share of towns where the gain was bigger than its margin of error.")
