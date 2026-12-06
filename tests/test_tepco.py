@@ -1,15 +1,21 @@
 """Proves that the TEPCO task's fetch script reads TEPCO's files as they are published, and
-builds the data store from them a whole month at a time. Run it from the repo root:
+builds the data store from them a whole month at a time. It also checks that the task's
+brief names the columns of the store so built, and the two plain functions of the task's
+by-hand check (tasks/tepco/scripts/check.py), on stores written into the test. Run it from
+the repo root:
 
     uv run pytest tests/test_tepco.py
 
 No test here downloads anything: every file is made up, in the layout the real one has, and
 the test file switches the network off for itself (no_network below). The store is built in
-a temporary task folder, so tasks/tepco is never touched. About 2 seconds, and it passes
-with Docker stopped.
+a temporary task folder. Of tasks/tepco two files are read, its settings and its brief, and
+nothing is written: its data, its record and its champion are never touched. About 2
+seconds, and it passes with Docker stopped.
 
-TEPCO's real files are checked by hand: `uv run tasks/tepco/scripts/fetch.py --task
-tasks/tepco` downloads them and stops with one line if a day is missing (tasks/tepco/README.md).
+The real files and the real task are checked by hand (tasks/tepco/README.md):
+`uv run tasks/tepco/scripts/fetch.py --task tasks/tepco` downloads the files and stops with
+one line if a day is missing, and `uv run tasks/tepco/scripts/check.py --task tasks/tepco`
+checks the store and scores the champion beside TEPCO's own forecast.
 """
 
 import hashlib
@@ -25,6 +31,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
+import check
 import fetch
 import settings
 import store
@@ -793,3 +800,120 @@ def test_the_first_build_keeps_each_file_as_it_was_downloaded(first_build):
         "open-meteo_2021-04_2022-05.json",
         "syukujitsu-2022.csv",  # the list of holidays, as it stood in 2022
     ]
+
+
+# --- The task's brief: what its agent is told about the task ---------------------------------------
+# tasks/tepco/agent/program.md. The loop puts its rules and the dates into it each turn.
+# Here: it describes the store this file built.
+
+BRIEF = ROOT / "tasks" / "tepco" / "agent" / "program.md"
+
+
+def test_the_brief_names_every_column_the_store_holds_and_no_other(first_build):
+    table_rows = [line for line in BRIEF.read_text().splitlines() if line.startswith("| `")]
+    named = [line.split("`")[1] for line in table_rows]  # the name in each row's first cell
+    assert named == list(first_build["days"].columns)
+
+
+def test_the_brief_says_a_model_knows_peaks_only_up_to_two_days_before_the_predicted_day():
+    assert "two days before the predicted day" in BRIEF.read_text()
+
+
+# --- The by-hand check: the store, the champion's scores and TEPCO's forecast beside them ----------
+# tasks/tepco/scripts/check.py. Its two plain functions are checked here, on stores written
+# into the test. The whole command is run by hand, on the real store: it needs Docker.
+
+
+def made_up_month(month) -> pd.DataFrame:
+    """A made-up month of a store: one row for each of its days, every peak 30.0 GW."""
+    return pd.DataFrame({"date": fetch.days_of(month), "peak": 30.0, "holiday": False})
+
+
+@pytest.fixture
+def small_task(tmp_path) -> Path:
+    """A task of its own whose store holds two whole months, 2022-04 and 2022-05, with
+    TEPCO's forecast for each of their days beside it: 30.0 GW, the day's peak."""
+    task = empty_task(tmp_path)
+    for month in ("2022-04", "2022-05"):
+        days = made_up_month(month)
+        store.write(store.of(task), month, days)
+        store.write(fetch.reference(task), month, days[["date"]].assign(tepco_forecast=30.0))
+    return task
+
+
+def test_a_store_with_one_row_for_every_day_passes_the_check(small_task):
+    days = check.check_store(store.of(small_task))
+    assert list(days["date"]) == list(pd.date_range("2022-04-01", "2022-05-31"))
+
+
+def test_a_store_with_a_day_missing_is_refused_and_the_day_named(small_task):
+    days = made_up_month("2022-05")
+    store.write(store.of(small_task), "2022-05", days[days["date"] != "2022-05-17"])
+    with pytest.raises(ValueError, match="no row for 2022-05-17"):
+        check.check_store(store.of(small_task))
+
+
+def test_a_store_with_a_day_held_twice_is_refused_and_the_day_named(small_task):
+    days = made_up_month("2022-05")
+    twice = pd.concat([days, days[days["date"] == "2022-05-17"]]).sort_values("date")
+    store.write(store.of(small_task), "2022-05", twice)
+    with pytest.raises(ValueError, match="2 rows for 2022-05-17"):
+        check.check_store(store.of(small_task))
+
+
+def test_a_store_with_a_month_missing_between_two_others_is_refused_and_the_month_named(
+    small_task,
+):
+    store.write(store.of(small_task), "2022-07", made_up_month("2022-07"))
+    with pytest.raises(ValueError, match="no month 2022-06"):
+        check.check_store(store.of(small_task))
+
+
+def test_a_store_with_an_empty_cell_is_refused_and_the_day_and_the_column_named(small_task):
+    days = made_up_month("2022-05")
+    days.loc[days["date"] == "2022-05-17", "peak"] = None
+    store.write(store.of(small_task), "2022-05", days)
+    with pytest.raises(ValueError, match="2022-05-17 has no peak"):
+        check.check_store(store.of(small_task))
+
+
+def test_a_day_in_another_months_folder_is_refused_and_the_day_named(small_task):
+    # every day of 2022-05 is there, and so is one of 2022-06, which the judge would score
+    # as a day of the month whose folder it is in
+    days = pd.concat([made_up_month("2022-05"), made_up_month("2022-06").head(1)])
+    store.write(store.of(small_task), "2022-05", days)
+    with pytest.raises(ValueError, match="2022-06-01"):
+        check.check_store(store.of(small_task))
+
+
+def test_a_month_whose_rows_are_out_of_order_is_refused_and_the_month_named(small_task):
+    # the judge scores a month's rows in the order they are stored
+    store.write(store.of(small_task), "2022-05", made_up_month("2022-05").iloc[::-1])
+    with pytest.raises(ValueError, match="month=2022-05"):
+        check.check_store(store.of(small_task))
+
+
+def test_the_references_average_miss_is_how_far_tepcos_forecast_was_from_the_peak_on_average(
+    small_task,
+):
+    # 2022-04 has 30 days, each with a peak of 30.0 GW. The forecast is right on 27 of them
+    # and off by 1.0, 2.0 and 3.0 GW on the other three, once below the peak: 6.0 GW over 30 days
+    forecast = made_up_month("2022-04")[["date"]].assign(tepco_forecast=30.0)
+    forecast.loc[[4, 11, 28], "tepco_forecast"] = [31.0, 28.0, 33.0]
+    store.write(fetch.reference(small_task), "2022-04", forecast)
+    assert check.reference_miss(small_task, ["2022-04"], "peak") == pytest.approx(0.2)
+    assert check.reference_miss(small_task, ["2022-05"], "peak") == 0.0  # the other month
+
+
+def test_the_reference_has_no_average_miss_for_months_tepcos_forecast_does_not_cover(small_task):
+    # the forecast exists from 2022-04 only: a period that starts earlier has days without one
+    store.write(store.of(small_task), "2022-03", made_up_month("2022-03"))
+    assert check.reference_miss(small_task, ["2022-03", "2022-04"], "peak") is None
+
+
+def test_a_reference_month_that_lacks_one_of_the_stores_days_is_refused(small_task):
+    # the two are scored on the same days, so a forecast missing for one day is not passed over
+    forecast = made_up_month("2022-04")[["date"]].assign(tepco_forecast=30.0)
+    store.write(fetch.reference(small_task), "2022-04", forecast[forecast["date"] != "2022-04-09"])
+    with pytest.raises(ValueError, match="2022-04"):
+        check.reference_miss(small_task, ["2022-04"], "peak")

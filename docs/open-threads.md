@@ -29,9 +29,16 @@ What is undecided or unproven. The findings cited by number are in `docs/finding
   whether it picks turn 3's idea up again after an advance (under 2026-07 it wins 95.17% of
   practice reshuffles). Never bundle near-misses and re-test them on the same validation
   months.
-- The TEPCO task (`tasks/tepco`) has its settings, with a reveal lag of 2, and its data
-  store. Before the loop runs on it, it needs a brief, a baseline and an as-of date.
-  TEPCO's and the Cabinet Office's terms of use have not been read.
+- The TEPCO task (`tasks/tepco`) is ready for its first turn, and no batch has been run on
+  it: starting one is Hank's decision. Undecided or unproven:
+  - Whether 12 months of validation are enough. The first short batch's margins of error
+    in the full ledger will say. If not: `reset`, longer lengths, start again. A daily
+    peak is one hour's value, so it may move more by chance than the town's daily total.
+  - Whether its ledgers and history go into git once a batch has run. The town's do, and
+    this repo is public.
+  - The brief's four ideas were written when the task was set up, and no agent has read
+    the brief yet.
+  - TEPCO's and the Cabinet Office's terms of use have not been read.
 - The reveal lag (issue #28) is not fixed for a ledger. The period lengths are: the loop
   refuses to run if they change under a ledger that has rows. A reveal lag changed by hand
   in `task.toml` is not refused, and the rows before and after would be measured under

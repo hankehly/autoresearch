@@ -28,7 +28,8 @@ cited by number are in `docs/findings.md`.
   three folders up from their own file. The other way round is not allowed: no Python file
   outside `tasks/` and `tests/` imports from a task's folder, and `tests/test_task.py` fails
   if one does. The tests are not searched: they run the town's scripts as programs, and
-  `tests/test_tepco.py` imports the TEPCO task's `fetch.py` to read made-up files with it.
+  `tests/test_tepco.py` imports the TEPCO task's `fetch.py` and `check.py`, to read made-up
+  files and check made-up stores with them.
 - `loop.py run N --task tasks/town`: each turn puts the agent's five files in a temp folder
   (`practice.py` with `settings.json`, and the task's brief, champion and ledger), where a
   fresh `claude -p` agent reads `program.md` and `ledger.tsv`, changes only `model.py` and
@@ -95,8 +96,15 @@ cited by number are in `docs/findings.md`.
   hour, and a holiday flag. TEPCO's own forecast of each peak goes to `data/reference/`,
   beside the store: a sandbox is shown month folders of `data/store/` and nothing else, so
   it can never be an input. `tasks/tepco/README.md` has the columns, the sources and what
-  was checked by hand. Its reveal lag is 2 (below). The task has no brief, baseline or as-of
-  date yet.
+  was checked by hand. Its reveal lag is 2 (below).
+- The TEPCO task is set up like the town: a brief (`agent/program.md`), a baseline
+  (`agent/model.py`, the average of the last 7 peaks a model knows) and an as-of date
+  (`state/as_of.txt`). Its record starts empty, and no batch has been run on it.
+  `uv run tasks/tepco/scripts/check.py --task tasks/tepco` is its by-hand check after a
+  change to the framework. It checks the store, asks the judge for the champion's scores on
+  the practice and validation periods, and prints the average miss of TEPCO's forecast on
+  the same days. That forecast is the task's reference: the script reads it on the Mac, from
+  `data/reference/`, and writes nothing. The first scores are in `tasks/tepco/README.md`.
 - Isolation (`docker/`). The host runs only code a human wrote (`loop.py`, `judge.py`) and
   holds the whole data store. The agent works in the agent sandbox, a container that sees
   only the turn's temp folder and, read-only at `/data`, the month folders up to the end of

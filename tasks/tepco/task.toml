@@ -1,6 +1,6 @@
 # The TEPCO task's settings: each day's peak electricity demand in the Tokyo area. A folder
-# is a task when it has this file. So far the task has these settings and its data store:
-# README.md, beside this file, says how the store is built.
+# is a task when it has this file. README.md, beside this file, lists the task's other parts
+# and says how the store is built.
 
 # The column a model predicts: the highest of the day's 24 hourly average demands. Every
 # other column of the data store is an input. scripts/fetch.py gives the column this name.

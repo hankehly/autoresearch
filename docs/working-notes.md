@@ -19,6 +19,14 @@ checks in full. `CLAUDE.md` has the short version.
   certificate of the Cabinet Office's site on Hank's Mac (its list of trusted certificates
   was too old), and `curl`, which uses the Mac's Keychain, could.
   `tasks/tepco/README.md` has the columns and the sources.
+- After a change to the framework, check the TEPCO task by hand, with Docker running:
+  `uv run tasks/tepco/scripts/check.py --task tasks/tepco` (about 10 seconds; no network, no
+  token). It is the one place the framework meets real data outside a batch, and no test
+  takes its place: the automatic tests run the loop and the judge on the town only.
+  Compare what it prints with the table of first scores in `tasks/tepco/README.md`. While
+  the champion is the baseline and the as-of date is 2026-11, a different score after a
+  change to the judge's walk, the runner or the store means the change moved a score. It
+  writes nothing, so it is safe between turns.
 - Every command that works on a task needs `--task` and the task's folder. There is no
   default, and no environment variable names one: a command given no task, or a folder that
   is not there, stops with one line. The tests use this: each test file gets a temporary
@@ -196,6 +204,14 @@ checks in full. `CLAUDE.md` has the short version.
   change, run the command above by hand on a copy of the task's folder with an empty
   `data/`. `fetch.py` is on pytest's path, pyright's `extraPaths` and ruff's `src`
   (`pyproject.toml`), so the test can `import fetch`.
+  The same file checks two more of the task's parts, on made-up data: the brief's table
+  names the columns the built store has, and the two plain functions of `check.py` work on
+  stores written into the test. `check_store()` must refuse a store with a month or a day
+  missing, a day held twice, a day in another month's folder, rows out of order or an empty
+  cell, and `reference_miss()` must give 0.2 GW for forecasts typed into the test. What
+  `check.py` prints, the task's baseline and its as-of date are in no test: run the command
+  by hand. The file reads two files of `tasks/tepco`, its settings and its brief, and
+  writes none.
 - A model gets its `history` without a copy being made (pandas copy-on-write, switched on
   in `runner.py` and `agent/practice.py`). Writing to `history` is safe: the
   next call still sees the original table. Known cost that stays: the runner rebuilds its

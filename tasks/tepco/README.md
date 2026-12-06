@@ -1,8 +1,29 @@
 # The TEPCO task: each day's peak electricity demand in the Tokyo area
 
-The second task, and the first on real data. So far it has its settings (`task.toml`), its
-data store and the command that builds the store. It has no brief, no baseline and no as-of
-date yet, so the loop cannot run on it.
+The second task, and the first on real data. It is ready for its first turn, and no turn
+has been run on it: a batch costs money and adds tries to the ledger, so starting one is
+Hank's decision.
+
+| Part | Where | What it is |
+|---|---|---|
+| Settings | `task.toml` | The target is `peak`, in GW. The holdout, validation and practice periods are 6, 12 and 12 months. The reveal lag is 2 days |
+| Brief | `agent/program.md` | What the agent is told: what is predicted, the columns, what a model knows when it predicts, and four ideas worth trying |
+| Baseline | `agent/model.py` | The average of the last 7 peaks a model knows. The newest of them is from two days before the predicted day |
+| As-of date | `state/as_of.txt` | 2026-11, the store's newest month when the task was set up |
+| Data | `data/`, not in git | The store, and TEPCO's own forecast beside it. `scripts/fetch.py` builds both (below) |
+| By-hand check | `scripts/check.py` | Checks the store and scores the baseline beside TEPCO's own forecast (below) |
+
+The task's record starts empty. The loop writes `state/ledger.tsv`, `state/history/` and
+`agent/ledger.tsv` with the first turn.
+
+Under the as-of date 2026-11 the periods are:
+
+| Period | Months | What it is for |
+|---|---|---|
+| Training | 2021-04 to 2024-05 | Every earlier month in the store: a model learns from these |
+| Practice | 2024-06 to 2025-05 | The agent scores its ideas here |
+| Validation | 2025-06 to 2026-05 | The judge decides here what is kept |
+| Holdout | 2026-06 to 2026-11 | Scored once, at the end |
 
 ## Build the store
 
@@ -28,6 +49,48 @@ From the repo root:
   added from about 06:00 on the 1st of the next month.
 - It needs `curl`, which every Mac has. Each request is a plain request for a public file
   and carries nothing about the person who runs it.
+
+## Check the task by hand
+
+After a change to the framework, from the repo root, with Docker running:
+
+    uv run tasks/tepco/scripts/check.py --task tasks/tepco
+
+It takes about 10 seconds. It uses no network and no login token, and it writes nothing.
+
+| Step | What it does | If it goes wrong |
+|---|---|---|
+| 1 | Checks the store: every month from the first to the last is there, each month folder holds one row for each of its days, in order, and no cell is empty | It stops with one line that names the month or the day |
+| 2 | Scores the champion, `agent/model.py`, on the practice and validation periods. The judge does the scoring in the model sandbox, as it does for a turn. Until an idea is kept, the champion is the baseline | It stops with the judge's one line |
+| 3 | Prints, beside each score, the average miss of TEPCO's own forecast on the same days. It reads the forecast from `data/reference/` | It prints `-` for a period the forecast does not cover: the forecast starts at 2022-04 |
+
+It downloads nothing: run `fetch.py` first if a month has ended since the last run. It does
+not score the holdout period.
+
+## The first scores
+
+Measured on 2026-12-06 with the command above, under the as-of date 2026-11. Each number is
+an average miss in GW, and lower is better.
+
+| Period | Months | Days | Baseline | TEPCO's forecast |
+|---|---|---|---|---|
+| Practice | 2024-06 to 2025-05 | 365 | 3.759 | 0.398 |
+| Validation | 2025-06 to 2026-05 | 365 | 3.799 | 0.477 |
+
+How to read them:
+
+- The average peak is about 38 GW in both periods (38.06 and 38.11). So the baseline misses
+  by about 10% of the average peak, and TEPCO's forecast by 1.0% to 1.3%.
+- An example: on a day whose peak is 38.0 GW, a typical guess of the baseline is 3.8 GW off,
+  such as 34.2 GW. A typical forecast of TEPCO's is 0.4 to 0.5 GW off, such as 37.5 GW.
+- The baseline knows nothing of the weather, the day of the week or holidays, and its
+  newest peak is two days old. The gap between the two columns is the room a model has.
+- TEPCO's forecast is not a bar a model must reach. It is each forecast's last revision,
+  made on the day it describes, so it may hold up to a day more information than a
+  prediction finished at 10:00 the day before. A model at or near its level is doing very
+  well.
+- The holdout period is not in the table: it is scored once, at the end, with
+  `uv run loop.py holdout --task tasks/tepco`.
 
 ## What the store holds
 
@@ -82,7 +145,7 @@ Everything is in `tasks/tepco/data/`, which is not in git.
 | Folder | What it holds | Who reads it |
 |---|---|---|
 | `store/` | The data store: one folder per month, `month=2021-04/part.parquet` | The loop and the judge. A sandbox is shown some of these month folders and nothing else |
-| `reference/` | TEPCO's own forecast of each day's peak (`date`, `tepco_forecast` in GW), from 2022-04, laid out as the store is | Nothing yet. It is the reference the task's scores will be compared with, and never an input |
+| `reference/` | TEPCO's own forecast of each day's peak (`date`, `tepco_forecast` in GW), from 2022-04, laid out as the store is | `check.py`, on the Mac. It is the reference the task's scores are compared with, and never an input: no sandbox is shown this folder |
 | `downloads/` | The files as they were downloaded. A file here is not asked for again. The list of holidays is kept once per year, as `syukujitsu-2026.csv`, because a year is added to it each year | `fetch.py` |
 
 About TEPCO's forecast:
@@ -92,7 +155,8 @@ About TEPCO's forecast:
   on the day it describes (23:20 on 2022-04-01, 23:40 on 2026-11-30).
 - A check that the right table was saved: over the 365 days to 2026-11-30 it missed the
   actual peak by 1.23% on average (0.44 GW) and equalled it on 4 days, the same as was
-  measured when the task was planned. It has not been scored on the task's periods yet.
+  measured when the task was planned. Its scores on the task's periods are in the table
+  above.
 
 ## Where the data comes from
 
@@ -130,6 +194,15 @@ Checked at 09:29, Tokyo time, on 2026-12-06:
 
 ## The tests
 
-`uv run pytest tests/test_tepco.py` (about 2 seconds) reads made-up files in TEPCO's two
-layouts and builds a store from made-up sites. No test downloads anything, and none
-touches `tasks/tepco`. The real files are checked by the command above, run by hand.
+`uv run pytest tests/test_tepco.py` (about 2 seconds, with Docker stopped) checks the task's
+code on made-up data:
+
+| Part | What the test shows |
+|---|---|
+| `fetch.py` | It reads made-up files in TEPCO's two layouts, and builds a store from made-up sites a whole month at a time |
+| The brief | Its table names the columns of the store so built, and it says a model knows peaks only up to two days before the predicted day |
+| `check.py` | `check_store()` refuses a store with a month or a day missing, and `reference_miss()` gives the average miss of forecasts typed into the test |
+
+No test downloads anything, and none reads the task's data, its record or its champion. The
+automatic tests run the loop and the judge on the town only (`docs/adr/0004`). The real
+files and the task itself are checked by the two commands above, run by hand.
