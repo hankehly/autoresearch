@@ -6,8 +6,8 @@ A task is one thing to predict, and it is a folder. The made-up town is the firs
 `tasks/town`. Every command is told which task it works on, with `--task tasks/town`: there is
 no default (`docs/adr/0004-a-task-is-a-folder-in-one-repo.md`). A task's folder may also sit
 outside this repo. The second task, `tasks/tepco`, is each day's peak electricity demand in
-the Tokyo area, from published files. So far it has its settings and its data store
-(`tasks/tepco/README.md`).
+the Tokyo area, from published files. It is set up and its baseline is scored, and no
+batch has been run on it yet (`tasks/tepco/README.md`).
 
     tasks/      one folder per task
       town/     the made-up town:
@@ -39,11 +39,17 @@ the Tokyo area, from published files. So far it has its settings and its data st
                   loop_sim.py    simulates whole batches of 300 ideas, in one batch or over 12
                                  batches with advances, and checks every keep against the truth
                   bundle_sim.py  tests whether small changes add up when submitted together
-      tepco/    each day's peak electricity demand in the Tokyo area. So far:
+      tepco/    each day's peak electricity demand in the Tokyo area:
         task.toml  its settings: the target column (peak), its unit (GW), periods of
                    6, 12 and 12 months and a reveal lag of 2 days
-        README.md  how its store is built, what each column holds and where the data
-                   comes from
+        README.md  how its store is built, what each column holds, where the data
+                   comes from, and its first scores
+        agent/  what this task's agent is shown:
+                  program.md  the task's brief
+                  model.py    the champion: the baseline, the average of the last 7
+                              peaks a model knows, until an idea is kept
+        state/  as_of.txt, the as-of date. The record starts empty: the loop writes
+                the ledgers and history/ with the first turn
         data/   not in git; `uv run tasks/tepco/scripts/fetch.py --task tasks/tepco` builds it:
                 store/      the data store, month=2021-04/part.parquet onward (date, peak,
                             three forecast temperatures, holiday)
@@ -54,6 +60,9 @@ the Tokyo area, from published files. So far it has its settings and its data st
                   fetch.py   downloads TEPCO's hourly values, Open-Meteo's earlier
                              forecasts and the list of public holidays, and adds every
                              whole month the store lacks
+                  check.py   the by-hand check: checks the store, scores the champion on
+                             the practice and validation periods, and prints the average
+                             miss of TEPCO's own forecast on the same days
     agent/      what every task's agent is shown: practice.py (scores a change on the practice
                 period, and shows a crash) and rules.md (the loop's rules: the agent's files,
                 how it is judged, the steps of a turn). Each turn the loop puts the rules
@@ -113,7 +122,8 @@ the Tokyo area, from published files. So far it has its settings and its data st
                                    pandas and pyarrow (under a second)
                 test_tepco.py      proves the TEPCO task's fetch script reads TEPCO's two
                                    file layouts and builds its store a whole month at a
-                                   time, from made-up files with no network (about 2 seconds)
+                                   time, from made-up files with no network, and that its
+                                   check refuses a store with a day missing (about 2 seconds)
     .github/    GitHub runs the tests and the code checks on every pull request and every push to main
     docs/       the diagrams below; the notes CLAUDE.md points to (how-it-works.md,
                 findings.md, open-threads.md, working-notes.md, research.md); and adr/:
@@ -207,6 +217,7 @@ Needs Docker Desktop (running), Claude Code and [uv](https://docs.astral.sh/uv/)
     uv run tasks/town/scripts/loop_sim.py advance   # the same 300 ideas over 12 batches with advances (about 16 minutes)
     uv run tasks/town/scripts/bundle_sim.py         # whether ten small changes add up when submitted together (about 30 seconds)
     uv run tasks/tepco/scripts/fetch.py --task tasks/tepco   # build the TEPCO task's store from published files, or add the months that have ended since (about 60 downloads the first time)
+    uv run tasks/tepco/scripts/check.py --task tasks/tepco   # check the TEPCO task by hand: its store, and its champion's scores beside TEPCO's own forecast (about 10 seconds)
 
 Every command that works on a task stops with one line if `--task` is left out, or names a
 folder that is not there. `build` and the two simulations work on no task: the simulations

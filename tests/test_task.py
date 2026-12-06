@@ -62,6 +62,7 @@ COMMANDS = [
     ["tasks/town/scripts/ingest.py", "--through", "2026-06"],
     # it stops before it downloads anything: no test may use the network
     ["tasks/tepco/scripts/fetch.py"],
+    ["tasks/tepco/scripts/check.py"],
 ]
 names = pytest.mark.parametrize("command", COMMANDS, ids=lambda command: " ".join(command[:2]))
 

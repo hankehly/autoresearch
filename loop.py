@@ -212,9 +212,15 @@ AGENT = [
 # fmt: on
 
 
-def build() -> None:
-    """Build the three Docker images. Quick when nothing has changed: Docker reuses its cache."""
-    for name in IMAGES:
+def build(names=IMAGES) -> None:
+    """Build Docker images. Quick when nothing has changed: Docker reuses its cache.
+
+    Parameters
+    ----------
+    names : list[str]
+        The images to build, each one of IMAGES. All three unless told otherwise.
+    """
+    for name in names:
         image = f"autoresearch-{name}"
         subprocess.run(
             ["docker", "build", "--quiet", "-t", image, str(ROOT / "docker" / name)],

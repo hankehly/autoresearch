@@ -29,8 +29,10 @@ The lessons are meant to carry over to real problems like these.
   `make_data.py`, `ingest.py`, `answer_key.py` and the two simulations). The top-level
   `agent/` holds what every task shares: `practice.py` and `rules.md`.
 - `tasks/tepco` is the second task: each day's peak electricity demand in the Tokyo area,
-  from published files. So far it has its settings and its data store, and no brief or
-  baseline, so the loop cannot run on it yet (`tasks/tepco/README.md`).
+  from published files. It has its settings, brief, baseline, as-of date and data store, and
+  its record is empty: no batch has been run on it, and starting one is Hank's decision.
+  Its reference, TEPCO's own forecast, is kept beside the store and no sandbox is shown it.
+  `tasks/tepco/README.md` has its first scores.
 - `loop.py run N --task tasks/town`: each turn, a fresh agent in the agent sandbox changes
   `model.py` and scores it on the practice period with `practice.py`. The loop then measures it itself.
   If the agent submitted it and it won at least `SUBMIT_PCT` (90%) of practice reshuffles,
@@ -60,6 +62,9 @@ The lessons are meant to carry over to real problems like these.
 - A fresh checkout has no data: run `uv run tasks/town/scripts/make_data.py --task tasks/town` once.
 - The TEPCO store comes from the internet, by hand:
   `uv run tasks/tepco/scripts/fetch.py --task tasks/tepco`. No test may download anything.
+- After a change to the framework, check the TEPCO task by hand:
+  `uv run tasks/tepco/scripts/check.py --task tasks/tepco` (about 10 s, no network). It
+  scores the champion beside TEPCO's forecast and writes nothing. No test does this.
 - The agent's login token is in `.env` (git-ignored). Never print it.
 - Before a commit: `uv run ruff check`, `uv run ruff format`, `uv run pyright`.
 - All the tests: `uv run pytest` (about 3.5 minutes). Run the file for what you changed first:
@@ -75,7 +80,7 @@ The lessons are meant to carry over to real problems like these.
   | `store.py`, `tasks/town/scripts/make_data.py` or `tasks/town/scripts/ingest.py` | `tests/test_store.py` | About 30 s |
   | How a task is named, `Task` in `loop.py`, either file of the brief, or an import in the framework | `tests/test_task.py` | About 10 s |
   | `settings.py`, or a place that uses a setting: the target, the unit, a period length or the reveal lag | `tests/test_settings.py` | About 1.5 min |
-  | `tasks/tepco/scripts/fetch.py` | `tests/test_tepco.py` | About 2 s, no network |
+  | `tasks/tepco/scripts/fetch.py`, `check_store()` or `reference_miss()` in `tasks/tepco/scripts/check.py`, or the TEPCO task's brief | `tests/test_tepco.py` | About 2 s, no network, no Docker |
 
 - Copies that are kept in step by hand:
 
