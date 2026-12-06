@@ -20,6 +20,7 @@ Each turn:
 
     uv run loop.py run 5 --task tasks/town     # five more turns (continues from the ledger)
     uv run loop.py advance --task tasks/town   # by hand, between batches: move the as-of date to the store's newest month
+    uv run loop.py advance --to MONTH --task tasks/town   # or to a month the store holds, short of the newest
     uv run loop.py holdout --task tasks/town   # score the holdout period once, at the end
     uv run loop.py reset --task tasks/town     # back to the baseline, and to the as-of date the research started under
     uv run loop.py build                       # build the Docker images (run, advance and holdout do this first anyway)
@@ -869,18 +870,20 @@ def turn(task, t, agent, judge) -> None:
     )
 
 
-def advance(task) -> None:
-    """Move a task's as-of date forward to the newest month in its data store.
+def advance(task, to=None) -> None:
+    """Move a task's as-of date forward: to a month chosen, or to the newest month in its data store.
 
-    The months that have arrived since become part of the research. Run it by hand, between
-    batches.
+    The months up to the new date become part of the research. Run it by hand, between
+    batches. Months the store holds beyond the as-of date are months the research has not
+    spent yet: choosing a month short of the newest spends only some of them, and leaves the
+    rest for later advances.
 
     The four periods move with the as-of date, by whole months: one or many, depending on
-    how long it has been since the last advance. The champion is measured on the new
-    practice and validation periods, and one `advanced` row in the ledgers records the two
-    scores. That row is not a try. No model changes, no old row is measured again, and
-    nothing is scored on the holdout period. The tries from before the advance now count
-    for less (try_count()), so the bar on top of the agent's ledger eases a little.
+    the month moved to. The champion is measured on the new practice and validation
+    periods, and one `advanced` row in the ledgers records the two scores. That row is not a
+    try. No model changes, no old row is measured again, and nothing is scored on the
+    holdout period. The tries from before the advance now count for less (try_count()), so
+    the bar on top of the agent's ledger eases a little.
 
     The champion is measured first, under the new date, while as_of.txt still holds the old
     one: the judge is told the date, so nothing has to be written to ask. Only then are the
@@ -890,19 +893,31 @@ def advance(task) -> None:
     ----------
     task : Task
         The task. No other task's as-of date or ledgers change.
+    to : str | None
+        The month to move to, written year-month. It must be in the store and later than
+        the as-of date. None moves to the store's newest month.
 
     Raises
     ------
     SystemExit
-        If the store has no month later than the as-of date, or the champion can't be
-        measured. An advance happens whole or not at all, however it is cut short (the
-        judge's error, a timeout, Ctrl-C). While the champion is measured nothing has been
-        written. While the three files are written, about a second, they are put back first.
+        If the store has no month later than the as-of date, the month chosen is not in the
+        store or not later than the as-of date, or the champion can't be measured. A month
+        refused writes nothing, not even a ledger's first row. An advance happens whole or
+        not at all, however it is cut short (the judge's error, a timeout, Ctrl-C). While
+        the champion is measured nothing has been written. While the three files are
+        written, about a second, they are put back first.
     """
-    old, new = read_as_of(task), store.months(task.store)[-1]
-    if new <= old:
+    old, months = read_as_of(task), store.months(task.store)
+    new = months[-1] if to is None else to
+    if to is None and new <= old:
         sys.exit(
             f"Nothing to advance to: the as-of date is {old}, and the data store's newest month is {new}."
+        )
+    if new not in months:
+        sys.exit(f"Can't advance to {new}: the data store holds {months[0]} to {months[-1]}.")
+    if new <= old:
+        sys.exit(
+            f"Can't advance to {new}: the as-of date is {old}, and an advance only moves forward."
         )
     if not task.ledger.exists():
         start(
@@ -996,8 +1011,9 @@ def arguments() -> argparse.Namespace:
     Returns
     -------
     argparse.Namespace
-        "command"; "turns" for run; and "task" for every command but build: None if it was
-        left out, which Task() stops on with one line.
+        "command"; "turns" for run; "to" for advance: None if it was left out; and "task"
+        for every command but build: None if it was left out, which Task() stops on with one
+        line.
     """
     parser = argparse.ArgumentParser(description="The research loop, for one task.")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -1006,8 +1022,15 @@ def arguments() -> argparse.Namespace:
     tasked.add_argument("--task", metavar="TASK", help="the task's folder, for example tasks/town")
     run = commands.add_parser("run", parents=[tasked], help="play more turns")
     run.add_argument("turns", type=int, nargs="?", default=5, help="how many (default 5)")
+    advance_parser = commands.add_parser(
+        "advance", parents=[tasked], help="move the as-of date forward, to the store's newest month"
+    )
+    advance_parser.add_argument(
+        "--to",
+        metavar="MONTH",
+        help="move to this month instead, written year-month: one the store holds, later than the as-of date",
+    )
     for name, does in [
-        ("advance", "move the as-of date to the store's newest month"),
         ("holdout", "score the holdout period"),
         ("reset", "go back to the baseline"),
     ]:
@@ -1037,7 +1060,7 @@ if __name__ == "__main__":
     elif asked.command == "advance":
         store.need(task.store, task.settings["target"])
         build()
-        advance(task)
+        advance(task, asked.to)
     elif asked.command == "holdout":
         store.need(task.store, task.settings["target"])
         build()

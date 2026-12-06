@@ -185,7 +185,8 @@ already there. In a real project the job that builds the data does this.
 Months that arrive move nothing by themselves. The periods stay where they are, and no
 sandbox is shown a month after the as-of date, until a person runs
 `uv run loop.py advance --task tasks/town` between batches. That moves the as-of date to the store's newest month, so all four periods
-move forward by the same number of months. It first measures the champion on the new practice
+move forward by the same number of months. With `--to MONTH` it moves to that month instead,
+one the store holds, and leaves the later months for later advances. It first measures the champion on the new practice
 and validation periods, then writes the new date and adds one `advanced` row to the ledgers.
 It changes no model and scores nothing on the holdout period.
 
@@ -212,6 +213,7 @@ Needs Docker Desktop (running), Claude Code and [uv](https://docs.astral.sh/uv/)
     uv run loop.py holdout --task tasks/town   # score the holdout period once, at the end
     uv run tasks/town/scripts/ingest.py --through 2026-06 --task tasks/town   # later: new months arrive in the store
     uv run loop.py advance --task tasks/town   # by hand, between batches: move the as-of date to the store's newest month
+    uv run loop.py advance --to 2026-03 --task tasks/town   # or only as far as a month the store holds
     uv run loop.py reset --task tasks/town     # start over from the baseline, at the as-of date the research started under
     uv run tasks/town/scripts/loop_sim.py           # simulated batches of 300 ideas, no agent needed (about 5 minutes)
     uv run tasks/town/scripts/loop_sim.py advance   # the same 300 ideas over 12 batches with advances (about 16 minutes)

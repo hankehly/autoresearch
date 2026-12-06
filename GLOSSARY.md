@@ -129,4 +129,6 @@ _Avoid_: cutoff, snapshot date
 
 **Advance**:
 To move the as-of date forward so that months which have arrived since become part of the research.
+It moves to the store's newest month, or to an earlier month a person chooses, which leaves the
+months after it for later advances.
 _Avoid_: roll, slide, shift
