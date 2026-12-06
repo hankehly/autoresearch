@@ -90,7 +90,8 @@ the Tokyo area, from published files. So far it has its settings and its data st
                                    practice.py agree under other lengths, the loop refuses
                                    a ledger's changed lengths, and under a reveal lag of 2
                                    a model is handed no day sooner than two days before
-                                   the one it predicts (about 1 minute)
+                                   the one it predicts, and finds none in its files
+                                   (about 1.5 minutes)
                 test_periods.py    proves the judge counts the periods back from the as-of date
                                    it is told, for the town's lengths and others, from dates
                                    typed into the test (under a second; it passes with Docker
@@ -152,7 +153,8 @@ predicts a day, the newest day in its history is that many days before.
 | 1, the town's | 2026-12-08 | A prediction made once the day before is over |
 | 2, the TEPCO task's | 2026-12-07 | A prediction finished during the day before, whose own answer does not exist yet |
 
-The judge, the model sandbox and `practice.py` all follow it. A judge that reveals a day too
+The judge and `practice.py` both follow it, and a day held back is not in the model sandbox
+at all: not in a message, and not in a file. A judge that reveals a day too
 soon flatters every idea built on recent answers: the town's 7-day average misses by 5.78
 MWh on the validation period under a lag of 1, and by 6.02 under a lag of 2.
 
@@ -446,8 +448,9 @@ Isolation, not instructions, keeps the agent's code away from the answers:
 - **The model sandbox** is where the judge runs `model.py`: a container with no internet, no
   writable files, and nothing from your Mac except `model.py` itself and the month folders
   before the first scored month, all read-only. The judge sends it messages, one line of
-  JSON at a time, and reveals each day's load only after the model has guessed it, or
-  later still if the task's reveal lag is above 1.
+  JSON at a time, and reveals each day's load only after the model has guessed it. If the
+  task's reveal lag is above 1, a day is revealed later still, and the sandbox starts with
+  fewer months, so that no day held back is in its files.
 
 The months a sandbox can see are exactly the month folders mounted into it. A month that
 isn't mounted isn't there to be read, whatever the code inside tries.

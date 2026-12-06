@@ -1,18 +1,17 @@
 """The model sandbox's only program. It loads model.py and answers the judge's messages.
 
-It starts by loading the month folders the judge mounted at /data: every day before the
-first scored one. Then each message is one line of JSON text, arriving on stdin:
-  hold_back  the newest days it loaded, this many, are not known yet: forget them. The
-             judge reveals each of them again when it is. No reply.
-  fit        learn from every day known so far. Reply {"ok": true}.
-  predict    today: its date and every other column except the target, the column the model
-             predicts (the town's load). Reply {"guess": <a number, in the target's unit>}.
-  reveal     these days are now known (every column, the target included). No reply.
+It starts by loading the month folders the judge mounted at /data, which hold only days the
+model may know already. Then each message is one line of JSON text, arriving on stdin:
+  fit      learn from every day known so far. Reply {"ok": true}.
+  predict  today: its date and every other column except the target, the column the model
+           predicts (the town's load). Reply {"guess": <a number, in the target's unit>}.
+  reveal   these days are now known (every column, the target included). No reply.
 
 The sandbox knows only the months it started with and what the messages have told it. The
 judge reveals a day only once the task says its answer is known: after this program has sent
 back its guess for that day, or some days later if the task's reveal lag is longer
-(daily_misses() in judge.py). model.py is handed no day sooner.
+(daily_misses() in judge.py). Until then the day is not in this sandbox at all, so this
+program needs no rule of its own: model.py is handed every day it has.
 """
 
 import json
@@ -33,17 +32,20 @@ sys.stdout = sys.stderr  # anything model.py prints goes to the log, never to th
 import model  # noqa: E402  # pyright: ignore[reportMissingImports]
 
 files = sorted(Path("/data").glob("month=*/part.parquet"))  # one file per month, oldest first
-# every day known so far, as one table: all model.py is ever handed
-past = pd.concat([pd.read_parquet(file) for file in files], ignore_index=True)
+# Every day known so far, as one table: all model.py is ever handed. It has no rows, and no
+# columns yet, when no month was mounted: the task's reveal lag is longer than its data
+# before the scored period.
+past = (
+    pd.concat([pd.read_parquet(file) for file in files], ignore_index=True)
+    if files
+    else pd.DataFrame()
+)
 state = None  # whatever model.fit() returned
 
 for line in sys.stdin:
     message = json.loads(line)
 
-    if message["op"] == "hold_back":
-        past = past.iloc[: len(past) - message["days"]]
-
-    elif message["op"] == "reveal":
+    if message["op"] == "reveal":
         days = pd.DataFrame(message["days"])
         days["date"] = pd.to_datetime(days["date"])
         past = pd.concat([past, days], ignore_index=True)

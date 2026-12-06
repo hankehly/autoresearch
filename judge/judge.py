@@ -5,8 +5,9 @@ a locked container (docker/model-sandbox) with no internet, and no files from yo
 model.py and the month folders before the first scored month, read-only. The judge sends it
 messages, one line of JSON at a time, and reveals each day's answer (its target: the column
 the model predicts, the town's load) only after the model has sent back its guess for that day.
-A task whose answers are known later says so with its reveal lag, and the judge then holds
-each day back for longer (daily_misses() below).
+A task whose answers are known later says so with its reveal lag. The judge then holds each
+day back for longer, and keeps the newest months before the scored one out of the sandbox
+too (daily_misses() below). A day a model may not know yet is never in its sandbox.
 
     uv run judge/judge.py score val     model.py --as-of MONTH --task TASK           # the validation period: what the agent is graded on
     uv run judge/judge.py score holdout model.py --as-of MONTH --task TASK           # the holdout period: scored once, at the end
@@ -126,8 +127,8 @@ def periods(
     return {name: found[name] for name in ("training", "practice", "val", "holdout")}
 
 
-def open_model_sandbox(store_folder, model_path, first_scored) -> subprocess.Popen:
-    """Start a model sandbox, ready to be scored from one month on.
+def open_model_sandbox(store_folder, model_path, before) -> subprocess.Popen:
+    """Start a model sandbox with the months before one month, and no others.
 
     Parameters
     ----------
@@ -135,10 +136,11 @@ def open_model_sandbox(store_folder, model_path, first_scored) -> subprocess.Pop
         The task's data store.
     model_path : str or Path
         The model.py to run.
-    first_scored : str
-        The first month to be scored, written as year-month. The sandbox gets the month
-        folders before it, and the runner loads them as the model's history when it starts.
-        No later month is in the sandbox.
+    before : str
+        A month, written as year-month. The sandbox gets the month folders before it, and
+        the runner loads them as the model's history when it starts. That month and every
+        later one are not in the sandbox. Under a reveal lag of 1 it is the first month to
+        be scored. Under a longer lag it is earlier (daily_misses() below).
 
     Returns
     -------
@@ -155,7 +157,7 @@ def open_model_sandbox(store_folder, model_path, first_scored) -> subprocess.Pop
         "--cap-drop", "ALL", "--security-opt", "no-new-privileges",  # can't give itself extra powers
         "--cpus", "2", "--pids-limit", "64",                         # can't hog your Mac's processors (no memory cap: real data is big)
         "-v", f"{Path(model_path).resolve()}:/sandbox/model.py:ro",  # its one file of code, read-only
-        *store.mounts(store_folder, [month for month in store.months(store_folder) if month < first_scored]),  # its history, read-only at /data
+        *store.mounts(store_folder, [month for month in store.months(store_folder) if month < before]),  # its history, read-only at /data
         "autoresearch-model-sandbox",
     ]
     # fmt: on
@@ -185,31 +187,6 @@ def as_rows(days) -> list[dict]:
     return days.assign(date=days.date.dt.strftime("%Y-%m-%d")).to_dict("records")
 
 
-def newest_days_before(store_folder, month, days) -> list[dict]:
-    """Read the newest days a store holds before a month.
-
-    Parameters
-    ----------
-    store_folder : Path
-        The task's data store.
-    month : str
-        The month, written as year-month.
-    days : int
-        How many days to read: the last one is the day before the month starts.
-
-    Returns
-    -------
-    list[dict]
-        The days as rows, oldest first. Fewer than asked for if the store holds fewer before
-        the month.
-    """
-    if days == 0:
-        return []
-    earlier = [stored for stored in store.months(store_folder) if stored < month]
-    enough = math.ceil(days / 28)  # a month has at least 28 days, so this many months hold them
-    return as_rows(store.read(store_folder, earlier[-enough:]))[-days:]
-
-
 def daily_misses(store_folder, model_path, months, target, reveal_lag) -> np.ndarray:
     """Score a model on the months it is given, walking forward one month at a time, like real life.
 
@@ -224,16 +201,18 @@ def daily_misses(store_folder, model_path, months, target, reveal_lag) -> np.nda
     as a whole row, not only its answer.
 
     The days held back wait here, in the judge. The sandbox is sent each one when its turn
-    comes, so a model cannot find them sooner. The one exception is the first days of the
-    period. The sandbox starts with the months before the first scored one already in it,
-    so the newest of those days are held back by the runner: it is told to forget them, and
-    the judge reveals them again like any other day.
+    comes, and until then the day is not in the sandbox at all: not in a message, and not in
+    a file. So a model cannot find it sooner, whatever its code tries.
+
+    That is why, under a lag above 1, the sandbox does not start with every month before the
+    first scored one. The newest of those months hold the days that are held back when the
+    period's first day is predicted, so they are not mounted. The judge reads them instead.
+    It sends the sandbox their known days in one message before the walk starts, and keeps
+    the rest waiting with the others. Under a lag of 2 that is the one month before the
+    period: all of it is sent but its last day.
 
     If the store holds fewer days before the period than the lag holds back, a model starts
     with no history, and gets its first day only once that day is `reveal_lag` days old.
-
-    The judge reads the scored months one at a time, and before them only the days it holds
-    back.
 
     Parameters
     ----------
@@ -254,11 +233,19 @@ def daily_misses(store_folder, model_path, months, target, reveal_lag) -> np.nda
     np.ndarray
         The model's miss on each day of those months, in the task's unit, oldest day first.
     """
-    sandbox = open_model_sandbox(store_folder, model_path, months[0])
     held_back = reveal_lag - 1  # the newest days before a predicted day that are not known yet
-    # Those days, oldest first. Under a lag of 1 there are none.
-    waiting = newest_days_before(store_folder, months[0], held_back)
-    send(sandbox, {"op": "hold_back", "days": len(waiting)})  # they are in its month folders
+    earlier = [month for month in store.months(store_folder) if month < months[0]]
+    # The months before the period that are kept out of the sandbox: enough of the newest to
+    # hold every day held back when the period's first day is predicted. A month has at least
+    # 28 days. Under a lag of 1 there are none.
+    mounted = max(len(earlier) - math.ceil(held_back / 28), 0)  # how many months it starts with
+    kept_out = earlier[mounted:]
+    sandbox = open_model_sandbox(store_folder, model_path, (kept_out + months)[0])
+    recent = as_rows(store.read(store_folder, kept_out)) if kept_out else []
+    known = max(len(recent) - held_back, 0)  # how many of those days a model may know already
+    if known:
+        send(sandbox, {"op": "reveal", "days": recent[:known]})
+    waiting = recent[known:]  # the days not known yet, oldest first
     misses = []
     for month in months:
         request(sandbox, {"op": "fit"})

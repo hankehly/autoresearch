@@ -104,9 +104,10 @@ cited by number are in `docs/findings.md`.
   api.anthropic.com alone. The judge runs `model.py` in the model sandbox (no network,
   read-only, nothing but `model.py` and the month folders before the first scored month).
   The runner loads those months when it starts, and the judge talks to it in one-line JSON
-  messages (hold_back, fit, predict, reveal): `predict` carries every column of today except
+  messages (fit, predict, reveal): `predict` carries every column of today except
   the target, and `reveal` hands over a day, its target included, only after the guess, or
-  later if the task's reveal lag is above 1 (below). The months a
+  later if the task's reveal lag is above 1 (below). Under such a lag the sandbox also
+  starts with fewer months, so that no day held back is in its files. The months a
   sandbox can see are exactly the month folders mounted into it. `tests/test_sandboxes.py`
   proves the isolation holds.
 - Periods and the as-of date (issue #4; words in `GLOSSARY.md`, reasons in `docs/adr/0001`).
@@ -172,20 +173,27 @@ cited by number are in `docs/findings.md`.
   still gets every column of the predicted day itself except the target. `fit()` follows the
   same rule: before each month it gets the history the month's first day gets.
 
-  Three pieces of code follow the rule:
+  A day held back is not in the model sandbox at all, in a message or in a file, so a
+  model cannot find it whatever its code tries. Two pieces of code follow the rule, and the
+  runner needs none of its own: it hands a model every day it has.
 
   | Where | How |
   |---|---|
-  | The judge's walk (`daily_misses()`) | It keeps the days not yet known in a short list, and sends the sandbox the oldest of them after each guess. Under a lag of 1 that is the day just guessed, as before. So a held-back day of the scored period is not in the sandbox at all |
-  | The runner in the model sandbox | The month folders it starts with reach the day before the first scored day. The judge's first message, `hold_back`, tells it how many of the newest of those days to forget, and the judge reveals them again like any other day |
+  | The judge's walk (`daily_misses()`) | It keeps the days not yet known in a short list, and sends the sandbox the oldest of them after each guess. Under a lag of 1 that is the day just guessed, as before |
+  | The months the judge mounts | Under a lag of 1, every month before the first scored one. Under a longer lag the newest of those months hold days that are held back when the period's first day is predicted, so they are not mounted: one month for a lag of 2 to 29 days. The judge reads them, sends the sandbox their known days in one `reveal` message before the walk, and keeps the rest waiting |
   | `agent/practice.py` | Its own typed-out copy (`docs/adr/0003`): it hands a model the rows up to the lag. The lag reaches it through `settings.json` |
+
+  An example, under a lag of 2 and a validation period that starts on 2024-07-01: the
+  sandbox starts with the months up to 2024-05. The judge sends 2024-06-01 to 2024-06-29
+  before the first guess, 2024-06-30 after the guess for 2024-07-01, and 2024-07-01 after
+  the guess for 2024-07-02.
 
   The town under a lag of 2, measured on 2026-12-06 with its as-of date at 2025-12: the
   7-day average misses by 6.024 MWh on the validation period, where it misses by 5.782
   under its own lag of 1. So a judge that revealed each day one day too soon would flatter
   that model by 0.24 MWh. `tests/test_settings.py`
   checks the rule with models whose guess is an answer they were handed, on a town with a
-  lag of 2.
+  lag of 2, and with a model that reads its files and must find no day it was not handed.
 
   If the store holds fewer days before a period than the lag holds back, a model starts
   with no history and gets its first day once that day is as old as the lag.

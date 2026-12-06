@@ -44,8 +44,8 @@ The lessons are meant to carry over to real problems like these.
   fixed: the loop refuses others until `reset`. `loop.py advance` moves the date, by hand,
   between batches.
 - Reveal lag: a task's setting, in days. When a model predicts a day, the newest day in its
-  history is that many days before: the town's is 1, the TEPCO task's 2. The judge's walk,
-  the runner in the model sandbox and `practice.py` each follow it.
+  history is that many days before: the town's is 1, the TEPCO task's 2. The judge's walk
+  and `practice.py` each follow it, and a day held back is never in the model sandbox.
 - A task's data is reached only through `store.py`, whose functions are handed the store's folder. No sandbox is shown a month after the as-of
   date.
 - Keep rule: an idea must win at least 1 - 5% / (try count + 1) of 10,000 reshuffles of the
@@ -74,7 +74,7 @@ The lessons are meant to carry over to real problems like these.
   | A sandbox or the messages | `tests/test_sandboxes.py` | About 30 s |
   | `store.py`, `tasks/town/scripts/make_data.py` or `tasks/town/scripts/ingest.py` | `tests/test_store.py` | About 30 s |
   | How a task is named, `Task` in `loop.py`, either file of the brief, or an import in the framework | `tests/test_task.py` | About 10 s |
-  | `settings.py`, or a place that uses a setting: the target, the unit, a period length or the reveal lag | `tests/test_settings.py` | About 1 min |
+  | `settings.py`, or a place that uses a setting: the target, the unit, a period length or the reveal lag | `tests/test_settings.py` | About 1.5 min |
   | `tasks/tepco/scripts/fetch.py` | `tests/test_tepco.py` | About 2 s, no network |
 
 - Copies that are kept in step by hand:

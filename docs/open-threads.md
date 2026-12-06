@@ -32,15 +32,10 @@ What is undecided or unproven. The findings cited by number are in `docs/finding
 - The TEPCO task (`tasks/tepco`) has its settings, with a reveal lag of 2, and its data
   store. Before the loop runs on it, it needs a brief, a baseline and an as-of date.
   TEPCO's and the Cabinet Office's terms of use have not been read.
-- The reveal lag (issue #28) leaves two things open. Neither has been seen to go wrong.
-  - It is not fixed for a ledger. The period lengths are: the loop refuses to run if they
-    change under a ledger that has rows. A reveal lag changed by hand in `task.toml` is
-    not refused, and the rows before and after would be measured under different rules.
-  - Under a lag above 1, the newest days before a scored period are in the model sandbox's
-    month folders, and the runner holds them back, not the judge. A model that reads
-    `/data` itself, which the brief forbids, would find them: under a lag of 2, one day's
-    answer, a day early, for the first of the period's days. Every later held-back day is
-    kept out of the sandbox by the judge.
+- The reveal lag (issue #28) is not fixed for a ledger. The period lengths are: the loop
+  refuses to run if they change under a ledger that has rows. A reveal lag changed by hand
+  in `task.toml` is not refused, and the rows before and after would be measured under
+  different rules. It has not been seen to go wrong.
 - Port the judge to the real load-forecasting data. For racing, score by log loss against the
   market's odds rather than by ROI.
 - Nothing stops an advance during a batch; add a guard only if it goes wrong.

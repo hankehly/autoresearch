@@ -23,7 +23,7 @@ ledger started before the loop recorded its lengths.
 
 Then it asks the judge, the practice script and the loop about them, and checks the answers
 against dates and numbers typed into this file. The judge and the model sandbox are the real
-ones; the agent is a stand-in, so no login token is needed. About 1 minute.
+ones; the agent is a stand-in, so no login token is needed. About 1.5 minutes.
 """
 
 import contextlib
@@ -183,6 +183,20 @@ def fit(history) -> None:
 def predict(state, history, today) -> float:
     return len(history)
 """
+
+# It breaks the brief's rule and reads its files. Its guess is 1 on a day when they hold a
+# newer day than the history it was handed, and 0 on every other day.
+READS_ITS_FILES = """
+import pandas as pd
+
+
+def fit(history) -> pd.Timestamp:
+    return pd.read_parquet("/data")["date"].max()  # the newest day in its files
+
+
+def predict(state, history, today) -> float:
+    return float(state > history["date"].max())
+"""
 CODES = {
     "baseline": BASELINE,
     "regression": REGRESSION,
@@ -192,6 +206,7 @@ CODES = {
     "at_fit": NEWEST_ANSWER_AT_FIT,
     "age": AGE_OF_THE_NEWEST_ROW,
     "size": SIZE_OF_ITS_HISTORY,
+    "reads_files": READS_ITS_FILES,
 }
 
 # The town's scores for those two models on its three periods under the as-of date 2025-12:
@@ -581,7 +596,9 @@ def test_a_ledger_from_before_the_record_is_held_to_the_lengths_it_is_first_chec
 # lag of 2 the newest day in a model's history is two days before the day it predicts, as
 # for a prediction that must be finished the day before. The lagged task below is the
 # renamed one with that one setting changed. Its validation period is 2024-07 to 2025-06,
-# so the first day the judge scores is 2024-07-01.
+# so the first day the judge scores is 2024-07-01. A day held back must not be in the model
+# sandbox at all: the judge mounts the months up to 2024-05 and sends 2024-06 by message,
+# all but its last day before the first guess.
 
 DAY = pd.Timedelta(days=1)
 
@@ -632,8 +649,8 @@ def test_a_model_that_returns_the_newest_answer_it_has_returns_the_one_the_lag_a
 
 
 def test_under_a_lag_of_2_that_holds_on_the_first_day_of_a_scored_period(lagged, models):
-    # The sandbox starts with 2024-06 mounted, so 2024-06-30 is in it when 2024-07-01 is
-    # predicted. The model must still be handed 2024-06-29 as its newest day.
+    # 2024-06-30 is held back when 2024-07-01 is predicted: the newest day the model is
+    # handed must be 2024-06-29.
     scored = judge_says(lagged, "score", "val", str(models["first_day"]), "--as-of", "2025-12")
     allowed = must_score(
         lagged,
@@ -657,6 +674,20 @@ def test_under_a_lag_of_2_a_model_is_shown_no_column_of_the_day_held_back(lagged
     scored = judge_says(lagged, "score", "val", str(models["age"]), "--as-of", "2025-12")
     # the newest row of its history is 2 days old on every day, so every guess is 2
     assert scored.get("mae") == must_score(lagged, "val", lambda answers, days: 2.0), scored
+
+
+@pytest.mark.parametrize("lag", [1, 2])
+@pytest.mark.parametrize("period", ["practice", "val", "holdout"])
+def test_the_model_sandboxs_files_hold_no_day_the_model_has_not_been_handed(
+    renamed, lagged, models, lag, period
+):
+    # Under a lag of 2 the day before a period starts is held back when its first day is
+    # predicted. So that day must not be in the sandbox's month folders either: a sandbox
+    # cannot read what is not there, whatever its model tries.
+    task = {1: renamed, 2: lagged}[lag]
+    scored = judge_says(task, "score", period, str(models["reads_files"]), "--as-of", "2025-12")
+    never = must_score(task, period, lambda answers, days: 0.0)  # it guessed 0 on every day
+    assert scored.get("mae") == never, scored
 
 
 def test_the_loop_writes_the_reveal_lag_into_the_workspace_for_practice_py(lagged, tmp_path):
