@@ -211,8 +211,9 @@ def daily_misses(store_folder, model_path, months, target, reveal_lag) -> np.nda
     the rest waiting with the others. Under a lag of 2 that is the one month before the
     period: all of it is sent but its last day.
 
-    If the store holds fewer days before the period than the lag holds back, a model starts
-    with no history, and gets its first day only once that day is `reveal_lag` days old.
+    A model must know at least one day when the period's first day is predicted, as it must
+    have a month before the practice period (periods() above). A lag that holds back every
+    day the store has before the period is refused.
 
     Parameters
     ----------
@@ -232,6 +233,12 @@ def daily_misses(store_folder, model_path, months, target, reveal_lag) -> np.nda
     -------
     np.ndarray
         The model's miss on each day of those months, in the task's unit, oldest day first.
+
+    Raises
+    ------
+    ValueError
+        If the lag holds back every day the store has before the period, so a model would
+        have no history, or if a guess is not a number. Its text is one line saying which.
     """
     held_back = reveal_lag - 1  # the newest days before a predicted day that are not known yet
     earlier = [month for month in store.months(store_folder) if month < months[0]]
@@ -240,12 +247,18 @@ def daily_misses(store_folder, model_path, months, target, reveal_lag) -> np.nda
     # 28 days. Under a lag of 1 there are none.
     mounted = max(len(earlier) - math.ceil(held_back / 28), 0)  # how many months it starts with
     kept_out = earlier[mounted:]
-    sandbox = open_model_sandbox(store_folder, model_path, (kept_out + months)[0])
     recent = as_rows(store.read(store_folder, kept_out)) if kept_out else []
-    known = max(len(recent) - held_back, 0)  # how many of those days a model may know already
+    known = len(recent) - held_back  # how many of those days a model may know already
+    if not mounted and known < 1:
+        raise ValueError(
+            f"The reveal lag of {reveal_lag} days holds back every day the data store has "
+            f"before {months[0]}, {len(recent)} of them, so a model would have no history "
+            "to learn from."
+        )
+    sandbox = open_model_sandbox(store_folder, model_path, (kept_out + months)[0])
     if known:
         send(sandbox, {"op": "reveal", "days": recent[:known]})
-    waiting = recent[known:]  # the days not known yet, oldest first
+    waiting = recent[known:]  # the days not known yet, oldest first: `held_back` of them
     misses = []
     for month in months:
         request(sandbox, {"op": "fit"})
@@ -256,11 +269,9 @@ def daily_misses(store_folder, model_path, months, target, reveal_lag) -> np.nda
                 raise ValueError(f"prediction for {day['date']} is not a number")
             misses.append(abs(day[target] - guess))
             waiting.append(day)
-            # One day more than the lag holds back: the oldest is known when the next day is
-            # predicted. Under a lag of 1 it is the day just guessed. Fewer are waiting only
-            # when the store holds too few days before the period, and then none is known yet.
-            if len(waiting) > held_back:
-                send(sandbox, {"op": "reveal", "days": [waiting.pop(0)]})
+            # One day more than the lag holds back, so the oldest is known when the next day
+            # is predicted. Under a lag of 1 it is the day just guessed.
+            send(sandbox, {"op": "reveal", "days": [waiting.pop(0)]})
     assert sandbox.stdin is not None  # open_model_sandbox() opens it as a pipe
     sandbox.stdin.close()  # no more messages: the runner finishes and Docker removes the container
     sandbox.wait()
@@ -565,25 +576,33 @@ if __name__ == "__main__":
         found = periods(asked.as_of, store.months(store_folder), **settings.lengths(task_settings))
     except ValueError as stop:
         sys.exit(str(stop))  # one line, as store.need() gives
-    target, reveal_lag = task_settings["target"], task_settings["reveal_lag"]
-    if asked.command == "score":
-        misses = daily_misses(store_folder, asked.path, found[asked.period], target, reveal_lag)
-        print(json.dumps({"period": asked.period, "mae": round(float(misses.mean()), 3)}))
-    elif asked.command == "compare":
-        judged = compare(
-            store_folder,
-            asked.champion,
-            asked.candidate,
-            asked.number,
-            found["val"],
-            target,
-            reveal_lag,
-        )
-        print(json.dumps(judged))
-    elif asked.command == "practice":
-        measured = practice(
-            store_folder, asked.champion, asked.candidate, found["practice"], target, reveal_lag
-        )
-        print(json.dumps(measured))
-    elif asked.command == "periods":
+    if asked.command == "periods":
         print(json.dumps({"as_of": asked.as_of, **found}))
+        sys.exit()
+    target, reveal_lag = task_settings["target"], task_settings["reveal_lag"]
+    try:  # the three commands that walk a period
+        if asked.command == "score":
+            misses = daily_misses(store_folder, asked.path, found[asked.period], target, reveal_lag)
+            answer = {"period": asked.period, "mae": round(float(misses.mean()), 3)}
+        elif asked.command == "compare":
+            answer = compare(
+                store_folder,
+                asked.champion,
+                asked.candidate,
+                asked.number,
+                found["val"],
+                target,
+                reveal_lag,
+            )
+        else:  # practice
+            answer = practice(
+                store_folder,
+                asked.champion,
+                asked.candidate,
+                found["practice"],
+                target,
+                reveal_lag,
+            )
+    except ValueError as stop:  # a walk that cannot be made: daily_misses() says why
+        sys.exit(str(stop))  # in one line, as above
+    print(json.dumps(answer))

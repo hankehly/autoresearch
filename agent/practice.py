@@ -62,7 +62,8 @@ def daily_misses(model_file, data, target, practice_months, reveal_lag) -> np.nd
     When predict() is asked for a day, the history it is handed ends reveal_lag days before
     that day: under a lag of 1 the day before, under a lag of 2 the day before that. It also
     gets every column of the day itself except its target. Before each month fit() gets the
-    history that the month's first day gets.
+    history that the month's first day gets. A model must know at least one day when the
+    practice period's first day is predicted: the judge refuses a longer lag too.
     The history a model gets is rows of data, not a copy of them. If the model writes to it,
     pandas copies what it writes to, so data itself never changes.
 
@@ -88,20 +89,27 @@ def daily_misses(model_file, data, target, practice_months, reveal_lag) -> np.nd
     ------
     ValueError
         If a guess is not a number, which the judge counts as a crash.
+    SystemExit
+        If the lag holds back every day before the practice period, with the judge's line.
     """
     model = importlib.import_module(Path(model_file).stem)
     held_back = reveal_lag - 1  # the newest days before a predicted day that are not known yet
+    # the first day of each practice month
+    starts = pd.date_range(end=data.date.max(), periods=practice_months, freq="MS")
+    before = int((data.date < starts[0]).sum())  # the days before the practice period
+    if before <= held_back:  # no row would be known on the first day: the judge stops here too
+        sys.exit(
+            f"The reveal lag of {reveal_lag} days holds back every day the data has before "
+            f"{starts[0]:%Y-%m}, {before} of them, so a model would have no history to learn from."
+        )
     misses = []
-    for start in pd.date_range(
-        end=data.date.max(), periods=practice_months, freq="MS"
-    ):  # the first day of each practice month
+    for start in starts:
         month = data[(data.date >= start) & (data.date < start + pd.offsets.MonthBegin(1))]
-        # the rows known when the month's first day is predicted. max(): never a count
-        # below 0, which pandas would read as counting from the table's end
-        state = model.fit(data.iloc[: max(month.index[0] - held_back, 0)])
+        # the rows known when the month's first day is predicted
+        state = model.fit(data.iloc[: month.index[0] - held_back])
         for i, day in zip(month.index, month.to_dict("records"), strict=True):
             today = {column: value for column, value in day.items() if column != target}
-            known = data.iloc[: max(i - held_back, 0)]  # the rows known when day i is predicted
+            known = data.iloc[: i - held_back]  # the rows known when day i is predicted
             guess = float(model.predict(state, known, today))
             if not np.isfinite(guess):  # the judge counts this as a crash
                 raise ValueError(

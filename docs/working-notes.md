@@ -166,10 +166,10 @@ checks in full. `CLAUDE.md` has the short version.
   searches `loop.py`, `judge/`, `agent/`, `docker/` and each task's brief for written-out
   dates and fails if it finds one: write periods as rules there, and dates in ISO 8601 (`2025-12`) everywhere else.
 - If you change `settings.py`, or a place that uses a setting (the target, the unit, a period
-  length or the reveal lag), run `tests/test_settings.py` (about 1.5 minutes). It makes four
+  length or the reveal lag), run `tests/test_settings.py` (about 1.5 minutes). It makes five
   more tasks with the town's generator: `renamed` (the target called `demand`, in GWh),
   `longer` (that, with periods of 3, 18 and 6 months), `lagged` (`renamed` with a reveal
-  lag of 2) and one whose lag is longer than its training period. The renamed town must get the town's scores, the judge and
+  lag of 2), and two whose lag leaves one known day, or none, before the practice period. The renamed town must get the town's scores, the judge and
   `practice.py` must agree under the longer lengths, every score printed or written for the
   agent must be in GWh, a target the store has no column for must stop each command with
   one line, and the loop must refuse a ledger's changed lengths until `reset`.
@@ -177,7 +177,8 @@ checks in full. `CLAUDE.md` has the short version.
   compares each score with one worked out from the store by date: the newest answer must be
   the one from two days before, on the first scored day too, `fit()` must get no later day,
   and `practice.py` must follow the same rule and print the judge's numbers. A model that
-  reads its files must find no day in them that it was not handed.
+  reads its files must find no day in them that it was not handed, and a lag that holds
+  back every day before the practice period must stop the judge and `practice.py` with one line.
   `tests/test_periods.py` checks other lengths from typed-in dates, and that 12 months still
   give the same 52-week re-deals.
 - If you change `store.py`, `tasks/town/scripts/make_data.py` or `tasks/town/scripts/ingest.py`, run

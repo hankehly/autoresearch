@@ -195,8 +195,9 @@ cited by number are in `docs/findings.md`.
   checks the rule with models whose guess is an answer they were handed, on a town with a
   lag of 2, and with a model that reads its files and must find no day it was not handed.
 
-  If the store holds fewer days before a period than the lag holds back, a model starts
-  with no history and gets its first day once that day is as old as the lag.
+  A model must know at least one day when a period's first day is predicted. A lag that
+  holds back every day the store has before the period stops the judge, and `practice.py`,
+  with one line. It is the same rule as needing a month before the practice period.
 
   The lag is not recorded with a ledger, as the period lengths are: nothing stops a command
   if it is changed under a ledger that has rows (`docs/open-threads.md`).

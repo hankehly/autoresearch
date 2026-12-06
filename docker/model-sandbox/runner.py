@@ -32,9 +32,9 @@ sys.stdout = sys.stderr  # anything model.py prints goes to the log, never to th
 import model  # noqa: E402  # pyright: ignore[reportMissingImports]
 
 files = sorted(Path("/data").glob("month=*/part.parquet"))  # one file per month, oldest first
-# Every day known so far, as one table: all model.py is ever handed. It has no rows, and no
-# columns yet, when no month was mounted: the task's reveal lag is longer than its data
-# before the scored period.
+# Every day known so far, as one table: all model.py is ever handed. It starts empty when no
+# month was mounted, and then the judge's first message reveals the days known so far, which
+# gives it its columns before model.py is asked anything.
 past = (
     pd.concat([pd.read_parquet(file) for file in files], ignore_index=True)
     if files

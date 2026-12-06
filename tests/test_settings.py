@@ -7,15 +7,16 @@ A task says four things about itself in its settings file, task.toml: the target
 name, the unit, the lengths of the holdout, validation and practice periods, and the reveal
 lag. The town's are load, MWh, 6, 12 and 12 months, and 1 day. This file makes more tasks
 with the town's own data generator, make_data.py (the make_task fixture in conftest.py).
-Four are made under other settings:
+Five are made under other settings:
 
     renamed   the town's lengths, but the target column is called demand, in GWh. So every
               score must be the town's
     longer    demand in GWh too, and periods of 3, 18 and 6 months in place of 6, 12 and 12
     lagged    renamed, with a reveal lag of 2 days in place of 1: a model is handed no day
               sooner than two days before the one it predicts
-    short     renamed, with one month before its practice period and a reveal lag of 33
-              days, which is longer than that month
+    one_day   renamed, with one month before its practice period, 31 days, and a reveal lag
+              of 31 days: a model knows one day when the practice period starts
+    no_day    the same under a lag of 32 days, which holds back every day of that month
 
 Three more have their settings file changed by hand after they are made: one names a target
 its store has no column for, and two change a period length under a ledger, one of them a
@@ -756,27 +757,68 @@ def test_the_brief_tells_the_agent_which_days_its_model_knows_when_it_predicts(
 
 
 @pytest.fixture(scope="module")
-def lag_longer_than_training(make_task) -> loop.Task:
-    """The town with one month before its practice period, and a reveal lag longer than it.
+def one_known_day(make_task) -> loop.Task:
+    """The town with one month before its practice period, and a reveal lag of 31 days.
 
-    A practice period of 17 months leaves 2023-01 as the training period: 31 days. Under a
-    lag of 33 the 32 newest days before a predicted day are held back, so on the practice
-    period's first two days a model knows no day at all.
+    A practice period of 17 months leaves 2023-01 as the training period: 31 days. The lag
+    holds back the 30 newest of them when the practice period's first day, 2023-02-01, is
+    predicted. So the model sandbox starts with no month folder at all, and the one day a
+    model knows, 2023-01-01, reaches it by message.
     """
-    return make_task("short", target="demand", unit="GWh", practice_months=17, reveal_lag=33)
+    return make_task("one_day", target="demand", unit="GWh", practice_months=17, reveal_lag=31)
 
 
-def test_a_lag_longer_than_the_days_before_the_period_reveals_no_day_sooner_either(
-    lag_longer_than_training, models, tmp_path
+def test_a_sandbox_that_starts_with_no_month_is_sent_the_days_its_model_knows(
+    one_known_day, models, tmp_path
 ):
-    task = lag_longer_than_training
-    # the days of the store that are 33 days or more before each day: none for the first two
-    allowed = must_score(
+    task = one_known_day
+    # what each model must score: the number of stored days that are 31 days or more before
+    # each day (1 on the first day), and the answer from 31 days before
+    size = must_score(
         task,
         "practice",
-        lambda answers, days: [(answers.index <= d - 33 * DAY).sum() for d in days],
+        lambda answers, days: [(answers.index <= d - 31 * DAY).sum() for d in days],
     )
-    scored = judge_says(task, "score", "practice", str(models["size"]), "--as-of", "2025-12")
-    assert scored.get("mae") == allowed, scored
-    printed = numbers(practice_py(task, tmp_path, "size", "size"))
-    assert printed.get("champion_mae") == allowed, printed
+    newest = must_score(
+        task, "practice", lambda answers, days: [answers[d - 31 * DAY] for d in days]
+    )
+    judged = judge_says(
+        task, "practice", str(models["size"]), str(models["newest"]), "--as-of", "2025-12"
+    )
+    assert (judged.get("champion_mae"), judged.get("candidate_mae")) == (size, newest), judged
+    printed = numbers(practice_py(task, tmp_path, "size", "newest"))
+    assert (printed.get("champion_mae"), printed.get("model_mae")) == (size, newest), printed
+
+
+@pytest.fixture(scope="module")
+def no_known_day(make_task) -> loop.Task:
+    """The same town under a reveal lag of 32 days: one more than its training period has.
+
+    All 31 days before the practice period are held back when its first day is predicted,
+    so a model would have no history at all, not even its columns.
+    """
+    return make_task("no_day", target="demand", unit="GWh", practice_months=17, reveal_lag=32)
+
+
+def test_a_lag_that_holds_back_every_day_before_the_period_stops_the_judge_with_one_line(
+    no_known_day, models
+):
+    command = ["judge/judge.py", "score", "practice", str(models["size"]), "--as-of", "2025-12"]
+    stopped = subprocess.run(
+        [sys.executable, *command, "--task", str(no_known_day.folder)],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    assert stopped.returncode != 0, stopped.stdout
+    assert len(stopped.stderr.strip().splitlines()) == 1, stopped.stderr[-300:]
+    assert "reveal lag of 32 days holds back every day" in stopped.stderr
+    assert "2023-02" in stopped.stderr  # the period's first month
+
+
+def test_practice_py_stops_on_such_a_lag_with_the_same_line(no_known_day, tmp_path):
+    stopped = practice_py(no_known_day, tmp_path, "size", "size")
+    assert stopped.returncode != 0, stopped.stdout
+    assert stopped.stdout == ""
+    assert len(stopped.stderr.strip().splitlines()) == 1, stopped.stderr[-300:]
+    assert "reveal lag of 32 days holds back every day" in stopped.stderr
