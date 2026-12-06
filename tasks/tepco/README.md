@@ -9,21 +9,30 @@ Hank's decision.
 | Settings | `task.toml` | The target is `peak`, in GW. The holdout, validation and practice periods are 6, 12 and 12 months. The reveal lag is 2 days |
 | Brief | `agent/program.md` | What the agent is told: what is predicted, the columns, what a model knows when it predicts, and four ideas worth trying |
 | Baseline | `agent/model.py` | The average of the last 7 peaks a model knows. The newest of them is from two days before the predicted day |
-| As-of date | `state/as_of.txt` | 2026-11, the store's newest month when the task was set up |
+| As-of date | `state/as_of.txt` | 2025-11, twelve months short of the store's newest month (below) |
 | Data | `data/`, not in git | The store, and TEPCO's own forecast beside it. `scripts/fetch.py` builds both (below) |
 | By-hand check | `scripts/check.py` | Checks the store and scores the baseline beside TEPCO's own forecast (below) |
 
 The task's record starts empty. The loop writes `state/ledger.tsv`, `state/history/` and
 `agent/ledger.tsv` with the first turn.
 
-Under the as-of date 2026-11 the periods are:
+Under the as-of date 2025-11 the periods are:
 
 | Period | Months | What it is for |
 |---|---|---|
-| Training | 2021-04 to 2024-05 | Every earlier month in the store: a model learns from these |
-| Practice | 2024-06 to 2025-05 | The agent scores its ideas here |
-| Validation | 2025-06 to 2026-05 | The judge decides here what is kept |
-| Holdout | 2026-06 to 2026-11 | Scored once, at the end |
+| Training | 2021-04 to 2023-05 | Every earlier month in the store: a model learns from these. 26 months, so each season twice |
+| Practice | 2023-06 to 2024-05 | The agent scores its ideas here |
+| Validation | 2024-06 to 2025-05 | The judge decides here what is kept |
+| Holdout | 2025-06 to 2025-11 | Scored once, at the end |
+| Not spent yet | 2025-12 to 2026-11 | In the store, and shown to no sandbox until an advance moves into them |
+
+Why the as-of date starts a year short of the store's newest month: every idea judged on
+one validation period raises the bar for the next, and an advance eases it by replacing
+some of the validation months (the try count, `docs/how-it-works.md`). Starting at the
+store's newest month would leave nothing to advance into until TEPCO publishes a new month.
+Twelve unspent months can replace the whole validation period once, a few at a time, with
+`uv run loop.py advance --to MONTH --task tasks/tepco`. The cost is 12 fewer months to learn
+from at the start: 26 instead of 38. `reset` returns to 2025-11.
 
 ## Build the store
 
@@ -71,20 +80,24 @@ not score the holdout period.
 
 ## The first scores
 
-Measured on 2026-12-06 with the command above, under the as-of date 2026-11. Each number is
+Measured on 2026-12-06 with the command above, under the as-of date 2025-11. Each number is
 an average miss in GW, and lower is better.
 
 | Period | Months | Days | Baseline | TEPCO's forecast |
 |---|---|---|---|---|
-| Practice | 2024-06 to 2025-05 | 365 | 3.759 | 0.398 |
-| Validation | 2025-06 to 2026-05 | 365 | 3.799 | 0.477 |
+| Practice | 2023-06 to 2024-05 | 366 | 3.599 | 0.409 |
+| Validation | 2024-06 to 2025-05 | 365 | 3.759 | 0.398 |
+
+Measured the same day under the as-of date 2026-11, the store's newest month, the baseline
+scored 3.759 and 3.799 and TEPCO's forecast 0.398 and 0.477, on the practice and
+validation periods one year later.
 
 How to read them:
 
-- The average peak is about 38 GW in both periods (38.06 and 38.11). So the baseline misses
-  by about 10% of the average peak, and TEPCO's forecast by 1.0% to 1.3%.
-- An example: on a day whose peak is 38.0 GW, a typical guess of the baseline is 3.8 GW off,
-  such as 34.2 GW. A typical forecast of TEPCO's is 0.4 to 0.5 GW off, such as 37.5 GW.
+- The average peak is about 38 GW in both periods (37.88 and 38.06). So the baseline misses
+  by about 10% of the average peak, and TEPCO's forecast by about 1.1%.
+- An example: on a day whose peak is 38.0 GW, a typical guess of the baseline is 3.6 to
+  3.8 GW off, such as 34.3 GW. A typical forecast of TEPCO's is 0.4 GW off, such as 37.6 GW.
 - The baseline knows nothing of the weather, the day of the week or holidays, and its
   newest peak is two days old. The gap between the two columns is the room a model has.
 - TEPCO's forecast is not a bar a model must reach. It is each forecast's last revision,
