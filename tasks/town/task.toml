@@ -15,3 +15,8 @@ unit = "MWh"
 holdout_months = 6
 validation_months = 12
 practice_months = 12
+
+# The reveal lag, in days: when a model predicts a day, the newest day in the history it is
+# handed is this many days before. 1 means each day's answer is known before the next day
+# is predicted, which is right for the town.
+reveal_lag = 1

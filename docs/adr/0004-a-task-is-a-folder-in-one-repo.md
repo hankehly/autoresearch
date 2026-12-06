@@ -34,7 +34,7 @@ that folder, and is run the same way with that path.
   record (`state/`), its data (`data/`, not in git) and its scripts.
 - The top-level `agent/` folder holds only what is the same for every task: `practice.py`
   and the brief's loop rules. An agent is shown those, its task's own `agent/` folder and
-  the three settings `practice.py` needs (as values, in `settings.json`), and nothing else.
+  the four settings `practice.py` needs (as values, in `settings.json`), and nothing else.
 - No command has a default task. The task's path replaces the two environment variables
   that pointed the loop at another data folder and another as-of file.
 - The framework imports nothing from `tasks/`.

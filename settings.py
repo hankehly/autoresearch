@@ -7,6 +7,11 @@ A folder is a task when it has this file (docs/adr/0004). The town's, tasks/town
     holdout_months = 6        how long each period is, in months: the judge counts the
     validation_months = 12    periods back from the as-of date with these. They are fixed
     practice_months = 12      once the task's ledger is started (need_same_lengths() in loop.py)
+    reveal_lag = 1            how many days before a predicted day the newest day in a
+                              model's history is. 1 is the day before: each day's answer is
+                              known before the next day is predicted. 2 fits a prediction
+                              that must be finished the day before, when that day's own
+                              answer does not exist yet (daily_misses() in judge/judge.py)
 
 Everything else is the same for every task, and not a setting: one row per day and one guess
 per row, months as folders, the score (the average miss), the keep rule and the practice gate.
@@ -23,7 +28,7 @@ from pathlib import Path
 
 FILE = "task.toml"
 # Every setting, and every one is needed.
-NAMES = ["target", "unit", "holdout_months", "validation_months", "practice_months"]
+NAMES = ["target", "unit", "holdout_months", "validation_months", "practice_months", "reveal_lag"]
 # The period lengths: the settings the judge counts the periods with.
 LENGTHS = ["holdout_months", "validation_months", "practice_months"]
 
@@ -71,8 +76,8 @@ def read(named) -> dict:
     Returns
     -------
     dict
-        Each setting by its name, as NAMES lists them: "target" and "unit" are text, and the
-        three lengths are whole numbers of months.
+        Each setting by its name, as NAMES lists them: "target" and "unit" are text, the
+        three lengths are whole numbers of months, and "reveal_lag" is a whole number of days.
 
     Raises
     ------
@@ -100,6 +105,11 @@ def read(named) -> dict:
         # type(), not isinstance(): TOML's true and false are bools, which Python counts as ints
         if type(found[name]) is not int or found[name] < 1:
             sys.exit(f"{path}: {name} must be a whole number of months, not {found[name]!r}.")
+    if type(found["reveal_lag"]) is not int or found["reveal_lag"] < 1:
+        sys.exit(
+            f"{path}: reveal_lag must be a whole number of days, 1 or more, "
+            f"not {found['reveal_lag']!r}."
+        )
     return found
 
 

@@ -11,7 +11,7 @@ cited by number are in `docs/findings.md`.
 
   | In the task's folder | What it is | Who reads it |
   |---|---|---|
-  | `task.toml` | The task's settings: the target column's name, the unit and the three period lengths | The loop, the judge and the task's scripts, through `settings.py` |
+  | `task.toml` | The task's settings: the target column's name, the unit, the three period lengths and the reveal lag | The loop, the judge and the task's scripts, through `settings.py` |
   | `agent/program.md` | The task's brief: what is predicted, and with what data | The loop, each turn |
   | `agent/model.py` | The champion | The loop, which hands its path to the judge to score |
   | `agent/ledger.tsv` | The agent's copy of the ledger | The loop, each turn |
@@ -44,13 +44,14 @@ cited by number are in `docs/findings.md`.
   `agent/program.md` in its folder, has a line that reads `{rules}`. The loop's rules,
   `agent/rules.md`, are the same for every task and go where that line is. Each turn
   `brief()` in `loop.py` joins the two, fills in the other `{names}` (the agent's months, the
-  practice period, and from the settings the period lengths, the unit and the weeks the judge
-  re-deals) and writes the result into the workspace as
+  practice period, and from the settings the period lengths, the unit, the weeks the judge
+  re-deals and the newest day a model knows when it predicts) and writes the result into the workspace as
   `program.md`. It uses Python's `str.format`, so a brace meant to reach the agent as text
   must be doubled (`{{`), and a misspelt name stops the turn. So does a task's brief with no
   `{rules}` line. `tests/test_task.py` holds the SHA-256 of the town's brief as it was when
-  it was one file, so the join can't change a character unnoticed. The one part added since,
-  the line on `settings.json`, is taken out before the check.
+  it was one file, so the join can't change a character unnoticed. Two parts are new since.
+  The line on `settings.json` is taken out before the check, and the sentence on what
+  `fit()` and `predict()` are handed, rewritten for the reveal lag, is put back as it was.
 - Two ledgers (`ledger.py`). That file holds both formats, the eight verdicts with what
   each one means (one table, `VERDICTS`), and the questions the loop asks of the ledger: the
   champion, the newest turn, the try count. It never starts the judge and never reads
@@ -94,7 +95,8 @@ cited by number are in `docs/findings.md`.
   hour, and a holiday flag. TEPCO's own forecast of each peak goes to `data/reference/`,
   beside the store: a sandbox is shown month folders of `data/store/` and nothing else, so
   it can never be an input. `tasks/tepco/README.md` has the columns, the sources and what
-  was checked by hand. The task has no brief, baseline or as-of date yet.
+  was checked by hand. Its reveal lag is 2 (below). The task has no brief, baseline or as-of
+  date yet.
 - Isolation (`docker/`). The host runs only code a human wrote (`loop.py`, `judge.py`) and
   holds the whole data store. The agent works in the agent sandbox, a container that sees
   only the turn's temp folder and, read-only at `/data`, the month folders up to the end of
@@ -102,8 +104,10 @@ cited by number are in `docs/findings.md`.
   api.anthropic.com alone. The judge runs `model.py` in the model sandbox (no network,
   read-only, nothing but `model.py` and the month folders before the first scored month).
   The runner loads those months when it starts, and the judge talks to it in one-line JSON
-  messages (fit, predict, reveal): `predict` carries every column of today except the
-  target, and `reveal` hands over each day's target only after the guess. The months a
+  messages (fit, predict, reveal): `predict` carries every column of today except
+  the target, and `reveal` hands over a day, its target included, only after the guess, or
+  later if the task's reveal lag is above 1 (below). Under such a lag the sandbox also
+  starts with fewer months, so that no day held back is in its files. The months a
   sandbox can see are exactly the month folders mounted into it. `tests/test_sandboxes.py`
   proves the isolation holds.
 - Periods and the as-of date (issue #4; words in `GLOSSARY.md`, reasons in `docs/adr/0001`).
@@ -129,13 +133,14 @@ cited by number are in `docs/findings.md`.
 
   The judge stops if the store does not reach the as-of date or has no month before the
   practice period. That month is the only minimum on training.
-- Settings (`task.toml` in the task's folder, read by `settings.py`; issue #31). Five lines,
+- Settings (`task.toml` in the task's folder, read by `settings.py`; issue #31). Six lines,
   one setting each: `target`, the column the model predicts; `unit`, used in printed text
-  only; and `holdout_months`, `validation_months` and `practice_months`. A missing, misspelt
+  only; `holdout_months`, `validation_months` and `practice_months`; and `reveal_lag`
+  (below). A missing, misspelt
   or wrongly typed setting stops a command with one line, and so does a target the data
   store has no column for (`store.need()`). The loop reads the file once, when a command
-  starts; the judge reads it each time it is asked. No sandbox sees it: each turn the loop writes the three
-  values `practice.py` needs (`target`, `unit`, `practice_months`) into the workspace as
+  starts; the judge reads it each time it is asked. No sandbox sees it: each turn the loop writes the four
+  values `practice.py` needs (`target`, `unit`, `practice_months`, `reveal_lag`) into the workspace as
   `settings.json`, values only (`docs/adr/0003`). The agent may change that file, but nothing
   recorded depends on it: the loop measures every idea itself.
 
@@ -151,6 +156,51 @@ cited by number are in `docs/findings.md`.
   judge): as many as it has whole weeks, the last taking the days left over. Any 12 months
   make 52, and their re-deals are the ones the judge drew when every period was 12 months
   long. 18 months make 78.
+- The reveal lag (`reveal_lag` in `task.toml`, in days; issue #28). When a model predicts a
+  day, the newest day in the history it is handed is that many days before. It must be a
+  whole number, 1 or more: anything else stops a command with one line.
+
+  | Lag | Predicting Wednesday 2026-12-09, the history ends | Fits |
+  |---|---|---|
+  | 1, the town's | Tuesday 2026-12-08 | A prediction made once the day before is over and its answer is known |
+  | 2, the TEPCO task's | Monday 2026-12-07 | A prediction finished during the day before, whose own answer does not exist yet |
+
+  The lag counts back from the predicted day. It is not how late the data arrives: TEPCO
+  posts each day's peak the next morning, and its lag is 2 because the prediction is made
+  a day ahead.
+
+  A day is held back as a whole row, every column of it, not only its answer. The model
+  still gets every column of the predicted day itself except the target. `fit()` follows the
+  same rule: before each month it gets the history the month's first day gets.
+
+  A day held back is not in the model sandbox at all, in a message or in a file, so a
+  model cannot find it whatever its code tries. Two pieces of code follow the rule, and the
+  runner needs none of its own: it hands a model every day it has.
+
+  | Where | How |
+  |---|---|
+  | The judge's walk (`daily_misses()`) | It keeps the days not yet known in a short list, and sends the sandbox the oldest of them after each guess. Under a lag of 1 that is the day just guessed, as before |
+  | The months the judge mounts | Under a lag of 1, every month before the first scored one. Under a longer lag the newest of those months hold days that are held back when the period's first day is predicted, so they are not mounted: one month for a lag of 2 to 29 days. The judge reads them, sends the sandbox their known days in one `reveal` message before the walk, and keeps the rest waiting |
+  | `agent/practice.py` | Its own typed-out copy (`docs/adr/0003`): it hands a model the rows up to the lag. The lag reaches it through `settings.json` |
+
+  An example, under a lag of 2 and a validation period that starts on 2024-07-01: the
+  sandbox starts with the months up to 2024-05. The judge sends 2024-06-01 to 2024-06-29
+  before the first guess, 2024-06-30 after the guess for 2024-07-01, and 2024-07-01 after
+  the guess for 2024-07-02.
+
+  The town under a lag of 2, measured on 2026-12-06 with its as-of date at 2025-12: the
+  7-day average misses by 6.024 MWh on the validation period, where it misses by 5.782
+  under its own lag of 1. So a judge that revealed each day one day too soon would flatter
+  that model by 0.24 MWh. `tests/test_settings.py`
+  checks the rule with models whose guess is an answer they were handed, on a town with a
+  lag of 2, and with a model that reads its files and must find no day it was not handed.
+
+  A model must know at least one day when a period's first day is predicted. A lag that
+  holds back every day the store has before the period stops the judge, and `practice.py`,
+  with one line. It is the same rule as needing a month before the practice period.
+
+  The lag is not recorded with a ledger, as the period lengths are: nothing stops a command
+  if it is changed under a ledger that has rows (`docs/open-threads.md`).
 - `loop.py advance`, by hand, between batches: measures the champion on the practice and
   validation periods of the store's newest month (one month on or many), then moves the
   as-of date there and adds the `advanced` row. It changes no model and scores nothing on

@@ -759,13 +759,16 @@ def test_a_month_with_a_day_that_has_no_forecast_is_not_written_and_the_day_is_n
 # --- The task's folder: its settings, and what stays out of git ----------------------------------
 
 
-def test_the_tepco_tasks_settings_are_peak_in_gw_and_periods_of_6_12_and_12_months():
+def test_the_tepco_tasks_settings_are_peak_in_gw_periods_of_6_12_and_12_months_and_a_reveal_lag_of_2():
+    # a prediction is finished by 10:00 the day before, when the newest peak TEPCO has posted
+    # is from two days before the predicted day
     assert settings.read(ROOT / "tasks" / "tepco") == {
         "target": "peak",
         "unit": "GW",
         "holdout_months": 6,
         "validation_months": 12,
         "practice_months": 12,
+        "reveal_lag": 2,
     }
 
 

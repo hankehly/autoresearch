@@ -1,14 +1,17 @@
 """The model sandbox's only program. It loads model.py and answers the judge's messages.
 
-It starts by loading the month folders the judge mounted at /data: every day before the
-first scored one. Then each message is one line of JSON text, arriving on stdin:
-  fit      learn from every day so far. Reply {"ok": true}.
+It starts by loading the month folders the judge mounted at /data, which hold only days the
+model may know already. Then each message is one line of JSON text, arriving on stdin:
+  fit      learn from every day known so far. Reply {"ok": true}.
   predict  today: its date and every other column except the target, the column the model
            predicts (the town's load). Reply {"guess": <a number, in the target's unit>}.
-  reveal   these days are now in the past (every column, the target included). No reply.
+  reveal   these days are now known (every column, the target included). No reply.
 
 The sandbox knows only the months it started with and what the messages have told it. The
-judge reveals a day's target only after this program has sent back its guess for that day.
+judge reveals a day only once the task says its answer is known: after this program has sent
+back its guess for that day, or some days later if the task's reveal lag is longer
+(daily_misses() in judge.py). Until then the day is not in this sandbox at all, so this
+program needs no rule of its own: model.py is handed every day it has.
 """
 
 import json
@@ -29,8 +32,14 @@ sys.stdout = sys.stderr  # anything model.py prints goes to the log, never to th
 import model  # noqa: E402  # pyright: ignore[reportMissingImports]
 
 files = sorted(Path("/data").glob("month=*/part.parquet"))  # one file per month, oldest first
-# every day so far, as one table
-past = pd.concat([pd.read_parquet(file) for file in files], ignore_index=True)
+# Every day known so far, as one table: all model.py is ever handed. It starts empty when no
+# month was mounted, and then the judge's first message reveals the days known so far, which
+# gives it its columns before model.py is asked anything.
+past = (
+    pd.concat([pd.read_parquet(file) for file in files], ignore_index=True)
+    if files
+    else pd.DataFrame()
+)
 state = None  # whatever model.fit() returned
 
 for line in sys.stdin:

@@ -92,6 +92,11 @@ checks in full. `CLAUDE.md` has the short version.
 - Docker Desktop must be running. `uv run loop.py build` builds the three images (`run`,
   `advance` and `holdout` do it first anyway); `uv run pytest tests/test_sandboxes.py` checks the isolation
   (about 30 s).
+- The three images have one name each on the Mac, whichever checkout built them. A test run
+  builds them from its own `docker/` folder. So two git worktrees whose `docker/` folders
+  differ must not run tests at the same time: each replaces the other's images, and a test
+  then fails now and then on the other checkout's runner. Seen on 2026-12-06, between the
+  worktrees of issues #28 and #34.
 - The agent sandbox can't use the Mac's Keychain login, so `loop.py run` needs a token: run
   `claude setup-token` once and `export CLAUDE_CODE_OAUTH_TOKEN=...` in the shell, or put
   `CLAUDE_CODE_OAUTH_TOKEN=...` in `.env` (git-ignored) and run
@@ -136,8 +141,8 @@ checks in full. `CLAUDE.md` has the short version.
   in any file of a later turn's workspace.
 - `agent/practice.py` carries its own copy of the judge's walk and reshuffle, typed out again,
   because no code the judge runs is ever in the agent's workspace (reasons in
-  `docs/adr/0003`). It reads the target, the unit and the practice period's length from the
-  `settings.json` the loop writes beside it each turn: values only. Change the copies
+  `docs/adr/0003`). It reads the target, the unit, the practice period's length and the
+  reveal lag from the `settings.json` the loop writes beside it each turn: values only. Change the copies
   together; `tests/test_loop.py` checks that they print the same numbers,
   `tests/test_as_of.py` checks it again after an advance, and `tests/test_settings.py`
   checks it under settings other than the town's. It is the agent's crash check too: a model that fails
@@ -150,21 +155,30 @@ checks in full. `CLAUDE.md` has the short version.
 - If you change how a task is named on a command line, `Task` in `loop.py`, `store.of()`, or
   either file of the brief, run `tests/test_task.py` (about 10 s). It runs every command with
   no task, with a folder that is not there, with a folder that has no `task.toml` and with a
-  missing or misspelt setting, and it holds the SHA-256 of the town's brief from before the
-  brief was two files (the line on `settings.json`, added since, is taken out first). It also reads every Python file git holds outside
+  missing or misspelt setting or a reveal lag that is not a whole number of 1 or more, and
+  it holds the SHA-256 of the town's brief from before the brief was two files (the line on
+  `settings.json`, added since, is taken out first, and the sentence on what `fit()` and
+  `predict()` are handed is put back as it was before the reveal lag). It also reads every Python file git holds outside
   `tasks/` and `tests/`, and fails if one imports a task's script by name, or anything
   through the name `tasks`.
 - If you change the periods, `advance`, `reset`, `holdout` or the brief's templates, run
   `tests/test_as_of.py` (about 1 minute; a temporary task folder). It also
   searches `loop.py`, `judge/`, `agent/`, `docker/` and each task's brief for written-out
   dates and fails if it finds one: write periods as rules there, and dates in ISO 8601 (`2025-12`) everywhere else.
-- If you change `settings.py`, or a place that uses a setting (the target, the unit or a period
-  length), run `tests/test_settings.py` (about 1 minute). It makes two more tasks with the
-  town's generator: `renamed` (the target called `demand`, in GWh) and `longer` (that, with
-  periods of 3, 18 and 6 months). The renamed town must get the town's scores, the judge and
+- If you change `settings.py`, or a place that uses a setting (the target, the unit, a period
+  length or the reveal lag), run `tests/test_settings.py` (about 1.5 minutes). It makes five
+  more tasks with the town's generator: `renamed` (the target called `demand`, in GWh),
+  `longer` (that, with periods of 3, 18 and 6 months), `lagged` (`renamed` with a reveal
+  lag of 2), and two whose lag leaves one known day, or none, before the practice period. The renamed town must get the town's scores, the judge and
   `practice.py` must agree under the longer lengths, every score printed or written for the
   agent must be in GWh, a target the store has no column for must stop each command with
   one line, and the loop must refuse a ledger's changed lengths until `reset`.
+  For the reveal lag it scores models whose guess is an answer they were handed, and
+  compares each score with one worked out from the store by date: the newest answer must be
+  the one from two days before, on the first scored day too, `fit()` must get no later day,
+  and `practice.py` must follow the same rule and print the judge's numbers. A model that
+  reads its files must find no day in them that it was not handed, and a lag that holds
+  back every day before the practice period must stop the judge and `practice.py` with one line.
   `tests/test_periods.py` checks other lengths from typed-in dates, and that 12 months still
   give the same 52-week re-deals.
 - If you change `store.py`, `tasks/town/scripts/make_data.py` or `tasks/town/scripts/ingest.py`, run

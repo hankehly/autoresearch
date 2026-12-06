@@ -18,6 +18,15 @@ The moment by which a day's prediction must be finished. A model may use only wh
 by then.
 _Avoid_: send time, decision time, cutoff, deadline
 
+**Reveal lag**:
+How many days before a predicted day the newest day in a model's history is. It is a
+setting of the task, and it follows from the prediction time and from when a day's answer
+is published. The town's is 1: each day's answer is known before the next day is predicted.
+The TEPCO task's is 2: the prediction for 2026-12-06 is finished at 10:00 on 2026-12-05,
+when the newest peak TEPCO has posted is that of 2026-12-04. It is not how late the data
+arrives: TEPCO posts each peak the next morning, and the lag is still 2.
+_Avoid_: data delay, publication delay, embargo
+
 ### Models
 
 **Baseline**:

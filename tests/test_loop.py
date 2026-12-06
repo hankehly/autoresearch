@@ -477,8 +477,13 @@ def reply(
 MISSING = "delete model.py"  # in TURNS: the stand-in agent leaves no model.py behind
 
 # What the stand-in agent writes over its workspace's settings.json on every turn: another
-# target, another unit and a practice period of one month.
-TAMPERED_SETTINGS = {"target": "temp_forecast", "unit": "furlongs", "practice_months": 1}
+# target, another unit, a practice period of one month and a reveal lag of 3.
+TAMPERED_SETTINGS = {
+    "target": "temp_forecast",
+    "unit": "furlongs",
+    "practice_months": 1,
+    "reveal_lag": 3,
+}
 
 # Claude Code gave up on the structured reply. Its response then has "errors" and a failure
 # subtype in place of "result" and "structured_output".
@@ -827,7 +832,12 @@ def test_turn_1_the_agent_gets_practice_py_and_nothing_but_the_agents_files(turn
 
 def test_turn_1_settings_json_holds_the_values_practice_py_needs_and_nothing_else(turns):
     # the task's target, its unit and its practice period's length: values, not code
-    assert turns[1].workspace_settings == {"target": "load", "unit": "MWh", "practice_months": 12}
+    assert turns[1].workspace_settings == {
+        "target": "load",
+        "unit": "MWh",
+        "practice_months": 12,
+        "reveal_lag": 1,
+    }
 
 
 def test_turn_1_history_saves_claude_codes_whole_response(task, turns):

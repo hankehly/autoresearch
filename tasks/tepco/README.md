@@ -60,7 +60,20 @@ observed temperature or a later forecast.
 
 A day's own peak is the answer, so it is in the day's row. A model must not be handed it
 too soon: at the prediction time for a day, the newest peak TEPCO has posted is from two
-days before. The store does not enforce that. The judge will, once tasks have a reveal lag.
+days before. The store does not enforce that. The judge does: the task's reveal lag is 2
+(`reveal_lag` in `task.toml`), so when a model predicts a day, the newest day in its history
+is two days before.
+
+| When, Tokyo time | What happens |
+|---|---|
+| 2026-12-04 | The day itself. Its peak is 34.12 GW |
+| 2026-12-05, about 06:30 | TEPCO has posted that peak |
+| 2026-12-05, 10:00 | The prediction time for 2026-12-06. The newest posted peak is that of 2026-12-04, two days before the predicted day |
+| 2026-12-05, the rest of the day | Its own peak is not known at 10:00: the day is not over |
+
+The lag is 2 because the prediction is made a day ahead, not because TEPCO is slow: it
+posts each peak the next morning. A prediction made on the morning of the day itself would
+have a lag of 1.
 
 ## What is beside the store
 
@@ -105,6 +118,15 @@ Facts about the files, checked on 2026-12-05:
   The command then stops with one line and keeps nothing.
 - The store built that day holds 2,070 days, 2021-04-01 to 2026-11-30, with no day missing
   and 103 holidays, the same days as the Cabinet Office's list.
+
+Checked at 09:29, Tokyo time, on 2026-12-06:
+
+- The month's zip, `202612_power_usage.zip`, was last changed at 06:35 that morning and
+  already held the file for 2026-12-05. So at 10:00 on 2026-12-06, the prediction time for
+  2026-12-07, the newest day posted was 2026-12-05: two days before the predicted day.
+- TEPCO's calendar of daily peaks, `juyo-result-j.csv` at the same address, was changed at
+  05:30 and gave the same peak as the zip's hourly values on each of the month's five days.
+  The store does not use it.
 
 ## The tests
 

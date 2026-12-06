@@ -243,7 +243,11 @@ def run_month(p, town, F, cF, h0, s, e) -> np.ndarray:
 
 
 def errors(p, town, month_list) -> np.ndarray:
-    """Walk forward a month at a time, exactly like the judge. Returns each day's miss."""
+    """Walk forward a month at a time, exactly like the judge. Returns each day's miss.
+
+    It walks under the town's reveal lag of 1 and no other: each day's load is known before
+    the next day is guessed.
+    """
     cols = [np.maximum(p["th"] - town.t, 0), np.maximum(town.t - p["tc"], 0)]
     F = np.column_stack(cols + [junk(jid, town) for jid in p["junk"]])
     cF = np.vstack([np.zeros(F.shape[1]), np.cumsum(F, axis=0)])

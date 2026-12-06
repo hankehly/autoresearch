@@ -13,3 +13,9 @@ unit = "GW"
 holdout_months = 6
 validation_months = 12
 practice_months = 12
+
+# The reveal lag, in days: when a model predicts a day, the newest day in the history it is
+# handed is this many days before. A day's prediction is finished by 10:00 the day before.
+# By then TEPCO has posted the peak of the day before that, and no later one. So the newest
+# peak a model may know is from 2 days before the predicted day (README.md).
+reveal_lag = 2
