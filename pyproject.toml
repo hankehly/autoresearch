@@ -38,11 +38,13 @@ include = [
     "tasks/**/scripts", "tests",
 ]
 # The folders whose files import each other by bare name (`import store`, `import judge`).
-extraPaths = ["judge", "agent", "tasks/town/scripts", "docker/model-sandbox"]
+extraPaths = ["judge", "agent", "tasks/town/scripts", "tasks/tepco/scripts", "docker/model-sandbox"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]        # `uv run pytest` runs every test in tests/
-pythonpath = [".", "judge"]  # so a test file can `import loop`, `import store` and `import judge`
+# So a test file can `import loop`, `import store` and `import judge`, and the one test file
+# that reads made-up files with a task's own reader can import it: `import fetch`.
+pythonpath = [".", "judge", "tasks/tepco/scripts"]
 
 [tool.ruff]
 line-length = 100
@@ -51,7 +53,7 @@ line-length = 100
 # the formatter must never rewrite a turn's record.
 extend-exclude = ["tasks/*/agent/model.py", "tasks/*/state/history"]
 # The folders whose files import each other by bare name (`import store`, `import judge`).
-src = [".", "judge", "agent", "tasks/town/scripts"]
+src = [".", "judge", "agent", "tasks/town/scripts", "tasks/tepco/scripts"]
 
 [tool.ruff.lint]
 select = [
@@ -77,6 +79,10 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 # A test's name says what it checks, and it returns nothing.
 "tests/*" = ["ANN", "D"]
+# RUF001 asks for a plain `~` in place of a look-alike. TEPCO's files write a time range as
+# `9:00～10:00`, with the wide tilde of Japanese text, and the made-up files in this test
+# keep it, so they are laid out as the real ones are.
+"tests/test_tepco.py" = ["RUF001"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "numpy"  # sections named Parameters, Returns and Raises, each underlined

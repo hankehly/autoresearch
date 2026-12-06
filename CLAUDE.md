@@ -28,6 +28,9 @@ The lessons are meant to carry over to real problems like these.
   `model.py`, the agent's ledger), `state/`, `data/` and `scripts/` (the town's:
   `make_data.py`, `ingest.py`, `answer_key.py` and the two simulations). The top-level
   `agent/` holds what every task shares: `practice.py` and `rules.md`.
+- `tasks/tepco` is the second task: each day's peak electricity demand in the Tokyo area,
+  from published files. So far it has its settings and its data store, and no brief or
+  baseline, so the loop cannot run on it yet (`tasks/tepco/README.md`).
 - `loop.py run N --task tasks/town`: each turn, a fresh agent in the agent sandbox changes
   `model.py` and scores it on the practice period with `practice.py`. The loop then measures it itself.
   If the agent submitted it and it won at least `SUBMIT_PCT` (90%) of practice reshuffles,
@@ -52,6 +55,8 @@ The lessons are meant to carry over to real problems like these.
 - Run everything with `uv run` (for example `uv run loop.py run 5 --task tasks/town`), not `python3`, and add
   packages with `uv add`. Docker Desktop must be running.
 - A fresh checkout has no data: run `uv run tasks/town/scripts/make_data.py --task tasks/town` once.
+- The TEPCO store comes from the internet, by hand:
+  `uv run tasks/tepco/scripts/fetch.py --task tasks/tepco`. No test may download anything.
 - The agent's login token is in `.env` (git-ignored). Never print it.
 - Before a commit: `uv run ruff check`, `uv run ruff format`, `uv run pyright`.
 - All the tests: `uv run pytest` (about 3.5 minutes). Run the file for what you changed first:
@@ -67,6 +72,7 @@ The lessons are meant to carry over to real problems like these.
   | `store.py`, `tasks/town/scripts/make_data.py` or `tasks/town/scripts/ingest.py` | `tests/test_store.py` | About 30 s |
   | How a task is named, `Task` in `loop.py`, either file of the brief, or an import in the framework | `tests/test_task.py` | About 10 s |
   | `settings.py`, or a place that uses a setting: the target, the unit or a period length | `tests/test_settings.py` | About 1 min |
+  | `tasks/tepco/scripts/fetch.py` | `tests/test_tepco.py` | About 2 s, no network |
 
 - Copies that are kept in step by hand:
 
@@ -81,7 +87,7 @@ The lessons are meant to carry over to real problems like these.
   if one does. A task's scripts may import the framework. No test runs the town's
   simulations: `docs/working-notes.md` says when to run them by hand.
 - A function that works on a task is handed it. Nothing reads a task from a global or an
-  environment variable, and no test works on `tasks/town`.
+  environment variable, and no test works on `tasks/town` or `tasks/tepco`.
 - In `loop.py`, `judge/`, `agent/`, `docker/` and a task's brief, write periods as rules,
   never as dates: a test fails on a written-out date. Everywhere else write dates in ISO 8601
   (`2025-12`).

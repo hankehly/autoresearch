@@ -7,8 +7,8 @@ Run the tests from the repo root (Docker must be running; no login token is need
     uv run pytest -k proxy               # the tests with "proxy" in their names
     uv run pytest -v                     # one line per test, by name
 
-No test works on tasks/town: none touches its data/ or state/, and none changes its
-agent/. Each test file gets a task folder of its own (the task fixture below), outside the
+No test works on tasks/town or tasks/tepco: none touches its data/ or state/, and none
+changes its agent/. Each test file gets a task folder of its own (the task fixture below), outside the
 repo, with the town's settings. Its data store is empty, so a fresh checkout needs no
 `make_data.py` first, and its as-of date is 2025-12, so the scores a test expects stay right
 after the town's as-of date has advanced. A test file that needs a task under other
