@@ -3,8 +3,10 @@
     uv run tasks/tepco/scripts/check.py --task tasks/tepco
 
 Run it after a change to the framework, to see that the framework still works on real data.
-Docker must be running. It needs no login token and uses no network: the store is built
-first, by fetch.py. It takes about 10 seconds and writes nothing.
+Docker must be running. It needs no login token and reads no data from the network: the
+store is built first, by fetch.py. It builds the model sandbox's image, the only one it
+uses, which downloads Python's packages the first time. After that it takes about 10
+seconds, uses no network and writes nothing.
 
 It does three things:
 
@@ -44,6 +46,8 @@ def check_store(folder) -> pd.DataFrame:
 
     The judge walks a month folder's rows in the order they are stored and scores each as
     one day of that month. So each month folder must hold its own days, once each, in order.
+    Every month must have the same columns as the newest one, which store.need() checks:
+    otherwise the days of a month without a column would have that cell empty.
 
     Parameters
     ----------
@@ -59,16 +63,25 @@ def check_store(folder) -> pd.DataFrame:
     ------
     ValueError
         If a month between the first and the last is not there, a month folder does not
-        hold exactly its own days in order, or a cell is empty. Its text is one line that
-        names the month or the day.
+        hold exactly its own days in order, a month does not have the newest month's columns,
+        or a cell is empty. Its text is one line that names the month or the day.
     """
     stored = store.months(folder)
     for month in pd.period_range(stored[0], stored[-1], freq="M"):
         if str(month) not in stored:
             raise ValueError(f"the store holds {stored[0]} to {stored[-1]} but no month {month}")
+    columns = list(store.read(folder, [stored[-1]]).columns)
     months = []
     for month in stored:
         days = store.read(folder, [month])
+        missing = [column for column in columns if column not in days.columns]
+        if missing:
+            raise ValueError(f"month={month} has no {missing[0]} column")
+        extra = [column for column in days.columns if column not in columns]
+        if extra:
+            raise ValueError(
+                f"month={month} has a {extra[0]} column, which month={stored[-1]} has not"
+            )
         rows = days["date"].value_counts()  # how many rows each day has
         for day in fetch.days_of(month):
             count = rows.get(day, 0)
@@ -113,7 +126,8 @@ def reference_miss(named, months, target) -> float | None:
     Raises
     ------
     ValueError
-        If a month's forecasts are not for the days the store holds for it.
+        If a month's forecasts are not for the days the store holds for it, or a forecast
+        is empty.
     """
     folder = fetch.reference(named)  # beside the store, never in it
     if not set(months) <= set(store.months(folder)):
@@ -121,6 +135,9 @@ def reference_miss(named, months, target) -> float | None:
     forecast, actual = store.read(folder, months), store.read(store.of(named), months)
     if list(forecast["date"]) != list(actual["date"]):
         raise ValueError(f"{folder} does not hold the store's days of {months[0]} to {months[-1]}")
+    without = forecast["date"][forecast["tepco_forecast"].isna()]
+    if len(without):  # mean() would pass over the day, and score fewer days than the champion
+        raise ValueError(f"{folder} has no forecast for {without.iloc[0]:%Y-%m-%d}")
     return float((actual[target] - forecast["tepco_forecast"]).abs().mean())
 
 
@@ -148,7 +165,7 @@ if __name__ == "__main__":
     # 2. the champion, scored by the judge in the model sandbox
     as_of = loop.read_as_of(task)
     found = loop.periods(task, as_of)
-    loop.build()
+    loop.build(["model-sandbox"])  # the one image a score needs
     scores = loop.champion_scores(task, as_of)
 
     # 3. TEPCO's forecast, on the same days

@@ -20,8 +20,8 @@ checks in full. `CLAUDE.md` has the short version.
   was too old), and `curl`, which uses the Mac's Keychain, could.
   `tasks/tepco/README.md` has the columns and the sources.
 - After a change to the framework, check the TEPCO task by hand, with Docker running:
-  `uv run tasks/tepco/scripts/check.py --task tasks/tepco` (about 10 seconds; no network, no
-  token). It is the one place the framework meets real data outside a batch, and no test
+  `uv run tasks/tepco/scripts/check.py --task tasks/tepco` (about 10 seconds; no token, and no
+  network once the model sandbox's image is built). It is the one place the framework meets real data outside a batch, and no test
   takes its place: the automatic tests run the loop and the judge on the town only.
   Compare what it prints with the table of first scores in `tasks/tepco/README.md`. While
   the champion is the baseline and the as-of date is 2026-11, a different score after a

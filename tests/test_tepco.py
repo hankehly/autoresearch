@@ -917,3 +917,31 @@ def test_a_reference_month_that_lacks_one_of_the_stores_days_is_refused(small_ta
     store.write(fetch.reference(small_task), "2022-04", forecast[forecast["date"] != "2022-04-09"])
     with pytest.raises(ValueError, match="2022-04"):
         check.reference_miss(small_task, ["2022-04"], "peak")
+
+
+def test_a_month_without_one_of_the_other_months_columns_is_refused_and_the_column_named(
+    small_task,
+):
+    # store.need() looks at the newest month only, and a column a month lacks has no empty
+    # cell in it: put together, the older month's days would have none
+    store.write(store.of(small_task), "2022-04", made_up_month("2022-04").drop(columns="holiday"))
+    with pytest.raises(ValueError, match="month=2022-04 has no holiday column"):
+        check.check_store(store.of(small_task))
+
+
+def test_a_reference_month_with_an_empty_forecast_is_refused_and_the_day_named(small_task):
+    # an empty cell would be passed over by the average, which would then cover fewer days
+    forecast = made_up_month("2022-04")[["date"]].assign(tepco_forecast=30.0)
+    forecast.loc[forecast["date"] == "2022-04-09", "tepco_forecast"] = None
+    store.write(fetch.reference(small_task), "2022-04", forecast)
+    with pytest.raises(ValueError, match="2022-04-09"):
+        check.reference_miss(small_task, ["2022-04"], "peak")
+
+
+def test_a_month_with_a_column_the_newest_month_has_not_is_refused_and_the_column_named(
+    small_task,
+):
+    # put together, every other month's days would have that cell empty
+    store.write(store.of(small_task), "2022-04", made_up_month("2022-04").assign(note="x"))
+    with pytest.raises(ValueError, match="month=2022-04 has a note column"):
+        check.check_store(store.of(small_task))

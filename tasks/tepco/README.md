@@ -56,11 +56,13 @@ After a change to the framework, from the repo root, with Docker running:
 
     uv run tasks/tepco/scripts/check.py --task tasks/tepco
 
-It takes about 10 seconds. It uses no network and no login token, and it writes nothing.
+It needs no login token and writes nothing. It builds the model sandbox's image, the only
+one it uses: the first build downloads Python's packages. After that it takes about 10
+seconds and uses no network.
 
 | Step | What it does | If it goes wrong |
 |---|---|---|
-| 1 | Checks the store: every month from the first to the last is there, each month folder holds one row for each of its days, in order, and no cell is empty | It stops with one line that names the month or the day |
+| 1 | Checks the store: every month from the first to the last is there, each month folder holds one row for each of its days, in order, every month has the newest month's columns, and no cell is empty | It stops with one line that names the month or the day |
 | 2 | Scores the champion, `agent/model.py`, on the practice and validation periods. The judge does the scoring in the model sandbox, as it does for a turn. Until an idea is kept, the champion is the baseline | It stops with the judge's one line |
 | 3 | Prints, beside each score, the average miss of TEPCO's own forecast on the same days. It reads the forecast from `data/reference/` | It prints `-` for a period the forecast does not cover: the forecast starts at 2022-04 |
 
