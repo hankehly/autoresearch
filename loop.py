@@ -82,7 +82,8 @@ class Task:
         The task's settings, task.toml (settings.py). A folder is a task when it has one.
         The judge reads it too.
     settings : dict
-        What it says: the target column's name, the unit and the three period lengths.
+        What it says: the target column's name, the unit, the three period lengths and
+        the reveal lag.
     store : Path
         Its data store (store.py). The judge looks it up itself, as it does the settings:
         the models it scores are handed to it as paths.
@@ -407,6 +408,23 @@ def whole_weeks(months) -> int:
     return days // 7
 
 
+def known_until(reveal_lag) -> str:
+    """Say which day is the newest in a model's history when it predicts a day.
+
+    Parameters
+    ----------
+    reveal_lag : int
+        The task's reveal lag, in days.
+
+    Returns
+    -------
+    str
+        "the day before it" for a lag of 1, "2 days before it" for a lag of 2: words that
+        finish the brief's sentence "the history up to ...".
+    """
+    return "the day before it" if reveal_lag == 1 else f"{reveal_lag} days before it"
+
+
 def brief(task, as_of) -> str:
     """Write a turn's brief: the task's brief, with the loop's rules and the dates put in.
 
@@ -427,7 +445,8 @@ def brief(task, as_of) -> str:
     str
         The text of the two files as one, with each {name} replaced: the first and last
         month of the agent's data and of the practice period, the lengths of the practice
-        and validation periods in months, the weeks the judge re-deals and the unit.
+        and validation periods in months, the weeks the judge re-deals, the unit, and the
+        newest day a model knows when it predicts one (known_until()).
 
     Raises
     ------
@@ -446,6 +465,7 @@ def brief(task, as_of) -> str:
         validation_months=task.settings["validation_months"],
         validation_weeks=whole_weeks(found["val"]),
         unit=task.settings["unit"],
+        known_until=known_until(task.settings["reveal_lag"]),
     )
     own = task.brief.read_text()
     if "{rules}" not in own:
@@ -455,9 +475,10 @@ def brief(task, as_of) -> str:
     return own.format(rules=rules.strip(), **names)
 
 
-# The settings practice.py needs: it scores the target column, says the unit, and counts the
-# practice period back from the end of the agent's months.
-PRACTICE_SETTINGS = ["target", "unit", "practice_months"]
+# The settings practice.py needs: it scores the target column, says the unit, counts the
+# practice period back from the end of the agent's months, and holds each day back as long
+# as the judge does.
+PRACTICE_SETTINGS = ["target", "unit", "practice_months", "reveal_lag"]
 
 
 def write_settings(task, work) -> None:

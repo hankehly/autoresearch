@@ -5,6 +5,8 @@ a locked container (docker/model-sandbox) with no internet, and no files from yo
 model.py and the month folders before the first scored month, read-only. The judge sends it
 messages, one line of JSON at a time, and reveals each day's answer (its target: the column
 the model predicts, the town's load) only after the model has sent back its guess for that day.
+A task whose answers are known later says so with its reveal lag, and the judge then holds
+each day back for longer (daily_misses() below).
 
     uv run judge/judge.py score val     model.py --as-of MONTH --task TASK           # the validation period: what the agent is graded on
     uv run judge/judge.py score holdout model.py --as-of MONTH --task TASK           # the holdout period: scored once, at the end
@@ -15,9 +17,9 @@ the model predicts, the town's load) only after the model has sent back its gues
 
 TASK is the task's folder, for example tasks/town. Every command needs it: there is no
 default task. The judge looks up two things in it: its settings (task.toml, read by
-settings.py), which name the target column and give the lengths of the periods, and its data
-store (data/store). The models it scores are handed to it as paths, and it never reads the
-task's record.
+settings.py), which name the target column and give the lengths of the periods and the
+reveal lag, and its data store (data/store). The models it scores are handed to it as paths,
+and it never reads the task's record.
 
 MONTH is the as-of date, the last month the research may use, written as year-month. The
 judge is told it with every question and never looks it up: the task's state/as_of.txt
@@ -44,6 +46,7 @@ The data comes from the task's data store (store.py). For the town,
 
 import argparse
 import json
+import math
 import subprocess
 import sys
 from pathlib import Path
@@ -182,14 +185,55 @@ def as_rows(days) -> list[dict]:
     return days.assign(date=days.date.dt.strftime("%Y-%m-%d")).to_dict("records")
 
 
-def daily_misses(store_folder, model_path, months, target) -> np.ndarray:
+def newest_days_before(store_folder, month, days) -> list[dict]:
+    """Read the newest days a store holds before a month.
+
+    Parameters
+    ----------
+    store_folder : Path
+        The task's data store.
+    month : str
+        The month, written as year-month.
+    days : int
+        How many days to read: the last one is the day before the month starts.
+
+    Returns
+    -------
+    list[dict]
+        The days as rows, oldest first. Fewer than asked for if the store holds fewer before
+        the month.
+    """
+    if days == 0:
+        return []
+    earlier = [stored for stored in store.months(store_folder) if stored < month]
+    enough = math.ceil(days / 28)  # a month has at least 28 days, so this many months hold them
+    return as_rows(store.read(store_folder, earlier[-enough:]))[-days:]
+
+
+def daily_misses(store_folder, model_path, months, target, reveal_lag) -> np.ndarray:
     """Score a model on the months it is given, walking forward one month at a time, like real life.
 
-    fit() learns from every day before the month. predict() sees every day before today,
-    plus every column of today except its target. Each day's target is revealed only after
-    the model has guessed it.
-    The sandbox starts with the months before the first scored one already in it, so the
-    judge reads only the scored months, one at a time.
+    When predict() is asked for a day, the history it is handed ends `reveal_lag` days
+    before that day. It also gets every column of the day itself except its target. Before
+    each month fit() gets the history that the month's first day gets.
+
+    Under a lag of 1, the town's, the history ends the day before: each day's answer is
+    revealed as soon as the model has guessed it. Under a lag of 2 it is revealed one guess
+    later. Take a model that predicts a Wednesday. It was sent Monday's row after it guessed
+    Tuesday, and it is sent Tuesday's only after it has guessed Wednesday. A day is held back
+    as a whole row, not only its answer.
+
+    The days held back wait here, in the judge. The sandbox is sent each one when its turn
+    comes, so a model cannot find them sooner. The one exception is the first days of the
+    period. The sandbox starts with the months before the first scored one already in it,
+    so the newest of those days are held back by the runner: it is told to forget them, and
+    the judge reveals them again like any other day.
+
+    If the store holds fewer days before the period than the lag holds back, a model starts
+    with no history, and gets its first day only once that day is `reveal_lag` days old.
+
+    The judge reads the scored months one at a time, and before them only the days it holds
+    back.
 
     Parameters
     ----------
@@ -202,6 +246,8 @@ def daily_misses(store_folder, model_path, months, target) -> np.ndarray:
         that periods() found. This function knows nothing of periods or the as-of date.
     target : str
         The name of the column the model predicts, from the task's settings: the town's is load.
+    reveal_lag : int
+        The task's reveal lag, in days, from its settings: 1 or more. The town's is 1.
 
     Returns
     -------
@@ -209,6 +255,10 @@ def daily_misses(store_folder, model_path, months, target) -> np.ndarray:
         The model's miss on each day of those months, in the task's unit, oldest day first.
     """
     sandbox = open_model_sandbox(store_folder, model_path, months[0])
+    held_back = reveal_lag - 1  # the newest days before a predicted day that are not known yet
+    # Those days, oldest first. Under a lag of 1 there are none.
+    waiting = newest_days_before(store_folder, months[0], held_back)
+    send(sandbox, {"op": "hold_back", "days": len(waiting)})  # they are in its month folders
     misses = []
     for month in months:
         request(sandbox, {"op": "fit"})
@@ -218,7 +268,12 @@ def daily_misses(store_folder, model_path, months, target) -> np.ndarray:
             if not np.isfinite(guess):
                 raise ValueError(f"prediction for {day['date']} is not a number")
             misses.append(abs(day[target] - guess))
-            send(sandbox, {"op": "reveal", "days": [day]})  # only now is today the past
+            waiting.append(day)
+            # One day more than the lag holds back: the oldest is known when the next day is
+            # predicted. Under a lag of 1 it is the day just guessed. Fewer are waiting only
+            # when the store holds too few days before the period, and then none is known yet.
+            if len(waiting) > held_back:
+                send(sandbox, {"op": "reveal", "days": [waiting.pop(0)]})
     assert sandbox.stdin is not None  # open_model_sandbox() opens it as a pipe
     sandbox.stdin.close()  # no more messages: the runner finishes and Docker removes the container
     sandbox.wait()
@@ -376,7 +431,9 @@ def bar(number) -> float:
     return 1 - FALSE_POSITIVE_BUDGET / number
 
 
-def compare(store_folder, champion_path, candidate_path, number, months, target) -> dict:
+def compare(
+    store_folder, champion_path, candidate_path, number, months, target, reveal_lag
+) -> dict:
     """Give the verdict on the validation period.
 
     An idea is kept only if its average miss is the lower one in at least bar(number) of the
@@ -398,6 +455,8 @@ def compare(store_folder, champion_path, candidate_path, number, months, target)
         The months of the validation period, oldest first.
     target : str
         The name of the column the models predict.
+    reveal_lag : int
+        The task's reveal lag, in days (daily_misses() above).
 
     Returns
     -------
@@ -410,8 +469,8 @@ def compare(store_folder, champion_path, candidate_path, number, months, target)
         "win_pct", the share of re-deals the idea won, and "bar_pct", the share it needed,
         both in %. "keep", the verdict.
     """
-    old = daily_misses(store_folder, champion_path, months, target)
-    new = daily_misses(store_folder, candidate_path, months, target)
+    old = daily_misses(store_folder, champion_path, months, target, reveal_lag)
+    new = daily_misses(store_folder, candidate_path, months, target, reveal_lag)
     share, must_win = win_share(old, new), bar(number)
     return {
         "champion_mae": round(float(old.mean()), 3),
@@ -424,7 +483,7 @@ def compare(store_folder, champion_path, candidate_path, number, months, target)
     }
 
 
-def practice(store_folder, champion_path, candidate_path, months, target) -> dict:
+def practice(store_folder, champion_path, candidate_path, months, target, reveal_lag) -> dict:
     """The same comparison on the practice period, with no bar and no verdict.
 
     The loop logs these numbers, so the ledger never depends on the ones the agent reports.
@@ -441,6 +500,8 @@ def practice(store_folder, champion_path, candidate_path, months, target) -> dic
         The months of the practice period, oldest first.
     target : str
         The name of the column the models predict.
+    reveal_lag : int
+        The task's reveal lag, in days (daily_misses() above).
 
     Returns
     -------
@@ -448,8 +509,8 @@ def practice(store_folder, champion_path, candidate_path, months, target) -> dic
         "champion_mae" and "candidate_mae", the two average misses in the task's unit, and
         "win_pct", the share of re-deals the idea won, in %.
     """
-    old = daily_misses(store_folder, champion_path, months, target)
-    new = daily_misses(store_folder, candidate_path, months, target)
+    old = daily_misses(store_folder, champion_path, months, target, reveal_lag)
+    new = daily_misses(store_folder, candidate_path, months, target, reveal_lag)
     return {
         "champion_mae": round(float(old.mean()), 3),
         "candidate_mae": round(float(new.mean()), 3),
@@ -517,20 +578,25 @@ if __name__ == "__main__":
         found = periods(asked.as_of, store.months(store_folder), **settings.lengths(task_settings))
     except ValueError as stop:
         sys.exit(str(stop))  # one line, as store.need() gives
-    target = task_settings["target"]
+    target, reveal_lag = task_settings["target"], task_settings["reveal_lag"]
     if asked.command == "score":
-        misses = daily_misses(store_folder, asked.path, found[asked.period], target)
+        misses = daily_misses(store_folder, asked.path, found[asked.period], target, reveal_lag)
         print(json.dumps({"period": asked.period, "mae": round(float(misses.mean()), 3)}))
     elif asked.command == "compare":
         judged = compare(
-            store_folder, asked.champion, asked.candidate, asked.number, found["val"], target
+            store_folder,
+            asked.champion,
+            asked.candidate,
+            asked.number,
+            found["val"],
+            target,
+            reveal_lag,
         )
         print(json.dumps(judged))
     elif asked.command == "practice":
-        print(
-            json.dumps(
-                practice(store_folder, asked.champion, asked.candidate, found["practice"], target)
-            )
+        measured = practice(
+            store_folder, asked.champion, asked.candidate, found["practice"], target, reveal_lag
         )
+        print(json.dumps(measured))
     elif asked.command == "periods":
         print(json.dumps({"as_of": asked.as_of, **found}))

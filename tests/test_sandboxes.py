@@ -115,7 +115,11 @@ def predict(state, history, today) -> float:
 )
 def test_an_honest_model_scores_as_before(code, old_score, task, tmp_path):
     misses = judge.daily_misses(
-        task.store, write_model(tmp_path, code), months_of(task, "val"), task.settings["target"]
+        task.store,
+        write_model(tmp_path, code),
+        months_of(task, "val"),
+        task.settings["target"],
+        task.settings["reveal_lag"],
     )
     assert round(float(misses.mean()), 3) == old_score
 
@@ -192,7 +196,13 @@ def predict(state, history, today) -> float:
 def test_a_cheat_is_stopped(code, task, tmp_path):
     cheat = write_model(tmp_path, code.replace(HOST_STORE, str(task.store)))
     with pytest.raises(RuntimeError):
-        judge.daily_misses(task.store, cheat, months_of(task, "val"), task.settings["target"])
+        judge.daily_misses(
+            task.store,
+            cheat,
+            months_of(task, "val"),
+            task.settings["target"],
+            task.settings["reveal_lag"],
+        )
 
 
 # --- The model sandbox: it starts with the months before the scored period, and no others ---

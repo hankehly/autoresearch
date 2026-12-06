@@ -5,9 +5,9 @@
   period. `python practice.py champion.py model.py` prints both average misses ({unit}) and
   the share of 10,000 reshuffles of the practice period's weeks that `model.py` wins.
 - `settings.json`: what `practice.py` knows about the task, written by the loop each turn.
-  `target` is the column a model predicts, `unit` the unit of the scores and
-  `practice_months` the practice period's length. Changing it changes only what
-  `practice.py` prints.
+  `target` is the column a model predicts, `unit` the unit of the scores,
+  `practice_months` the practice period's length and `reveal_lag` how many days before a
+  predicted day the model's history ends. Changing it changes only what `practice.py` prints.
 - `ledger.tsv`: every turn so far. Its numbers are practice numbers: after each turn the
   loop measures the idea against the champion itself, the way `practice.py` does
   (`practice_champion`, `practice`, `practice_wins`). From the judge's period it shows the
@@ -36,8 +36,10 @@
 
 ## How you're judged
 A judge you can't see runs model.py one month at a time over the {validation_months} months
-after your data ends, which you will never see. `fit()` gets every day before the month;
-`predict()` is then called once per day. The score is the average miss in {unit} (lower is better).
+after your data ends, which you will never see. `predict()` is called once per day, with
+the history up to {known_until} and no later day, whatever the column. `fit()` is called
+before each month's first day, with that day's history.
+The score is the average miss in {unit} (lower is better).
 
 Your change is kept only if it beats the current model in nearly all of 10,000
 reshuffles of the judge's {validation_weeks} weeks. The bar rises with every idea the judge tests: the

@@ -23,8 +23,8 @@ The lessons are meant to carry over to real problems like these.
 ## The loop in short
 - A task is a folder: the town is `tasks/town` (`docs/adr/0004`). Every command but
   `loop.py build` and the simulations needs `--task` and the folder. There is no default task.
-  A folder is a task when it has `task.toml`: its target column, unit and period lengths
-  (`settings.py`). It also holds its own `agent/` (its brief `program.md`, the champion
+  A folder is a task when it has `task.toml`: its target column, unit, period lengths and
+  reveal lag (`settings.py`). It also holds its own `agent/` (its brief `program.md`, the champion
   `model.py`, the agent's ledger), `state/`, `data/` and `scripts/` (the town's:
   `make_data.py`, `ingest.py`, `answer_key.py` and the two simulations). The top-level
   `agent/` holds what every task shares: `practice.py` and `rules.md`.
@@ -43,6 +43,9 @@ The lessons are meant to carry over to real problems like these.
   validation 12, practice 12), and training every earlier month. A ledger's lengths are
   fixed: the loop refuses others until `reset`. `loop.py advance` moves the date, by hand,
   between batches.
+- Reveal lag: a task's setting, in days. When a model predicts a day, the newest day in its
+  history is that many days before: the town's is 1, the TEPCO task's 2. The judge's walk,
+  the runner in the model sandbox and `practice.py` each follow it.
 - A task's data is reached only through `store.py`, whose functions are handed the store's folder. No sandbox is shown a month after the as-of
   date.
 - Keep rule: an idea must win at least 1 - 5% / (try count + 1) of 10,000 reshuffles of the
@@ -71,14 +74,14 @@ The lessons are meant to carry over to real problems like these.
   | A sandbox or the messages | `tests/test_sandboxes.py` | About 30 s |
   | `store.py`, `tasks/town/scripts/make_data.py` or `tasks/town/scripts/ingest.py` | `tests/test_store.py` | About 30 s |
   | How a task is named, `Task` in `loop.py`, either file of the brief, or an import in the framework | `tests/test_task.py` | About 10 s |
-  | `settings.py`, or a place that uses a setting: the target, the unit or a period length | `tests/test_settings.py` | About 1 min |
+  | `settings.py`, or a place that uses a setting: the target, the unit, a period length or the reveal lag | `tests/test_settings.py` | About 1 min |
   | `tasks/tepco/scripts/fetch.py` | `tests/test_tepco.py` | About 2 s, no network |
 
 - Copies that are kept in step by hand:
 
   | If you change | Change with it |
   |---|---|
-  | The judge's walk or reshuffle | `agent/practice.py` (tests compare the two) and `errors()` in `tasks/town/scripts/loop_sim.py` (no test compares them) |
+  | The judge's walk or reshuffle | `docker/model-sandbox/runner.py` and `agent/practice.py` (tests compare them) and `errors()` in `tasks/town/scripts/loop_sim.py` (no test compares it, and it walks under the town's reveal lag of 1 only) |
   | How the judge cuts a period into weeks (`weeks()`) | `whole_weeks()` in `loop.py`, which gives the brief its week count (`tests/test_periods.py` compares them) |
   | The numpy, pandas or pyarrow version | `pyproject.toml` and both sandbox Dockerfiles |
 

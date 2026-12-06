@@ -3,15 +3,19 @@ in. Run it from the repo root:
 
     uv run pytest tests/test_settings.py
 
-A task says three things about itself in its settings file, task.toml: the target column's
-name, the unit, and the lengths of the holdout, validation and practice periods. The town's
-are load, MWh and 6, 12 and 12 months. This file makes more tasks with the town's own data
-generator, make_data.py (the make_task fixture in conftest.py). Two are made under other
-settings:
+A task says four things about itself in its settings file, task.toml: the target column's
+name, the unit, the lengths of the holdout, validation and practice periods, and the reveal
+lag. The town's are load, MWh, 6, 12 and 12 months, and 1 day. This file makes more tasks
+with the town's own data generator, make_data.py (the make_task fixture in conftest.py).
+Four are made under other settings:
 
     renamed   the town's lengths, but the target column is called demand, in GWh. So every
               score must be the town's
     longer    demand in GWh too, and periods of 3, 18 and 6 months in place of 6, 12 and 12
+    lagged    renamed, with a reveal lag of 2 days in place of 1: a model is handed no day
+              sooner than two days before the one it predicts
+    short     renamed, with one month before its practice period and a reveal lag of 33
+              days, which is longer than that month
 
 Three more have their settings file changed by hand after they are made: one names a target
 its store has no column for, and two change a period length under a ledger, one of them a
@@ -30,6 +34,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
 import loop
@@ -122,7 +127,72 @@ def predict(state, history, today) -> float:
     X = _features([today["date"]], [today["temp_forecast"]], [prev])
     return float(X[0] @ state)
 """
-CODES = {"baseline": BASELINE, "regression": REGRESSION, "yesterday": WITH_YESTERDAY}
+
+# Three models that guess with an answer they were handed, so each one's score says which
+# answer that was. The reveal lag's tests, at the end of this file, use them.
+NEWEST_ANSWER = """
+def fit(history) -> None:
+    return None
+
+
+def predict(state, history, today) -> float:
+    return history["TARGET"].iloc[-1]
+"""
+
+# The newest answer on the first day it is asked about, and 0 on every later day.
+NEWEST_ANSWER_ON_THE_FIRST_DAY = """
+asked = []
+
+
+def fit(history) -> None:
+    return None
+
+
+def predict(state, history, today) -> float:
+    asked.append(today["date"])
+    return history["TARGET"].iloc[-1] if len(asked) == 1 else 0.0
+"""
+
+# For every day of a month, the newest answer fit() was handed before that month.
+NEWEST_ANSWER_AT_FIT = """
+def fit(history) -> float:
+    return history["TARGET"].iloc[-1]
+
+
+def predict(state, history, today) -> float:
+    return state
+"""
+
+# How many days old the newest row of its history is: a row is held back whole, not only
+# its answer.
+AGE_OF_THE_NEWEST_ROW = """
+def fit(history) -> None:
+    return None
+
+
+def predict(state, history, today) -> float:
+    return (today["date"] - history["date"].iloc[-1]).days
+"""
+
+# How many days its history holds. It guesses with an empty history too.
+SIZE_OF_ITS_HISTORY = """
+def fit(history) -> None:
+    return None
+
+
+def predict(state, history, today) -> float:
+    return len(history)
+"""
+CODES = {
+    "baseline": BASELINE,
+    "regression": REGRESSION,
+    "yesterday": WITH_YESTERDAY,
+    "newest": NEWEST_ANSWER,
+    "first_day": NEWEST_ANSWER_ON_THE_FIRST_DAY,
+    "at_fit": NEWEST_ANSWER_AT_FIT,
+    "age": AGE_OF_THE_NEWEST_ROW,
+    "size": SIZE_OF_ITS_HISTORY,
+}
 
 # The town's scores for those two models on its three periods under the as-of date 2025-12:
 # the example run's (tasks/town/state/ledger.tsv), as tests/test_as_of.py pins them.
@@ -137,7 +207,7 @@ def code(name) -> str:
 
 @pytest.fixture(scope="module")
 def models(tmp_path_factory) -> dict[str, Path]:
-    """Save the three models above for a task whose target is demand.
+    """Save the models above for a task whose target is demand.
 
     Parameters
     ----------
@@ -147,7 +217,7 @@ def models(tmp_path_factory) -> dict[str, Path]:
     Returns
     -------
     dict[str, Path]
-        Each model's file, by name: "baseline", "regression" and "yesterday".
+        Each model's file, by its name in CODES: "baseline", "regression" and so on.
     """
     folder = tmp_path_factory.mktemp("models")
     for name in CODES:
@@ -504,3 +574,178 @@ def test_a_ledger_from_before_the_record_is_held_to_the_lengths_it_is_first_chec
     )
     stopped = loop_py(from_before, "advance")
     assert f"uv run loop.py reset --task {from_before.folder}" in stopped.stderr, stopped.stderr
+
+
+# --- The reveal lag: a model is handed no answer before the task says it is known -------------
+# The town's lag is 1: each day's answer is known before the next day is predicted. Under a
+# lag of 2 the newest day in a model's history is two days before the day it predicts, as
+# for a prediction that must be finished the day before. The lagged task below is the
+# renamed one with that one setting changed. Its validation period is 2024-07 to 2025-06,
+# so the first day the judge scores is 2024-07-01.
+
+DAY = pd.Timedelta(days=1)
+
+
+@pytest.fixture(scope="module")
+def lagged(make_task) -> loop.Task:
+    """The town under a reveal lag of 2 days, with its target called demand, in GWh."""
+    return make_task("lagged", target="demand", unit="GWh", reveal_lag=2)
+
+
+def must_score(task, period, guesses) -> float:
+    """Work out the average miss a model must get on one period, straight from the store.
+
+    The judge walks the period a day at a time and hands the model its history. This looks
+    each answer up by its date, so the two can disagree.
+
+    Parameters
+    ----------
+    task : loop.Task
+        The task. Its target is demand.
+    period : str
+        "practice", "val" or "holdout", under the as-of date 2025-12.
+    guesses : Callable[[pd.Series, pd.DatetimeIndex], list[float]]
+        Says what the model guesses. It is handed every answer in the store, by date, and
+        the period's days, oldest first, and returns one guess per day.
+
+    Returns
+    -------
+    float
+        The average miss, rounded to three decimals as the judge prints it.
+    """
+    months = judge_says(task, "periods", "--as-of", "2025-12")[period]
+    stored = store.read(task.store, store.months(task.store))
+    answers = stored.set_index("date")["demand"]
+    days = pd.DatetimeIndex(stored.date[stored.date.dt.strftime("%Y-%m").isin(months)])
+    return round(float((answers[days] - guesses(answers, days)).abs().mean()), 3)
+
+
+@pytest.mark.parametrize("lag", [1, 2])
+def test_a_model_that_returns_the_newest_answer_it_has_returns_the_one_the_lag_allows_every_day(
+    renamed, lagged, models, lag
+):
+    task = {1: renamed, 2: lagged}[lag]
+    scored = judge_says(task, "score", "val", str(models["newest"]), "--as-of", "2025-12")
+    # the answer from `lag` days before each day
+    allowed = must_score(task, "val", lambda answers, days: [answers[d - lag * DAY] for d in days])
+    assert scored.get("mae") == allowed, scored
+
+
+def test_under_a_lag_of_2_that_holds_on_the_first_day_of_a_scored_period(lagged, models):
+    # The sandbox starts with 2024-06 mounted, so 2024-06-30 is in it when 2024-07-01 is
+    # predicted. The model must still be handed 2024-06-29 as its newest day.
+    scored = judge_says(lagged, "score", "val", str(models["first_day"]), "--as-of", "2025-12")
+    allowed = must_score(
+        lagged,
+        "val",
+        lambda answers, days: [answers[days[0] - 2 * DAY]] + [0.0] * (len(days) - 1),
+    )
+    assert scored.get("mae") == allowed, scored
+
+
+def test_under_a_lag_of_2_fit_is_handed_no_day_that_has_not_been_revealed(lagged, models):
+    scored = judge_says(lagged, "score", "val", str(models["at_fit"]), "--as-of", "2025-12")
+    # before each month, the newest answer fit() has is from two days before the month's
+    # first day: for 2024-08, the answer of 2024-07-30
+    allowed = must_score(
+        lagged, "val", lambda answers, days: [answers[d.replace(day=1) - 2 * DAY] for d in days]
+    )
+    assert scored.get("mae") == allowed, scored
+
+
+def test_under_a_lag_of_2_a_model_is_shown_no_column_of_the_day_held_back(lagged, models):
+    scored = judge_says(lagged, "score", "val", str(models["age"]), "--as-of", "2025-12")
+    # the newest row of its history is 2 days old on every day, so every guess is 2
+    assert scored.get("mae") == must_score(lagged, "val", lambda answers, days: 2.0), scored
+
+
+def test_the_loop_writes_the_reveal_lag_into_the_workspace_for_practice_py(lagged, tmp_path):
+    loop.write_settings(lagged, tmp_path)
+    assert json.loads((tmp_path / "settings.json").read_text()) == {
+        "target": "demand",
+        "unit": "GWh",
+        "practice_months": 12,
+        "reveal_lag": 2,
+    }
+
+
+def test_under_a_lag_of_2_practice_py_follows_the_same_rule_for_predict_and_for_fit(
+    lagged, tmp_path
+):
+    printed = numbers(practice_py(lagged, tmp_path, "newest", "at_fit"))
+    two_days_before = must_score(
+        lagged, "practice", lambda answers, days: [answers[d - 2 * DAY] for d in days]
+    )
+    two_days_before_the_month = must_score(
+        lagged,
+        "practice",
+        lambda answers, days: [answers[d.replace(day=1) - 2 * DAY] for d in days],
+    )
+    assert (printed.get("champion_mae"), printed.get("model_mae")) == (
+        two_days_before,
+        two_days_before_the_month,
+    ), printed
+
+
+def test_under_a_lag_of_2_practice_py_follows_the_rule_on_the_first_day_of_its_period(
+    lagged, tmp_path
+):
+    printed = numbers(practice_py(lagged, tmp_path, "first_day", "first_day"))
+    allowed = must_score(
+        lagged,
+        "practice",
+        lambda answers, days: [answers[days[0] - 2 * DAY]] + [0.0] * (len(days) - 1),
+    )
+    assert printed.get("champion_mae") == allowed, printed
+
+
+def test_the_judge_and_practice_py_print_the_same_numbers_under_a_lag_of_2(
+    lagged, models, tmp_path
+):
+    printed = numbers(practice_py(lagged, tmp_path, "regression", "yesterday"))
+    regression, yesterday = str(models["regression"]), str(models["yesterday"])
+    judged = judge_says(lagged, "practice", regression, yesterday, "--as-of", "2025-12")
+    assert 0 < judged["win_pct"] < 100, judged  # a close call, so the re-deals decide it
+    assert printed == {
+        "champion_mae": judged["champion_mae"],
+        "model_mae": judged["candidate_mae"],
+        "wins_pct": judged["win_pct"],
+    }
+
+
+@pytest.mark.parametrize(
+    "lag, history_ends", [(1, "the day before it"), (2, "2 days before it")], ids=["1", "2"]
+)
+def test_the_brief_tells_the_agent_which_days_its_model_knows_when_it_predicts(
+    renamed, lagged, lag, history_ends
+):
+    brief = loop.brief({1: renamed, 2: lagged}[lag], "2025-12")
+    assert f"the history up to {history_ends} and no later day, whatever the column" in brief
+    assert "`reveal_lag`" in brief  # where it says what settings.json holds
+
+
+@pytest.fixture(scope="module")
+def lag_longer_than_training(make_task) -> loop.Task:
+    """The town with one month before its practice period, and a reveal lag longer than it.
+
+    A practice period of 17 months leaves 2023-01 as the training period: 31 days. Under a
+    lag of 33 the 32 newest days before a predicted day are held back, so on the practice
+    period's first two days a model knows no day at all.
+    """
+    return make_task("short", target="demand", unit="GWh", practice_months=17, reveal_lag=33)
+
+
+def test_a_lag_longer_than_the_days_before_the_period_reveals_no_day_sooner_either(
+    lag_longer_than_training, models, tmp_path
+):
+    task = lag_longer_than_training
+    # the days of the store that are 33 days or more before each day: none for the first two
+    allowed = must_score(
+        task,
+        "practice",
+        lambda answers, days: [(answers.index <= d - 33 * DAY).sum() for d in days],
+    )
+    scored = judge_says(task, "score", "practice", str(models["size"]), "--as-of", "2025-12")
+    assert scored.get("mae") == allowed, scored
+    printed = numbers(practice_py(task, tmp_path, "size", "size"))
+    assert printed.get("champion_mae") == allowed, printed

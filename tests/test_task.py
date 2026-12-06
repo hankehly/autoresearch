@@ -89,18 +89,27 @@ def test_a_command_given_a_folder_that_is_not_there_stops_with_one_line_that_nam
 
 
 # --- A folder is a task when it has a settings file, task.toml, with every setting in it ----------
-# The town's settings, tasks/town/task.toml, with one setting left out or misspelt. Each
-# command is told a folder that holds nothing else, so the settings are the first thing it
-# could stop on.
+# The town's settings, tasks/town/task.toml, with one setting left out, misspelt or given a
+# value it cannot have. Each command is told a folder that holds nothing else, so the
+# settings are the first thing it could stop on.
 
 TOWNS_SETTINGS = (ROOT / "tasks" / "town" / "task.toml").read_text()
 BROKEN = {
     "a missing setting": (TOWNS_SETTINGS.replace('unit = "MWh"\n', ""), "unit"),
     "a misspelt setting": (TOWNS_SETTINGS.replace('unit = "MWh"', 'unti = "MWh"'), "unti"),
+    # the reveal lag counts days back from the predicted day: 0 would be the day's own answer
+    "a reveal lag below 1": (
+        TOWNS_SETTINGS.replace("reveal_lag = 1", "reveal_lag = 0"),
+        "reveal_lag",
+    ),
+    "a reveal lag that is not a whole number": (
+        TOWNS_SETTINGS.replace("reveal_lag = 1", "reveal_lag = 1.5"),
+        "reveal_lag",
+    ),
 }
 
 
-def test_the_towns_settings_are_load_in_mwh_and_periods_of_6_12_and_12_months():
+def test_the_towns_settings_are_load_in_mwh_periods_of_6_12_and_12_months_and_a_reveal_lag_of_1():
     # what the judge and the practice script had typed in before tasks had settings files
     assert settings.read(ROOT / "tasks" / "town") == {
         "target": "load",
@@ -108,6 +117,7 @@ def test_the_towns_settings_are_load_in_mwh_and_periods_of_6_12_and_12_months():
         "holdout_months": 6,
         "validation_months": 12,
         "practice_months": 12,
+        "reveal_lag": 1,
     }
 
 
@@ -126,11 +136,11 @@ def test_a_command_given_a_folder_with_no_settings_file_stops_with_one_line_that
 
 @names
 @pytest.mark.parametrize("broken", BROKEN, ids=list(BROKEN))
-def test_a_command_given_a_missing_or_misspelt_setting_stops_with_one_line_that_names_it(
+def test_a_command_given_a_missing_misspelt_or_impossible_setting_stops_with_one_line_that_names_it(
     command, broken, tmp_path
 ):
     text, name = BROKEN[broken]
-    assert text != TOWNS_SETTINGS  # the setting really was left out or misspelt
+    assert text != TOWNS_SETTINGS  # the setting really was left out, misspelt or changed
     (tmp_path / "task.toml").write_text(text)
     stopped = run(*command, "--task", str(tmp_path))
     assert stopped.returncode != 0
@@ -154,14 +164,24 @@ def test_build_is_the_one_command_of_the_loop_that_takes_no_task():
 #         practice_first='2023-07', practice_last='2024-06', practice_months=12,
 #         validation_months=12).encode()).hexdigest())"
 OLD_BRIEF_SHA256 = "5f4974f611f2aa19f929f9a57c39c9853e777e7ee8c238cd7bd4114037f5945a"
-# The one part that is new since: tasks got settings files, and the loop writes the ones
-# practice.py reads into the workspace (loop.write_settings()). The brief says what that file is.
+# Two parts are new since. Tasks got settings files, and the loop writes the ones practice.py
+# reads into the workspace (loop.write_settings()): the brief says what that file is.
 SETTINGS_JSON_BULLET = """\
 - `settings.json`: what `practice.py` knows about the task, written by the loop each turn.
-  `target` is the column a model predicts, `unit` the unit of the scores and
-  `practice_months` the practice period's length. Changing it changes only what
-  `practice.py` prints.
+  `target` is the column a model predicts, `unit` the unit of the scores,
+  `practice_months` the practice period's length and `reveal_lag` how many days before a
+  predicted day the model's history ends. Changing it changes only what `practice.py` prints.
 """
+# And tasks got a reveal lag, so the brief's sentence on what fit() and predict() are handed
+# became one that is right for any lag. For the town's lag of 1 it says the same thing.
+WHAT_A_MODEL_IS_HANDED = """\
+`predict()` is called once per day, with
+the history up to the day before it and no later day, whatever the column. `fit()` is called
+before each month's first day, with that day's history.
+"""
+WHAT_A_MODEL_WAS_HANDED = """\
+`fit()` gets every day before the month;
+`predict()` is then called once per day. """
 
 
 def test_the_towns_brief_with_the_loops_rules_put_in_is_the_brief_the_agent_always_had(
@@ -169,7 +189,9 @@ def test_the_towns_brief_with_the_loops_rules_put_in_is_the_brief_the_agent_alwa
 ):
     brief = loop.brief(task, "2025-12")  # the test file's task holds a copy of the town's brief
     assert brief.count(SETTINGS_JSON_BULLET) == 1
+    assert brief.count(WHAT_A_MODEL_IS_HANDED) == 1
     old = brief.replace(SETTINGS_JSON_BULLET, "")
+    old = old.replace(WHAT_A_MODEL_IS_HANDED, WHAT_A_MODEL_WAS_HANDED)
     assert hashlib.sha256(old.encode()).hexdigest() == OLD_BRIEF_SHA256
 
 

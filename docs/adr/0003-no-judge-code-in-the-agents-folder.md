@@ -15,9 +15,9 @@ Example: the reshuffle is three short functions, `weeks()`, `re_deals()` and `wi
 in `practice.py`, and the same rule again in `judge.py`. Since issue #32 the judge's third
 function is in two parts, `re_dealt_gains()` and `win_share()`, because the margin of error
 reads the same re-deals. The agent's copy gets no margin of error and was left as it was.
-Four tests score the same models both ways and compare the numbers (two in `tests/test_loop.py`, one in
-`tests/test_as_of.py` after an advance, and one in `tests/test_settings.py` under settings
-other than the town's), so a copy that drifts fails a test.
+Five tests score the same models both ways and compare the numbers (two in `tests/test_loop.py`, one in
+`tests/test_as_of.py` after an advance, and two in `tests/test_settings.py` under settings
+other than the town's: other period lengths, and a reveal lag of 2), so a copy that drifts fails a test.
 
 ## Considered options
 
@@ -36,8 +36,8 @@ other than the town's), so a copy that drifts fails a test.
   `docker/model-sandbox/runner.py`) and `agent/practice.py`. The tests above fail if only one
   is changed.
 - The task's settings reach `practice.py` as values, never as code: each turn the loop
-  writes the three it needs (the target column, the unit and the practice period's length)
-  into the workspace as `settings.json`, and `practice.py` reads them. The agent may change
+  writes the four it needs (the target column, the unit, the practice period's length and
+  the reveal lag) into the workspace as `settings.json`, and `practice.py` reads them. The agent may change
   that file, but nothing recorded depends on it. Until tasks had settings files (issue #31),
   the practice period's length was typed into both files (`PRACTICE_MONTHS`) for the same
   reason.

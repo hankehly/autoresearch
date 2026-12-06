@@ -11,9 +11,9 @@ the Tokyo area, from published files. So far it has its settings and its data st
 
     tasks/      one folder per task
       town/     the made-up town:
-        task.toml  the task's settings: the target column (load), its unit (MWh) and the
+        task.toml  the task's settings: the target column (load), its unit (MWh), the
                    lengths of the holdout, validation and practice periods (6, 12 and 12
-                   months). A folder is a task when it has one
+                   months) and the reveal lag (1 day). A folder is a task when it has one
         agent/  what this task's agent is shown: program.md (the town's brief: what is
                 predicted, and with what data), model.py (the champion), ledger.tsv (the
                 agent's copy of the ledger)
@@ -40,8 +40,8 @@ the Tokyo area, from published files. So far it has its settings and its data st
                                  batches with advances, and checks every keep against the truth
                   bundle_sim.py  tests whether small changes add up when submitted together
       tepco/    each day's peak electricity demand in the Tokyo area. So far:
-        task.toml  its settings: the target column (peak), its unit (GW) and periods of
-                   6, 12 and 12 months
+        task.toml  its settings: the target column (peak), its unit (GW), periods of
+                   6, 12 and 12 months and a reveal lag of 2 days
         README.md  how its store is built, what each column holds and where the data
                    comes from
         data/   not in git; `uv run tasks/tepco/scripts/fetch.py --task tasks/tepco` builds it:
@@ -87,8 +87,10 @@ the Tokyo area, from published files. So far it has its settings and its data st
                                    imports nothing from a task (about 10 seconds)
                 test_settings.py   proves the settings reach every place: the town under
                                    another target name scores as the town, the judge and
-                                   practice.py agree under other lengths, and the loop
-                                   refuses a ledger's changed lengths (about 1 minute)
+                                   practice.py agree under other lengths, the loop refuses
+                                   a ledger's changed lengths, and under a reveal lag of 2
+                                   a model is handed no day sooner than two days before
+                                   the one it predicts (about 1 minute)
                 test_periods.py    proves the judge counts the periods back from the as-of date
                                    it is told, for the town's lengths and others, from dates
                                    typed into the test (under a second; it passes with Docker
@@ -141,6 +143,18 @@ The agent has the training and practice periods. It never sees the validation pe
 the judge decides what is kept, and the holdout period is scored once, at the end. The
 three lengths are the task's settings, in its `task.toml`: the table shows the town's. They
 stay fixed for a ledger: to change them, `loop.py reset` and start again.
+
+A task also says when a day's answer is known, with its reveal lag, in days. When a model
+predicts a day, the newest day in its history is that many days before.
+
+| Reveal lag | Predicting 2026-12-09, the model's history ends | Fits |
+|---|---|---|
+| 1, the town's | 2026-12-08 | A prediction made once the day before is over |
+| 2, the TEPCO task's | 2026-12-07 | A prediction finished during the day before, whose own answer does not exist yet |
+
+The judge, the model sandbox and `practice.py` all follow it. A judge that reveals a day too
+soon flatters every idea built on recent answers: the town's 7-day average misses by 5.78
+MWh on the validation period under a lag of 1, and by 6.02 under a lag of 2.
 
 The judge never reads `state/as_of.txt`. `loop.py` reads it and tells the judge the date with
 every question, and so does a person who runs the judge by hand: every command but `bar`
@@ -432,7 +446,8 @@ Isolation, not instructions, keeps the agent's code away from the answers:
 - **The model sandbox** is where the judge runs `model.py`: a container with no internet, no
   writable files, and nothing from your Mac except `model.py` itself and the month folders
   before the first scored month, all read-only. The judge sends it messages, one line of
-  JSON at a time, and reveals each day's load only after the model has guessed it.
+  JSON at a time, and reveals each day's load only after the model has guessed it, or
+  later still if the task's reveal lag is above 1.
 
 The months a sandbox can see are exactly the month folders mounted into it. A month that
 isn't mounted isn't there to be read, whatever the code inside tries.
