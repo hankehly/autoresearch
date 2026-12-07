@@ -63,9 +63,9 @@ the older number back.
    | 12 batches, reset the count | 0.60 / 0.60 | 0.43 / 0.53 | +0.25 / +0.01 | +0.21 / 0 | 99.70% |
    | 12 batches, tries fade (the loop's rule) | 0.10 / 0.03 | 0.10 / 0.07 | +0.22 / 0 | +0.18 / 0 | 99.95% |
 
-   MAE reductions and confidence levels are without retries. A retry tries again, as it was,
-   an idea thrown away under an older as-of date: 3 turns in 10 after each advance, the idea
-   picked at random.
+   MAE reductions and confidence levels are without retries. A retry tries again, as it
+   was, an idea thrown away under an older as-of date: 3 turns in 10 after each advance,
+   the idea picked at random.
    - Fading kept about one false positive in ten runs: far under one per 300 ideas, and
      about as many as never forgetting a try. It kept one more in the 120 runs of each: an
      idea with a win share of 99.94%, enough as number 74 (confidence level 99.93%) and not

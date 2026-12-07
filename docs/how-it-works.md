@@ -300,10 +300,9 @@ cited by number are in `docs/findings.md`.
   idea is 0.109 MWh, 2.8 times as big. To keep an MAE reduction that size the validation period
   would have to be about 2.8 x 2.8 = 8 times as long. That is worked out, not measured.
 
-  The margin is read off one validation period, so it is rough itself. For these three ideas
-  the MAE reductions of the bootstrap resamples spread by 0.053, 0.009 and 0.045 MWh
-  (standard deviations), where 100 made-up towns gave 0.039, 0.011 and 0.028 to 0.034 (issue
-  #25).
+  The margin is read off one validation period, so it is rough itself. For these three
+  ideas the MAE reductions of the bootstrap resamples spread by 0.053, 0.009 and 0.045 MWh
+  (standard deviations), where 100 made-up towns gave 0.039, 0.011 and 0.028 to 0.034 (issue #25).
 
   The margin of error is validation information. It goes to the full ledger's `margin`
   column and to the terminal, and never to the agent's ledger or a turn's workspace. The

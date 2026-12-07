@@ -10,45 +10,59 @@ the Tokyo area, from published files. It is set up and its baseline is scored, a
 batch has been run on it yet (`tasks/tepco/README.md`).
 
     tasks/      one folder per task
-      town/     the made-up town: task.toml  the task's settings: the target column (load),
-      its unit (MWh), the lengths of the holdout, validation and practice periods (6, 12 and
-      12 months) and the reveal lag (1 day). A folder is a task when it has one agent/  what
-      this task's agent is shown: program.md (the town's brief: what is predicted, and with
-      what data), model.py (the champion), ledger.tsv (the agent's copy of the ledger)
-      state/  what the loop writes as the research runs: as_of.txt   the as-of date: one
-      month, the last one the research may use. Only `loop.py` reads it, and only `loop.py
-      advance` and `loop.py reset` write it ledger.tsv  the full ledger, validation MAEs
-      included; the agent never sees it period_lengths.json  the period lengths the ledger
-      was started under. The loop refuses other lengths until `loop.py reset` history/
-      every model the agent wrote, plus Claude Code's whole response for the turn (the reply
-      and the cost, or the errors if the run failed) data/   not in git; `uv run
-      tasks/town/scripts/make_data.py --task tasks/town` builds it: store/   the data store:
-      one folder per month, month=2023-01/part.parquet (date, temp_forecast, load). Each
-      sandbox is shown some of these folders, read-only, and those are the only months it
-      can see future/  a pretend future, 2023-01 to 2042-12, that only ingest.py reads
-      scripts/  the town's own programs, outside the main loop. They may import the
-      framework; the framework imports nothing from a task: make_data.py   rebuilds the fake
-      town (seeded, so you get the same data) ingest.py      lets time pass: moves months
-      from the pretend future into the store answer_key.py  the recipe that made the data,
-      as a model: about the best possible MAE loop_sim.py    simulates whole batches of 300
-      ideas, in one batch or over 12 batches with advances, and checks every keep against
-      the truth bundle_sim.py  tests whether small changes add up when submitted together
-      tepco/    each day's peak electricity demand in the Tokyo area: task.toml  its
-      settings: the target column (peak), its unit (GW), periods of 6, 12 and 12 months and
-      a reveal lag of 2 days README.md  how its store is built, what each column holds,
-      where the data comes from, and its first results agent/  what this task's agent is
-      shown: program.md  the task's brief model.py    the champion: the baseline, the
-      average of the last 7 peaks a model knows, until an idea is kept state/  as_of.txt,
-      the as-of date. The record starts empty: the loop writes the ledgers and history/ with
-      the first turn data/   not in git; `uv run tasks/tepco/scripts/fetch.py --task
-      tasks/tepco` builds it: store/      the data store, month=2021-04/part.parquet onward
-      (date, peak, three forecast temperatures, holiday) reference/  TEPCO's own forecast of
-      each day's peak, kept outside the store so that no sandbox is shown it downloads/  the
-      files as they were downloaded, so none is asked for twice scripts/ fetch.py
-      downloads TEPCO's hourly values, Open-Meteo's earlier forecasts and the list of public
-      holidays, and adds every whole month the store lacks check.py   the by-hand check:
-      checks the store, measures the champion's MAE on the practice and validation periods,
-      and prints the MAE of TEPCO's own forecast on the same days
+      town/     the made-up town:
+        task.toml  the task's settings: the target column (load), its unit (MWh), the
+                   lengths of the holdout, validation and practice periods (6, 12 and 12
+                   months) and the reveal lag (1 day). A folder is a task when it has one
+        agent/  what this task's agent is shown: program.md (the town's brief: what is
+                predicted, and with what data), model.py (the champion), ledger.tsv (the
+                agent's copy of the ledger)
+        state/  what the loop writes as the research runs:
+                as_of.txt   the as-of date: one month, the last one the research may use. Only
+                            `loop.py` reads it, and only `loop.py advance` and `loop.py reset`
+                            write it
+                ledger.tsv  the full ledger, validation MAEs included; the agent never sees it
+                period_lengths.json  the period lengths the ledger was started under. The
+                            loop refuses other lengths until `loop.py reset`
+                history/    every model the agent wrote, plus Claude Code's whole response for
+                            the turn (the reply and the cost, or the errors if the run failed)
+        data/   not in git; `uv run tasks/town/scripts/make_data.py --task tasks/town` builds it:
+                store/   the data store: one folder per month, month=2023-01/part.parquet
+                         (date, temp_forecast, load). Each sandbox is shown some of these
+                         folders, read-only, and those are the only months it can see
+                future/  a pretend future, 2023-01 to 2042-12, that only ingest.py reads
+        scripts/  the town's own programs, outside the main loop. They may import the
+                  framework; the framework imports nothing from a task:
+                  make_data.py   rebuilds the fake town (seeded, so you get the same data)
+                  ingest.py      lets time pass: moves months from the pretend future into the store
+                  answer_key.py  the recipe that made the data, as a model: about the best possible MAE
+                  loop_sim.py    simulates whole batches of 300 ideas, in one batch or over 12
+                                 batches with advances, and checks every keep against the truth
+                  bundle_sim.py  tests whether small changes add up when submitted together
+      tepco/    each day's peak electricity demand in the Tokyo area:
+        task.toml  its settings: the target column (peak), its unit (GW), periods of
+                   6, 12 and 12 months and a reveal lag of 2 days
+        README.md  how its store is built, what each column holds, where the data
+                   comes from, and its first results
+        agent/  what this task's agent is shown:
+                  program.md  the task's brief
+                  model.py    the champion: the baseline, the average of the last 7
+                              peaks a model knows, until an idea is kept
+        state/  as_of.txt, the as-of date. The record starts empty: the loop writes
+                the ledgers and history/ with the first turn
+        data/   not in git; `uv run tasks/tepco/scripts/fetch.py --task tasks/tepco` builds it:
+                store/      the data store, month=2021-04/part.parquet onward (date, peak,
+                            three forecast temperatures, holiday)
+                reference/  TEPCO's own forecast of each day's peak, kept outside the
+                            store so that no sandbox is shown it
+                downloads/  the files as they were downloaded, so none is asked for twice
+        scripts/
+                  fetch.py   downloads TEPCO's hourly values, Open-Meteo's earlier
+                             forecasts and the list of public holidays, and adds every
+                             whole month the store lacks
+                  check.py   the by-hand check: checks the store, measures the champion's
+                             MAE on the practice and validation periods, and prints the
+                             MAE of TEPCO's own forecast on the same days
     agent/      what every task's agent is shown: practice.py (measures a change on the practice
                 period, and shows a crash) and rules.md (the loop's rules: the agent's files,
                 how it is judged, the steps of a turn). Each turn the loop puts the rules
@@ -73,37 +87,43 @@ batch has been run on it yet (`tasks/tepco/README.md`).
                                the months up to the end of the practice period
                 agent-proxy    the agent sandbox's only way out: it lets through Claude's API alone
     tests/      the tests (pytest). `uv run pytest` runs them all, in about 3.5 minutes:
-                conftest.py        what the test files share: the Docker images, and for
-                each test file a temporary task folder with its own data store and as-of
-                date, so tasks/town is never touched test_task.py       proves every command
-                stops if it is told no task or a broken settings file, that the two files of
-                the brief make the brief the agent always had, and that the framework
-                imports nothing from a task (about 10 seconds) test_settings.py   proves the
-                settings reach every place: the town under another target name gets the
-                town's MAE, the judge and practice.py agree under other lengths, the loop
-                refuses a ledger's changed lengths, and under a reveal lag of 2 a model is
-                handed no day sooner than two days before the one it predicts, and finds
-                none in its files (about 1.5 minutes) test_periods.py    proves the judge
-                counts the periods back from the as-of date it is told, for the town's
-                lengths and others, from dates typed into the test (under a second; it
-                passes with Docker stopped) test_margin.py     proves an idea is kept
-                exactly when its MAE reduction is bigger than its margin of error, from
-                errors made up in the test (about a second; it passes with Docker stopped)
+                conftest.py        what the test files share: the Docker images, and for each test
+                                   file a temporary task folder with its own data store and
+                                   as-of date, so tasks/town is never touched
+                test_task.py       proves every command stops if it is told no task or a
+                                   broken settings file, that the two files of the brief make
+                                   the brief the agent always had, and that the framework
+                                   imports nothing from a task (about 10 seconds)
+                test_settings.py   proves the settings reach every place: the town under
+                                   another target name gets the town's MAE, the judge and
+                                   practice.py agree under other lengths, the loop refuses
+                                   a ledger's changed lengths, and under a reveal lag of 2
+                                   a model is handed no day sooner than two days before
+                                   the one it predicts, and finds none in its files
+                                   (about 1.5 minutes)
+                test_periods.py    proves the judge counts the periods back from the as-of date
+                                   it is told, for the town's lengths and others, from dates
+                                   typed into the test (under a second; it passes with Docker
+                                   stopped)
+                test_margin.py     proves an idea is kept exactly when its MAE reduction is
+                                   bigger than its margin of error, from errors made up in the
+                                   test (about a second; it passes with Docker stopped)
                 test_sandboxes.py  proves the isolation holds (about 30 seconds)
-                test_ledger.py     proves the ledger's rules from rows typed into the test:
-                what each verdict means, and that old tries count for less after an advance
-                (under a second; it passes with Docker stopped) test_loop.py       proves
-                each kind of turn is logged as promised (about 1 minute) test_as_of.py
-                proves the periods follow the as-of date, that an advance moves them, and
-                that no date is written into the code (about 1 minute) test_store.py
-                proves the store holds the same days as ever, and that only ingest.py adds
-                months (about 30 seconds) test_size.py       measures a model's MAE on a
-                20-year, 303-column store (about 30 seconds) test_pins.py       proves the
-                Mac and both sandboxes install the same numpy, pandas and pyarrow (under a
-                second) test_tepco.py      proves the TEPCO task's fetch script reads
-                TEPCO's two file layouts and builds its store a whole month at a time, from
-                made-up files with no network, and that its check refuses a store with a day
-                missing (about 2 seconds)
+                test_ledger.py     proves the ledger's rules from rows typed into the test: what
+                                   each verdict means, and that old tries count for less after
+                                   an advance (under a second; it passes with Docker stopped)
+                test_loop.py       proves each kind of turn is logged as promised (about 1 minute)
+                test_as_of.py      proves the periods follow the as-of date, that an advance
+                                   moves them, and that no date is written into the code (about 1 minute)
+                test_store.py      proves the store holds the same days as ever, and that only
+                                   ingest.py adds months (about 30 seconds)
+                test_size.py       measures a model's MAE on a 20-year, 303-column store (about 30 seconds)
+                test_pins.py       proves the Mac and both sandboxes install the same numpy,
+                                   pandas and pyarrow (under a second)
+                test_tepco.py      proves the TEPCO task's fetch script reads TEPCO's two
+                                   file layouts and builds its store a whole month at a
+                                   time, from made-up files with no network, and that its
+                                   check refuses a store with a day missing (about 2 seconds)
     .github/    GitHub runs the tests and the code checks on every pull request and every push to main
     docs/       the diagrams below; the notes CLAUDE.md points to (how-it-works.md,
                 findings.md, open-threads.md, working-notes.md, research.md); and adr/:
@@ -323,9 +343,8 @@ confidence level the next idea must reach (see "The keep rule").
 how much the MAE on the scored year fell; "truth" is how much the true MAE fell (100
 parallel towns).
 
-                                      starting from turn 2's model          starting from
-                                      the best model false positives   ledger   truth
-                                      false positives   ledger   truth
+                                      starting from turn 2's model          starting from the best model
+                                      false positives   ledger   truth      false positives   ledger   truth
     old loop                          9.3               +0.45    +0.22      12.2              +0.21    -0.03
     hide answers only                 0.7               +0.30    +0.23      2.0               +0.07    -0.01
     multiple-testing correction only  0.6               +0.22    +0.17      0                 0        0

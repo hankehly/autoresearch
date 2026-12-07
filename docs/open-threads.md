@@ -39,13 +39,11 @@ What is undecided or unproven. The findings cited by number are in `docs/finding
   - Whether 12 months of validation are enough. For an MAE reduction of about 0.04 GW they are not
     (finding 10), and the store has too few months for a period long enough to certify it.
   - Whether the confidence level is too strict. Finding 10: a lower one would have kept one
-    more idea
-    at most, worth about 0.04 GW. Decide a rule by simulation, not by picking one that
-    keeps a known near-miss: that would choose the rule on the validation period.
+    more idea at most, worth about 0.04 GW. Decide a rule by simulation, not by picking one
+    that keeps a known near-miss: that would choose the rule on the validation period.
   - The agent submits only when its practice win share reaches the judge's confidence level,
-    which the
-    brief does not ask (finding 10). The record backs it on three cases. Unproven whether
-    ideas that win 90% to 99% on practice ever clear the judge.
+    which the brief does not ask (finding 10). The record backs it on three cases. Unproven
+    whether ideas that win 90% to 99% on practice ever clear the judge.
   - Whether its ledgers and history go into git once a batch has run. The town's do, and
     this repo is public.
   - TEPCO's and the Cabinet Office's terms of use have not been read.
