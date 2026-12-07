@@ -10,13 +10,15 @@ Each turn:
      It finishes with a structured reply: its idea, a lesson, its practice numbers, submit or not
   3. only model.py comes back, and the loop measures it against the champion on the practice
      period itself (the judge does the measuring, in the model sandbox)
-  4. if the agent submitted it and it won enough of the practice reshuffles (SUBMIT_PCT),
-     the judge compares it with the champion on the validation period, with a bar that
-     rises with the try count (see try_count() in ledger.py, and judge.py)
+  4. if the agent submitted it and its win share on the practice period reached SUBMIT_PCT,
+     the judge compares it with the champion on the validation period, at a confidence
+     level that rises with the try count, a multiple-testing correction (see try_count() in
+     ledger.py, and judge.py)
   5. keep it (new champion) or throw it away, and write the verdict into both ledgers
      (ledger.py knows their formats and what each verdict means). One more line is printed
-     for a judged idea, "Gain 0.068 ± 0.141 MWh at the 99.69% bar: thrown away": the gain,
-     and its margin of error, which is how much of the gain could be chance at that bar
+     for a judged idea, "MAE reduction 0.068 ± 0.141 MWh at a 99.69% confidence level:
+     thrown away": the MAE reduction, and its margin of error, which is how much of it could
+     be chance at that confidence level
 
     uv run loop.py run 5 --task tasks/town     # five more turns (continues from the ledger)
     uv run loop.py advance --task tasks/town   # by hand, between batches: move the as-of date to the store's newest month
@@ -187,12 +189,13 @@ REPLY_SCHEMA = {
     "additionalProperties": False,
 }
 
-# An idea goes to the judge only if it wins at least this share (in %) of the practice
-# reshuffles, by the loop's own measurement. The agent is told the same: the loop writes the
-# number on top of the agent's ledger, and step 4 of the brief points there.
-# Winning 90% of reshuffles means the gain is about 0.8 times its margin of error at a 95%
-# bar, whatever the units. That margin is 1.645 standard deviations of a measured gain: in
-# the town, where it is about 0.08 MWh, the gain is about 0.064 MWh. So the same setting fits
+# An idea goes to the judge only if its win share (in %) over the practice bootstrap
+# resamples reaches this, by the loop's own measurement. The agent is told the same: the loop
+# writes the number on top of the agent's ledger, and step 4 of the brief points there.
+# A win share of 90% means the MAE reduction is about 0.8 times its margin of error at a 95%
+# confidence level, whatever the units. That margin is 1.645 standard deviations of a
+# measured MAE reduction: in the town, where it is about 0.08 MWh, the MAE reduction is about
+# 0.064 MWh. So the same setting fits
 # a noisier or a quieter problem without retuning.
 SUBMIT_PCT = 90
 
@@ -397,7 +400,7 @@ def agent_months(task, as_of) -> list[str]:
 
 
 def whole_weeks(months) -> int:
-    """Count the whole weeks in some months: the 7-day blocks the judge re-deals.
+    """Count the whole weeks in some months: the 7-day blocks the judge's bootstrap resamples draw from.
 
     weeks() in judge.py numbers the blocks, and gives the days left over to the last one.
 
@@ -452,7 +455,7 @@ def brief(task, as_of) -> str:
     str
         The text of the two files as one, with each {name} replaced: the first and last
         month of the agent's data and of the practice period, the lengths of the practice
-        and validation periods in months, the weeks the judge re-deals, the unit, and the
+        and validation periods in months, the weeks the judge's bootstrap resamples draw from, the unit, and the
         newest day a model knows when it predicts one (known_until()).
 
     Raises
@@ -680,8 +683,9 @@ def log(task, turn, as_of, idea, verdict, **cells) -> None:
     row = ledger.add(task.ledger, turn, as_of, idea, verdict, **cells)
     unit = task.settings["unit"]
     print(
-        f"turn {turn}: {row['idea']} | practice {row['practice_champion']} -> {row['practice']} {unit}, won {row['practice_wins']}%"
-        f" | validation MAE {row['val_mae']} {unit}, won {row['win_pct']}% (needed {row['bar_pct']}%) | {verdict}",
+        f"turn {turn}: {row['idea']} | practice MAE {row['practice_champion']} -> {row['practice']} {unit},"
+        f" win share {row['practice_wins']}% | validation MAE {row['val_mae']} {unit},"
+        f" win share {row['win_pct']}% (confidence level {row['bar_pct']}%) | {verdict}",
         flush=True,
     )
     count = try_count(task, as_of)
@@ -707,7 +711,7 @@ def champion_scores(task, as_of) -> dict[str, float]:
     Returns
     -------
     dict[str, float]
-        Its average miss on each, in the task's unit: {"practice": ..., "val": ...}.
+        Its MAE on each, in the task's unit: {"practice": ..., "val": ...}.
 
     Raises
     ------
@@ -860,12 +864,13 @@ def turn(task, t, agent, judge) -> None:
         margin=judged["margin"],  # to the full ledger only, like the three above it
         **row,
     )
-    # How close the idea came: it is kept exactly when its gain is bigger than its margin of
-    # error, which is how much of the gain could be chance at this bar (margin_of_error() in
-    # judge.py). If good ideas keep losing to their margins, the validation period is too short.
+    # How close the idea came: it is kept exactly when its MAE reduction is bigger than its
+    # margin of error, which is how much of it could be chance at this confidence level
+    # (margin_of_error() in judge.py). If good ideas keep losing to their margins, the
+    # validation period is too short.
     print(
-        f"Gain {judged['gain']:.3f} ± {judged['margin']:.3f} {task.settings['unit']}"
-        f" at the {judged['bar_pct']}% bar: {verdict}",
+        f"MAE reduction {judged['gain']:.3f} ± {judged['margin']:.3f} {task.settings['unit']}"
+        f" at a {judged['bar_pct']}% confidence level: {verdict}",
         flush=True,
     )
 
@@ -974,7 +979,7 @@ def holdout(task) -> None:
         f"as-of date {as_of}: validation is {found['val'][0]} to {found['val'][-1]}, "
         f"holdout is {found['holdout'][0]} to {found['holdout'][-1]}"
     )
-    print(f"{'model, average miss in ' + task.settings['unit']:<58}{'val':>6}{'holdout':>9}")
+    print(f"{'model, MAE in ' + task.settings['unit']:<58}{'val':>6}{'holdout':>9}")
     for r in ledger.champions(ledger.read(task.ledger)):
         model = task.history / f"turn_{r['turn']}.py"
         val_mae, holdout_mae = (

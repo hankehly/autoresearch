@@ -12,11 +12,11 @@ It does three things:
 
     1. checks the store: every month from its first to its last is there, each month
        folder holds one row for each of its days, and no cell is empty
-    2. scores the champion, the task's agent/model.py, on the practice and validation
-       periods under the task's as-of date. The judge does the scoring, in the model
-       sandbox, as it does for a turn. Until an idea is kept, the champion is the baseline
-    3. prints, beside each score, the average miss of TEPCO's own forecast of the peak on
-       the same days
+    2. measures the MAE of the champion, the task's agent/model.py, on the practice and
+       validation periods under the task's as-of date. The judge does the measuring, in the
+       model sandbox, as it does for a turn. Until an idea is kept, the champion is the
+       baseline
+    3. prints, beside each MAE, the MAE of TEPCO's own forecast of the peak on the same days
 
 TEPCO's forecast is the task's reference: what a professional forecast achieves. It is read
 here from data/reference/, beside the store and outside it, so no sandbox is ever shown it
@@ -119,8 +119,8 @@ def reference_miss(named, months, target) -> float | None:
     Returns
     -------
     float or None
-        The average miss in GW over every day of those months: the score a model would get
-        if its guess were TEPCO's forecast. None if the forecast does not cover them all: it
+        The MAE in GW over every day of those months: the MAE a model would get if its
+        guess were TEPCO's forecast. None if the forecast does not cover them all: it
         exists from 2022-04 only.
 
     Raises
@@ -169,7 +169,7 @@ if __name__ == "__main__":
     scores = loop.champion_scores(task, as_of)
 
     # 3. TEPCO's forecast, on the same days
-    print(f"As-of date {as_of}. Average miss in {unit}, lower is better:")
+    print(f"As-of date {as_of}. MAE in {unit}, lower is better:")
     print(f"{'period':<12}{'months':<20}{'days':>5}{'champion':>10}{'TEPCO forecast':>16}")
     month_of = days["date"].dt.strftime("%Y-%m")
     for name, period in [("practice", "practice"), ("validation", "val")]:

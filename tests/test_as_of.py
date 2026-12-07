@@ -822,8 +822,8 @@ def test_agents_copy_the_top_lines_give_the_champions_new_practice_score_and_a_t
     # turn 1's try was judged on 2024-07 to 2025-06. Six of those twelve months are still in the
     # validation period, so it counts 6/12. The advance itself is not a try
     assert advanced_to_2026_06["agent_ledger"][:2] == [
-        "# Champion: turn 1, practice 2.97 MWh",
-        "# Try count: 0.50. The next idea must win 96.67% of the judge's reshuffles.",
+        "# Champion: turn 1, practice MAE 2.97 MWh",
+        "# Try count: 0.50. Confidence level for the next idea: a win share of 96.67% over the judge's bootstrap resamples.",
     ]
 
 
@@ -1045,7 +1045,7 @@ def test_its_row_holds_the_champions_scores_on_the_periods_one_month_on(advanced
 
 
 def test_agents_copy_the_top_line_follows_the_newest_advance(advanced_to_2026_07):
-    assert advanced_to_2026_07["agent_ledger_top"] == "# Champion: turn 1, practice 2.917 MWh"
+    assert advanced_to_2026_07["agent_ledger_top"] == "# Champion: turn 1, practice MAE 2.917 MWh"
 
 
 def test_a_turn_under_2026_07_the_same_idea_now_wins_95_17_pct_on_practice_so_it_is_judged(
@@ -1064,7 +1064,7 @@ def test_a_turn_under_2026_07_the_same_idea_now_wins_95_17_pct_on_practice_so_it
 
 def test_turn_1s_try_counts_5_12_by_then_so_the_bar_is_96_47_pct(advanced_to_2026_07):
     # seven of its twelve validation months have left, so the idea is judged as number 1 + 5/12
-    # and must win 1 - 5% / 1.4167 = 96.47% of the reshuffles
+    # and must reach a win share of 1 - 5% / 1.4167 = 96.47%
     assert cells(advanced_to_2026_07["row"], *VALIDATION) == ["2.812", "44.65", "96.47"]
 
 

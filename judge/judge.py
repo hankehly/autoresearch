@@ -12,9 +12,9 @@ too (daily_misses() below). A day a model may not know yet is never in its sandb
     uv run judge/judge.py score val     model.py --as-of MONTH --task TASK           # the validation period: what the agent is graded on
     uv run judge/judge.py score holdout model.py --as-of MONTH --task TASK           # the holdout period: scored once, at the end
     uv run judge/judge.py compare champion.py candidate.py 12 --as-of MONTH --task TASK  # keep or throw away the idea judged as number 12 (validation only)
-    uv run judge/judge.py practice champion.py candidate.py --as-of MONTH --task TASK    # the same comparison on the practice period, with no bar
+    uv run judge/judge.py practice champion.py candidate.py --as-of MONTH --task TASK    # the same comparison on the practice period, with no confidence level
     uv run judge/judge.py periods --as-of MONTH --task TASK                          # the months of each period
-    uv run judge/judge.py bar 12 --task TASK                                         # the share of reshuffles the idea judged as number 12 must win
+    uv run judge/judge.py bar 12 --task TASK                                         # the confidence level the idea judged as number 12 must reach
 
 TASK is the task's folder, for example tasks/town. Every command needs it: there is no
 default task. The judge looks up two things in it: its settings (task.toml, read by
@@ -30,8 +30,8 @@ before it writes that date anywhere.
 
 An idea's number is the try count plus one. The loop works out the try count from the ledger
 (try_count() in ledger.py), and a try counts for less as the months it was judged on leave
-the validation period. So the number need not be whole: `bar 8.33` is the bar after 8 tries and a
-one-month advance.
+the validation period. So the number need not be whole: `bar 8.33` is the confidence level after
+8 tries and a one-month advance.
 
 No period is written down as dates. periods() counts the holdout, validation and practice
 periods back from the as-of date, with the lengths in the task's settings, and they stay put
@@ -60,10 +60,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import settings
 import store
 
-RESHUFFLES = 10_000  # how many times we re-deal a scored period's weeks
+RESHUFFLES = 10_000  # how many bootstrap resamples of a scored period's weeks we draw
 
 # TODO: Where does this threshold come from? Was it used by a related project?
-FALSE_POSITIVE_BUDGET = 0.05  # an idea must win at least 1 - 5% / (try count + 1) of the re-deals
+FALSE_POSITIVE_BUDGET = 0.05  # confidence level: 1 - 5% / (try count + 1)
 
 
 CRASHED = "model.py crashed or ran out of time (its error, if any, is printed above)"
@@ -232,7 +232,8 @@ def daily_misses(store_folder, model_path, months, target, reveal_lag) -> np.nda
     Returns
     -------
     np.ndarray
-        The model's miss on each day of those months, in the task's unit, oldest day first.
+        The model's absolute error on each day of those months, in the task's unit, oldest day
+        first.
 
     Raises
     ------
@@ -300,10 +301,10 @@ def weeks(days) -> np.ndarray:
 
 
 def re_deals(blocks) -> np.ndarray:
-    """Draw the re-deals of a period's blocks: 10,000 of them, the same every time.
+    """Draw bootstrap resamples of a period's blocks: 10,000 of them, the same every time.
 
     They come from a fixed seed, so every comparison of a period that long meets the same
-    re-deals. For 52 blocks they are the ones the judge drew when every period it scored was
+    resamples. For 52 blocks they are the ones the judge drew when every period it scored was
     12 months long.
 
     Parameters
@@ -314,35 +315,35 @@ def re_deals(blocks) -> np.ndarray:
     Returns
     -------
     np.ndarray
-        One re-deal in each row: as many blocks as the period has, drawn from its own, some
+        One resample in each row: as many blocks as the period has, drawn from its own, some
         twice and some not at all.
     """
     return np.random.default_rng(0).integers(0, blocks, size=(RESHUFFLES, blocks))
 
 
 def re_dealt_gains(old, new) -> np.ndarray:
-    """Re-deal the period's weeks 10,000 times and return the new model's gain in each re-deal.
+    """Draw 10,000 bootstrap resamples of the period's weeks and return the MAE reduction in each.
 
-    A re-deal draws as many weeks as the period has (weeks() above), some twice and some not
-    at all. The gain in a re-deal is the old model's average miss over the days drawn, minus
+    A resample draws as many weeks as the period has (weeks() above), some twice and some not
+    at all. The MAE reduction in a resample is the old model's MAE over the days drawn, minus
     the new model's: above zero where the new model is the better one.
     Whole weeks move together because neighbouring days share weather.
     The verdict (win_share()) and the margin of error (margin_of_error()) are two readings
-    of these gains.
+    of these MAE reductions.
     win_share() in agent/practice.py is a copy of this function and win_share() below, in
     one, and it carries copies of weeks() and re_deals() too. Change them together.
 
     Parameters
     ----------
     old : np.ndarray
-        The old model's miss on each day of the period, oldest day first.
+        The old model's absolute error on each day of the period, oldest day first.
     new : np.ndarray
         The new model's, on the same days.
 
     Returns
     -------
     np.ndarray
-        One gain per re-deal, in the task's unit.
+        One MAE reduction per resample, in the task's unit.
     """
     week, blocks = weeks(len(old)), len(old) // 7
     picks = re_deals(blocks)
@@ -352,67 +353,73 @@ def re_dealt_gains(old, new) -> np.ndarray:
 
 
 def win_share(old, new) -> float:
-    """Re-deal the period's weeks 10,000 times and return the share the new model wins.
+    """Draw 10,000 bootstrap resamples of the period's weeks and return the new model's win share.
 
-    The new model wins a re-deal when its average miss is the lower one: when its gain
+    The new model wins a resample when its MAE is the lower one: when the MAE reduction
     there (re_dealt_gains() above) is above zero.
     The town's simulation (tasks/town/scripts/loop_sim.py) calls this function itself.
 
     Parameters
     ----------
     old : np.ndarray
-        The old model's miss on each day of the period, oldest day first.
+        The old model's absolute error on each day of the period, oldest day first.
     new : np.ndarray
         The new model's, on the same days.
 
     Returns
     -------
     float
-        The share, from 0 to 1.
+        The win share, from 0 to 1.
     """
     return float((re_dealt_gains(old, new) > 0).mean())
 
 
 def margin_of_error(old, new, bar) -> float:
-    """Work out how much of an idea's measured gain could be chance, at a bar.
+    """Work out how much of an idea's measured MAE reduction could be chance, at a confidence level.
 
-    It is a second reading of the re-deals the verdict counts. Line the 10,000 re-dealt
-    gains up, smallest first. At a 95% bar, take the gain that 9,500 of them reach: only 5%
-    fall below it. The margin of error is the measured gain minus that one.
+    It is a second reading of the bootstrap resamples the verdict counts. Line the 10,000
+    resampled MAE reductions up, smallest first. At a 95% confidence level, take the one that
+    9,500 of them reach: only 5% fall below it. That is the lower bound of a one-sided
+    confidence interval, and the margin of error is the measured MAE reduction minus it.
 
-    Read "gain ± margin" as: chance alone could have added this much to the gain. A gain
-    bigger than its margin is still above zero in the bar's share of the re-deals, which is
-    what the verdict counts. So an idea is kept exactly when its gain is bigger than its
-    margin of error, and the two numbers say how close it came.
+    Read "MAE reduction ± margin" as: chance alone could have added this much to it. An MAE
+    reduction bigger than its margin is still above zero in the confidence level's share of
+    the resamples, which is what the verdict counts. So an idea is kept exactly when its MAE
+    reduction is bigger than its margin of error, and the two numbers say how close it came.
 
     Parameters
     ----------
     old : np.ndarray
-        The champion's miss on each day of the period, oldest day first.
+        The champion's absolute error on each day of the period, oldest day first.
     new : np.ndarray
         The idea's, on the same days.
     bar : float
-        The share of re-deals the idea must win, from 0.95 up to almost 1 (bar() below).
+        The confidence level: the win share the idea must reach, from 0.95 up to almost 1
+        (bar() below).
 
     Returns
     -------
     float
-        The margin of error, in the task's unit. It grows with the bar.
+        The margin of error, in the task's unit. It grows with the confidence level.
     """
     gains = np.sort(re_dealt_gains(old, new))  # smallest first
-    # The fewest re-deals an idea can win and clear the bar. It is found with compare()'s own
-    # comparison, a share against the bar, so both readings stand on one count: working it
-    # out as (1 - bar) x 10,000 is one re-deal off for the 4th idea, the 20th and the 100th.
+    # The fewest resamples an idea can win and reach the confidence level. It is found with
+    # compare()'s own comparison, a share against the confidence level, so both readings stand
+    # on one count: working it out as (1 - bar) x 10,000 is one resample off for the 4th idea,
+    # the 20th and the 100th.
     needed = int(np.argmax(np.arange(RESHUFFLES + 1) / RESHUFFLES >= bar))
-    reached = gains[RESHUFFLES - needed]  # `needed` of the re-deals gain this much or more
+    reached = gains[
+        RESHUFFLES - needed
+    ]  # `needed` of the resamples reduce the MAE this much or more
     return float(old.mean() - new.mean() - reached)
 
 
 def bar(number) -> float:
-    """Work out the share of re-deals an idea must win to be kept: 1 - 5% / number.
+    """Work out the confidence level an idea must reach to be kept: 1 - 5% / number.
 
-    That is 95% for the 1st idea judged, 99.5% for the 10th and 99.95% for the 100th. Over
-    a batch of 300 ideas, it keeps the expected number of false positives under one.
+    That is 95% for the 1st idea judged, 99.5% for the 10th and 99.95% for the 100th: a
+    multiple-testing correction. Over a batch of 300 ideas, it keeps the expected number of
+    false positives under one.
 
     Parameters
     ----------
@@ -424,7 +431,7 @@ def bar(number) -> float:
     Returns
     -------
     float
-        The share, from 0.95 up to almost 1. For the number 8.33 it is 0.994.
+        The confidence level, from 0.95 up to almost 1. For the number 8.33 it is 0.994.
     """
     return 1 - FALSE_POSITIVE_BUDGET / number
 
@@ -434,10 +441,11 @@ def compare(
 ) -> dict:
     """Give the verdict on the validation period.
 
-    An idea is kept only if its average miss is the lower one in at least bar(number) of the
-    re-deals. The verdict comes from that count alone. The gain and its margin of error are
-    reported beside it, so a person can see how close the idea came: it is kept exactly when
-    its gain is the bigger of the two (margin_of_error() above).
+    An idea is kept only if its MAE is the lower one in at least bar(number) of the bootstrap
+    resamples: its win share reaches the confidence level. The verdict comes from that count
+    alone. The MAE reduction and its margin of error are reported beside it, so a person can
+    see how close the idea came: it is kept exactly when its MAE reduction is the bigger of
+    the two (margin_of_error() above).
 
     Parameters
     ----------
@@ -459,13 +467,13 @@ def compare(
     Returns
     -------
     dict
-        "champion_mae" and "candidate_mae", the two average misses in the task's unit.
-        "gain", the champion's average miss minus the idea's, and "margin", the gain's
-        margin of error at the idea's bar, in the same unit. Each of the four is rounded to
-        three decimals by itself. So a call closer than that can show the same number for
-        the gain and the margin, and the gain can be 0.001 off the two misses shown.
-        "win_pct", the share of re-deals the idea won, and "bar_pct", the share it needed,
-        both in %. "keep", the verdict.
+        "champion_mae" and "candidate_mae", the two MAEs in the task's unit. "gain", the MAE
+        reduction: the champion's MAE minus the idea's, and "margin", its margin of error at
+        the idea's confidence level, in the same unit. Each of the four is rounded to three
+        decimals by itself. So a call closer than that can show the same number for the MAE
+        reduction and the margin, and the MAE reduction can be 0.001 off the two MAEs shown.
+        "win_pct", the idea's win share, and "bar_pct", the confidence level it needed, both
+        in %. "keep", the verdict.
     """
     old = daily_misses(store_folder, champion_path, months, target, reveal_lag)
     new = daily_misses(store_folder, candidate_path, months, target, reveal_lag)
@@ -482,7 +490,7 @@ def compare(
 
 
 def practice(store_folder, champion_path, candidate_path, months, target, reveal_lag) -> dict:
-    """The same comparison on the practice period, with no bar and no verdict.
+    """The same comparison on the practice period, with no confidence level and no verdict.
 
     The loop logs these numbers, so the ledger never depends on the ones the agent reports.
 
@@ -504,8 +512,8 @@ def practice(store_folder, champion_path, candidate_path, months, target, reveal
     Returns
     -------
     dict
-        "champion_mae" and "candidate_mae", the two average misses in the task's unit, and
-        "win_pct", the share of re-deals the idea won, in %.
+        "champion_mae" and "candidate_mae", the two MAEs in the task's unit, and "win_pct",
+        the idea's win share, in %.
     """
     old = daily_misses(store_folder, champion_path, months, target, reveal_lag)
     new = daily_misses(store_folder, candidate_path, months, target, reveal_lag)
@@ -549,7 +557,9 @@ def arguments() -> argparse.Namespace:
         "compare", parents=[dated], help="keep or throw away an idea, on the validation period"
     )
     practice_ = commands.add_parser(
-        "practice", parents=[dated], help="the same comparison on the practice period, with no bar"
+        "practice",
+        parents=[dated],
+        help="the same comparison on the practice period, with no confidence level",
     )
     for command in (compare_, practice_):
         command.add_argument("champion", help="the champion's model.py")
@@ -557,7 +567,7 @@ def arguments() -> argparse.Namespace:
     compare_.add_argument("number", type=float, help="the try count plus one")
     commands.add_parser("periods", parents=[dated], help="print the months of each period")
     bar_ = commands.add_parser(
-        "bar", parents=[tasked], help="print the share of reshuffles an idea must win"
+        "bar", parents=[tasked], help="print the confidence level an idea must reach"
     )
     bar_.add_argument("number", type=float, help="the try count plus one")
     return parser.parse_args()
