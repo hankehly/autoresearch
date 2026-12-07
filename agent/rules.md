@@ -46,7 +46,7 @@ The score is the MAE, mean absolute error, in {unit} (lower is better).
 Your change is kept only if it has the lower MAE in nearly all of 10,000 bootstrap
 resamples of the judge's {validation_weeks} weeks: its win share must reach a confidence level that rises
 with every idea the judge tests, a multiple-testing correction. The 1st must reach 95%, the
-10th 99.5%, the 100th 99.95%. Small tweaks rarely reach it, so aim for clear MAE reductions.
+10th 99.5%, the 100th 99.95%. Small tweaks rarely reach it, so aim to cut the MAE clearly.
 
 The confidence level also falls a little after each `advanced` row. By then the judge's
 period has moved on, so an idea judged before the row counts 1/{validation_months} less for each
@@ -78,7 +78,7 @@ Your shell runs Python only: `python script.py` or `python -c "..."`.
 2. Don't retry an idea that was thrown away under the newest `as_of` in the ledger unless
    you change it meaningfully. An idea thrown away under an older `as_of` may be tried
    again as it was: the judge's months have changed since. It counts as a try like any other.
-3. If an idea won on practice but the judge threw it away, its MAE reduction is either
+3. If an idea won on practice but the judge threw it away, the drop in its MAE is either
    real but too small to prove on the judge's period, or luck on the practice period. A
    near-copy is scored on the same months until the next `advanced` row, so it will most
    likely be thrown away too. Try a different idea.

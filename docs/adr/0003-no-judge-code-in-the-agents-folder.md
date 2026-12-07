@@ -13,7 +13,7 @@ judge runs is ever in the agent's folder.
 
 Example: the bootstrap resampling is three short functions, `weeks()`, `re_deals()` and
 `win_share()`, in `practice.py`, and the same rule again in `judge.py`. Since issue #32 the
-judge's third function is in two parts, `re_dealt_gains()` and `win_share()`, because the
+judge's third function is in two parts, `resampled_mae_changes()` and `win_share()`, because the
 margin of error reads the same bootstrap resamples. The agent's copy gets no margin of error
 and was left as it was. Five tests score the same models both ways and compare the numbers
 (two in `tests/test_loop.py`, one in `tests/test_as_of.py` after an advance, and two in

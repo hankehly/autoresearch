@@ -2,8 +2,8 @@
 
 What is undecided or unproven. The findings cited by number are in `docs/findings.md`.
 
-- The judge's limit (finding 9): under as-of date 2025-12 it can certify no MAE reduction
-  that is left in this town. Measure the smallest MAE reduction a judge can certify before
+- The judge's limit (finding 9): under as-of date 2025-12 it can certify no drop in MAE
+  that is left in this town. Measure the smallest drop in MAE a judge can certify before
   running batches, here and on the real data, and try a longer validation period: the
   pretend future has the months, after an advance. Since issue #32 the loop prints and
   records each judged idea's margin of error, which is that measurement for one idea at its
@@ -13,7 +13,7 @@ What is undecided or unproven. The findings cited by number are in `docs/finding
   itself. On the TEPCO task the small ideas' margins ran 0.025 to 0.123 GW at confidence
   levels near 99.5%, 1.5% to 7.6% of the champion's MAE (finding 10).
 - Practice-period bundles: the agent already submits them without being asked (finding 9),
-  and the best one (turn 33) holds turn 3's real MAE reduction and was still thrown away. Open: no
+  and the best one (turn 33) holds turn 3's real drop in MAE and was still thrown away. Open: no
   rule says how a bundle of pieces that were each judged alone should count as a try.
 - The agent's ledger shows practice numbers and verdicts only (issue #1). Practice numbers
   do steer the agent, and they run high (finding 9). What still leaks is one fact per judged
@@ -21,8 +21,8 @@ What is undecided or unproven. The findings cited by number are in `docs/finding
   near-copies of thrown-away ones.
 - An idea is judged only if its win share on the practice period is at least 90%:
   `SUBMIT_PCT` in `loop.py`, enforced by the loop and written on top of the agent's ledger,
-  where step 4 of program.md points. 90% means an MAE reduction of about 0.8 times its
-  margin of error at a 95% confidence level, in any units. In the first real batch 14 of 25
+  where step 4 of program.md points. 90% means an MAE change below zero by about 0.8 times
+  its margin of error at a 95% confidence level, in any units. In the first real batch 14 of 25
   ideas cleared it, and it stopped 10 ideas that were truly not better and 1 that was
   (finding 9). Revisit it once the full ledger has a few dozen judged ideas; it has 16.
 - Near-misses: the brief (rule 2) now lets the agent try again, as it was, an idea thrown
@@ -36,7 +36,7 @@ What is undecided or unproven. The findings cited by number are in `docs/finding
   - How fast to spend its 12 unspent months (2025-12 to 2026-11, `tasks/tepco/README.md`):
     how many ideas to judge before each `advance --to`, and how many months each moves.
     The more ideas judged for each month moved, the higher the confidence level settles.
-  - Whether 12 months of validation are enough. For an MAE reduction of about 0.04 GW they are not
+  - Whether 12 months of validation are enough. For an MAE change of about -0.04 GW they are not
     (finding 10), and the store has too few months for a period long enough to certify it.
   - Whether the confidence level is too strict. Finding 10: a lower one would have kept one
     more idea at most, worth about 0.04 GW. Decide a rule by simulation, not by picking one
