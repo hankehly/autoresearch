@@ -411,12 +411,11 @@ Whole weeks are resampled together because neighbouring days share weather.
 
 For each judged idea the loop prints how close it came:
 
-    Gain 0.068 ± 0.141 MWh at the 99.69% bar: thrown away
+    MAE reduction 0.068 ± 0.141 MWh at a 99.69% confidence level: thrown away
 
-The first number ("Gain" in the printed line) is the MAE reduction: the champion's MAE on
-the validation period minus the idea's. The second is its margin of error: how much of the
-MAE reduction could be chance, at the confidence level this idea is judged against ("bar"
-in the printed line). It is the ± of an opinion poll, which says how far the result could
+The first number is the MAE reduction: the champion's MAE on the validation period minus
+the idea's. The second is its margin of error: how much of the MAE reduction could be
+chance, at the confidence level this idea is judged against. It is the ± of an opinion poll, which says how far the result could
 move if other people had been asked. This one says how far the MAE reduction could move if
 other weeks had been scored. An idea is kept exactly when its MAE reduction is bigger than
 its margin of error.

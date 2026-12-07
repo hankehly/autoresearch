@@ -234,13 +234,13 @@ cited by number are in `docs/findings.md`.
   the idea came, and whether the validation period is long enough for the task. For each
   judged idea the loop prints one more line:
 
-      Gain 0.068 ± 0.141 MWh at the 99.69% bar: thrown away
+      MAE reduction 0.068 ± 0.141 MWh at a 99.69% confidence level: thrown away
 
   | Part of the line | What it is |
   |---|---|
-  | `0.068` | The MAE reduction (ΔMAE, printed as "Gain"): the champion's MAE on the validation period, minus the idea's |
+  | `0.068` | The MAE reduction (ΔMAE): the champion's MAE on the validation period, minus the idea's |
   | `0.141` | The margin of error of the MAE reduction: how much of it could be chance, at this idea's confidence level. It is the gap down to the lower confidence bound |
-  | `99.69%` | The confidence level (printed as "bar"): the win share this idea must reach (the keep rule, above) |
+  | `99.69%` | The confidence level: the win share this idea must reach (the keep rule, above) |
 
   | What the line shows | Verdict |
   |---|---|

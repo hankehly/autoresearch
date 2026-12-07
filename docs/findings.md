@@ -228,16 +228,16 @@ the older number back.
       confidence level cost these batches about 0.04 at most. The practice-to-validation drop
       above cost more.
     - The confidence level steers the agent's submissions. The agent's ledger shows the
-      judge's next confidence level on top (issue #1; the ledger and the brief call it the
-      bar), and the brief says "Small tweaks rarely clear it, so aim for clear gains." The
-      agent turned that into a rule of its own: submit only if the practice win share
-      reaches the judge's confidence level, where the brief says 90%. Of the 13 ideas that
-      cleared the 90% gate and were not submitted, nearly every lesson says so, for example
-      turn 31: "won only 98.1% of reshuffles, again short of the 99.5% bar, so I'm not
-      submitting it." (Its "reshuffles" are bootstrap resamples.) In batch 2 that held back
-      10 of the 12 ideas that cleared the gate. The record so far backs the rule: each of the
-      three judged ideas whose practice win share was under its confidence level was thrown
-      away (turns 14, 34 and 40: 98.75%, 99.35% and 98.79% on practice,
+      judge's next confidence level on top (issue #1; during these batches the ledger and
+      the brief called it the bar), and the brief said "Small tweaks rarely clear it, so aim
+      for clear gains." The agent turned that into a rule of its own: submit only if the
+      practice win share reaches the judge's confidence level, where the brief says 90%. Of
+      the 13 ideas that cleared the 90% gate and were not submitted, nearly every lesson
+      says so, for example turn 31: "won only 98.1% of reshuffles, again short of the 99.5%
+      bar, so I'm not submitting it." (Its "reshuffles" are bootstrap resamples.) In batch 2
+      that held back 10 of the 12 ideas that cleared the gate. The record so far backs the
+      rule: each of the three judged ideas whose practice win share was under its confidence
+      level was thrown away (turns 14, 34 and 40: 98.75%, 99.35% and 98.79% on practice,
       against 99.38%, 99.50% and 99.55%), and both kept ideas won at least 99.84% on
       practice. Three cases are few.
     - The advance did what it was for. The try count fell from 12.00 to 9.00 and the
