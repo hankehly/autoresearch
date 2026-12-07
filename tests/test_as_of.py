@@ -10,7 +10,7 @@ no login token is needed. About 1 minute.
 
 The sections follow one store and one as-of date through time, step by step, as a person
 would: make_data.py, a turn, six months arrive, an advance, a turn, one more month arrives,
-another advance, a turn, the holdout, a reset. Each step is a fixture that asks for the step
+another advance, a turn, the holdout, a reset, and an advance to a chosen month. Each step is a fixture that asks for the step
 before it and records what it saw, so a test reads its step's record and can run alone.
 """
 
@@ -1217,3 +1217,103 @@ def test_advance_with_no_ledger_the_baselines_start_row_is_measured_under_2025_1
 
 def test_so_a_reset_after_that_still_returns_to_2025_12(advanced_with_no_ledger):
     assert advanced_with_no_ledger["as_of_after_reset"] == "2025-12\n"
+
+
+# --- loop.advance(task, to): to a chosen month, short of the store's newest ---------------------
+
+
+@pytest.fixture(scope="module")
+def advanced_to_a_chosen_month(advanced_with_no_ledger, task) -> dict:
+    """With no ledger: try three months advance must refuse, one of them on the command line,
+    then advance to 2026-03, then to the store's newest month, then reset.
+
+    Parameters
+    ----------
+    advanced_with_no_ledger : dict
+        The step before: no ledgers, the baseline as model.py, the as-of date 2025-12, and the
+        store reaching 2026-07.
+    task : loop.Task
+        The test file's task.
+
+    Returns
+    -------
+    dict
+        "refused", the line each refused month stopped with; "command_line", the finished
+        `loop.py advance --to` run; and "left_behind" and "as_of_after_refused", which
+        ledgers exist and the as-of file after them. "printed", what the advance to 2026-03
+        printed; "as_of_chosen", the as-of file after it; "stopped_newest", the line the
+        advance with no month stopped with; "rows", the full ledger after both advances; and
+        "as_of_after_reset", the as-of file after the reset.
+    """
+    seen: dict[str, Any] = {
+        "refused": {
+            month: stops(loop.advance, task, month) for month in ("2025-12", "2025-11", "2026-08")
+        },
+        "command_line": run(task, "loop.py", "advance", "--to", "2026-08"),
+        "left_behind": [path.name for path in (task.ledger, task.agent_ledger) if path.exists()],
+        "as_of_after_refused": task.as_of_file.read_text(),
+    }
+    printed = io.StringIO()
+    with contextlib.redirect_stdout(printed):
+        loop.advance(task, "2026-03")
+    seen["printed"] = printed.getvalue()
+    seen["as_of_chosen"] = task.as_of_file.read_text()
+    seen["stopped_newest"] = stops(loop.advance, task)
+    seen["rows"] = ledger.read(task.ledger)
+    loop.reset(task)
+    seen["as_of_after_reset"] = task.as_of_file.read_text()
+    return seen
+
+
+@pytest.mark.parametrize(
+    "month, said",
+    [
+        ("2025-12", "the as-of date is 2025-12, and an advance only moves forward"),
+        ("2025-11", "the as-of date is 2025-12, and an advance only moves forward"),
+        ("2026-08", "the data store holds 2023-01 to 2026-07"),
+    ],
+)
+def test_advance_to_a_month_not_later_or_not_in_the_store_is_refused(
+    month, said, advanced_to_a_chosen_month
+):
+    assert advanced_to_a_chosen_month["refused"][month] == f"Can't advance to {month}: {said}."
+
+
+def test_advance_to_on_the_command_line_is_refused_the_same_way(advanced_to_a_chosen_month):
+    ran = advanced_to_a_chosen_month["command_line"]
+    assert ran.returncode == 1
+    assert "Can't advance to 2026-08: the data store holds 2023-01 to 2026-07." in ran.stderr
+
+
+def test_a_refused_month_writes_nothing_not_even_a_ledgers_first_row(advanced_to_a_chosen_month):
+    assert advanced_to_a_chosen_month["left_behind"] == []
+    assert advanced_to_a_chosen_month["as_of_after_refused"] == "2025-12\n"
+
+
+def test_advance_to_2026_03_moves_the_periods_five_months_and_spends_none_of_the_months_after(
+    advanced_to_a_chosen_month,
+):
+    assert advanced_to_a_chosen_month["as_of_chosen"] == "2026-03\n"
+    assert (
+        "as-of date 2025-12 -> 2026-03: training 2023-01 to 2023-09, practice 2023-10 to 2024-09,"
+        " val 2024-10 to 2025-09, holdout 2025-10 to 2026-03"
+    ) in advanced_to_a_chosen_month["printed"]
+
+
+def test_a_later_advance_with_no_month_spends_the_rest_its_row_follows_the_chosen_months(
+    advanced_to_a_chosen_month,
+):
+    assert advanced_to_a_chosen_month["stopped_newest"] == ""
+    assert [
+        cells(row, "turn", "as_of", "verdict") for row in advanced_to_a_chosen_month["rows"]
+    ] == [
+        ["0", "2025-12", "start"],
+        ["-", "2026-03", "advanced"],
+        ["-", "2026-07", "advanced"],
+    ]
+
+
+def test_a_reset_after_advancing_to_a_chosen_month_still_returns_to_2025_12(
+    advanced_to_a_chosen_month,
+):
+    assert advanced_to_a_chosen_month["as_of_after_reset"] == "2025-12\n"

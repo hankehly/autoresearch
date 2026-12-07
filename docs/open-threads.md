@@ -31,6 +31,9 @@ What is undecided or unproven. The findings cited by number are in `docs/finding
   months.
 - The TEPCO task (`tasks/tepco`) is ready for its first turn, and no batch has been run on
   it: starting one is Hank's decision. Undecided or unproven:
+  - How fast to spend its 12 unspent months (2025-12 to 2026-11, `tasks/tepco/README.md`):
+    how many ideas to judge before each `advance --to`, and how many months each moves.
+    The more ideas judged for each month moved, the higher the bar settles.
   - Whether 12 months of validation are enough. The first short batch's margins of error
     in the full ledger will say. If not: `reset`, longer lengths, start again. A daily
     peak is one hour's value, so it may move more by chance than the town's daily total.

@@ -211,7 +211,12 @@ cited by number are in `docs/findings.md`.
   if it is changed under a ledger that has rows (`docs/open-threads.md`).
 - `loop.py advance`, by hand, between batches: measures the champion on the practice and
   validation periods of the store's newest month (one month on or many), then moves the
-  as-of date there and adds the `advanced` row. It changes no model and scores nothing on
+  as-of date there and adds the `advanced` row. `advance --to MONTH` moves to a month of
+  the store's short of the newest instead. The months after it stay unspent: no sandbox is
+  shown them, and a later advance can move into them. So a task whose store already holds
+  years can start at an early as-of date and spend its months a few at a time, each advance
+  replacing some validation months and easing the bar. A month not in the store, or not
+  later than the as-of date, is refused before anything is written. It changes no model and scores nothing on
   the holdout period. The tries from before it then count for less (the try count, below), so
   the bar eases a little. An advance happens whole or not at all. While the champion is
   measured nothing has been written, so an advance cut short there (the champion can't be
