@@ -321,15 +321,15 @@ def re_deals(blocks) -> np.ndarray:
     return np.random.default_rng(0).integers(0, blocks, size=(RESHUFFLES, blocks))
 
 
-def re_dealt_gains(old, new) -> np.ndarray:
-    """Draw 10,000 bootstrap resamples of the period's weeks and return the MAE reduction in each.
+def resampled_mae_changes(old, new) -> np.ndarray:
+    """Draw 10,000 bootstrap resamples of the period's weeks and return the MAE change in each.
 
     A resample draws as many weeks as the period has (weeks() above), some twice and some not
-    at all. The MAE reduction in a resample is the old model's MAE over the days drawn, minus
-    the new model's: above zero where the new model is the better one.
+    at all. The MAE change in a resample is the new model's MAE over the days drawn, minus the
+    old model's: below zero where the new model is the better one.
     Whole weeks move together because neighbouring days share weather.
     The verdict (win_share()) and the margin of error (margin_of_error()) are two readings
-    of these MAE reductions.
+    of these MAE changes.
     win_share() in agent/practice.py is a copy of this function and win_share() below, in
     one, and it carries copies of weeks() and re_deals() too. Change them together.
 
@@ -343,11 +343,11 @@ def re_dealt_gains(old, new) -> np.ndarray:
     Returns
     -------
     np.ndarray
-        One MAE reduction per resample, in the task's unit.
+        One MAE change per resample, in the task's unit.
     """
     week, blocks = weeks(len(old)), len(old) // 7
     picks = re_deals(blocks)
-    gaps = np.bincount(week, weights=old - new, minlength=blocks)
+    gaps = np.bincount(week, weights=new - old, minlength=blocks)
     days = np.bincount(week, minlength=blocks)
     return gaps[picks].sum(axis=1) / days[picks].sum(axis=1)
 
@@ -355,8 +355,8 @@ def re_dealt_gains(old, new) -> np.ndarray:
 def win_share(old, new) -> float:
     """Draw 10,000 bootstrap resamples of the period's weeks and return the new model's win share.
 
-    The new model wins a resample when its MAE is the lower one: when the MAE reduction
-    there (re_dealt_gains() above) is above zero.
+    The new model wins a resample when its MAE is the lower one: when the MAE change there
+    (resampled_mae_changes() above) is below zero.
     The town's simulation (tasks/town/scripts/loop_sim.py) calls this function itself.
 
     Parameters
@@ -371,21 +371,23 @@ def win_share(old, new) -> float:
     float
         The win share, from 0 to 1.
     """
-    return float((re_dealt_gains(old, new) > 0).mean())
+    return float((resampled_mae_changes(old, new) < 0).mean())
 
 
 def margin_of_error(old, new, bar) -> float:
-    """Work out how much of an idea's measured MAE reduction could be chance, at a confidence level.
+    """Work out how much of an idea's measured MAE change could be chance, at a confidence level.
 
     It is a second reading of the bootstrap resamples the verdict counts. Line the 10,000
-    resampled MAE reductions up, smallest first. At a 95% confidence level, take the one that
-    9,500 of them reach: only 5% fall below it. That is the lower bound of a one-sided
-    confidence interval, and the margin of error is the measured MAE reduction minus it.
+    resampled MAE changes up, smallest first. At a 95% confidence level, take the one that
+    9,500 of them are at or below: only 5% lie above it. That is the upper bound of a
+    one-sided confidence interval, and the margin of error is the upper bound minus the
+    measured MAE change.
 
-    Read "MAE reduction ± margin" as: chance alone could have added this much to it. An MAE
-    reduction bigger than its margin is still above zero in the confidence level's share of
-    the resamples, which is what the verdict counts. So an idea is kept exactly when its MAE
-    reduction is bigger than its margin of error, and the two numbers say how close it came.
+    Read "MAE change ± margin" as: chance alone could have taken this much off it. An MAE
+    change whose margin still leaves it below zero is below zero in the confidence level's
+    share of the resamples, which is what the verdict counts. So an idea is kept exactly when
+    its MAE change plus its margin of error is below zero, and the two numbers say how close
+    it came.
 
     Parameters
     ----------
@@ -402,16 +404,14 @@ def margin_of_error(old, new, bar) -> float:
     float
         The margin of error, in the task's unit. It grows with the confidence level.
     """
-    gains = np.sort(re_dealt_gains(old, new))  # smallest first
+    changes = np.sort(resampled_mae_changes(old, new))  # smallest first
     # The fewest resamples an idea can win and reach the confidence level. It is found with
     # compare()'s own comparison, a share against the confidence level, so both readings stand
     # on one count: working it out as (1 - bar) x 10,000 is one resample off for the 4th idea,
     # the 20th and the 100th.
     needed = int(np.argmax(np.arange(RESHUFFLES + 1) / RESHUFFLES >= bar))
-    reached = gains[
-        RESHUFFLES - needed
-    ]  # `needed` of the resamples reduce the MAE this much or more
-    return float(old.mean() - new.mean() - reached)
+    upper = changes[needed - 1]  # `needed` of the resamples change the MAE this much or less
+    return float(upper - (new.mean() - old.mean()))
 
 
 def bar(number) -> float:
@@ -443,9 +443,9 @@ def compare(
 
     An idea is kept only if its MAE is the lower one in at least bar(number) of the bootstrap
     resamples: its win share reaches the confidence level. The verdict comes from that count
-    alone. The MAE reduction and its margin of error are reported beside it, so a person can
-    see how close the idea came: it is kept exactly when its MAE reduction is the bigger of
-    the two (margin_of_error() above).
+    alone. The MAE change and its margin of error are reported beside it, so a person can see
+    how close the idea came: it is kept exactly when its MAE change plus its margin is below
+    zero (margin_of_error() above).
 
     Parameters
     ----------
@@ -467,11 +467,12 @@ def compare(
     Returns
     -------
     dict
-        "champion_mae" and "candidate_mae", the two MAEs in the task's unit. "gain", the MAE
-        reduction: the champion's MAE minus the idea's, and "margin", its margin of error at
-        the idea's confidence level, in the same unit. Each of the four is rounded to three
-        decimals by itself. So a call closer than that can show the same number for the MAE
-        reduction and the margin, and the MAE reduction can be 0.001 off the two MAEs shown.
+        "champion_mae" and "candidate_mae", the two MAEs in the task's unit. "mae_change",
+        the idea's MAE minus the champion's (below zero when the idea is better), and
+        "margin", its margin of error at the idea's confidence level, in the same unit. Each
+        of the four is rounded to three decimals by itself. So a call closer than that can
+        show an MAE change and a margin that add up to 0, and the MAE change can be 0.001 off
+        the two MAEs shown.
         "win_pct", the idea's win share, and "bar_pct", the confidence level it needed, both
         in %. "keep", the verdict.
     """
@@ -481,7 +482,7 @@ def compare(
     return {
         "champion_mae": round(float(old.mean()), 3),
         "candidate_mae": round(float(new.mean()), 3),
-        "gain": round(float(old.mean() - new.mean()), 3),
+        "mae_change": round(float(new.mean() - old.mean()), 3),
         "margin": round(margin_of_error(old, new, must_win), 3),
         "win_pct": round(100 * share, 2),
         "bar_pct": round(100 * must_win, 2),

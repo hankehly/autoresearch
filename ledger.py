@@ -41,7 +41,8 @@ COLUMNS = [
     "verdict",
     "lesson",
     "reply_check",
-    # The margin of error of a judged idea's gain, at its bar (margin_of_error() in judge.py).
+    # The margin of error of a judged idea's MAE change, at its confidence level
+    # (margin_of_error() in judge.py).
     # It is measured on the validation period, like val_mae, win_pct and bar_pct. A new column
     # goes last: a row written before it existed is then a row with one cell fewer, which
     # read() gives a "-", so no old row is written again.

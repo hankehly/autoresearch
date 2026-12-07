@@ -105,9 +105,9 @@ batch has been run on it yet (`tasks/tepco/README.md`).
                                    it is told, for the town's lengths and others, from dates
                                    typed into the test (under a second; it passes with Docker
                                    stopped)
-                test_margin.py     proves an idea is kept exactly when its MAE reduction is
-                                   bigger than its margin of error, from errors made up in the
-                                   test (about a second; it passes with Docker stopped)
+                test_margin.py     proves an idea is kept exactly when its MAE change plus
+                                   its margin of error is below zero, from errors made up in
+                                   the test (about a second; it passes with Docker stopped)
                 test_sandboxes.py  proves the isolation holds (about 30 seconds)
                 test_ledger.py     proves the ledger's rules from rows typed into the test: what
                                    each verdict means, and that old tries count for less after
@@ -277,12 +277,12 @@ loop never runs it; `tasks/town/scripts/loop_sim.py` prints its MAEs, and
 Checked afterwards on 50 parallel towns: turns 2, 4 and 5 were truly no better, so the
 judge was right. Turn 3 was truly better by 0.04 MWh, but one scored year was too small
 to prove it, so both the old and the new rule threw it out. One scored year cannot confirm
-a small MAE reduction.
+a small drop in MAE.
 On the practice year, turn 3 is the only one of turns 2-6 with a win share above 90%. An
 idea is judged only at 90% or more: `SUBMIT_PCT` in loop.py, which the loop enforces with
 its own practice measurement and writes on top of the agent's ledger. A win share of 90%
-means an MAE reduction of about 0.8 times its margin of error at a 95% confidence level,
-whatever the units, so the setting carries over to other problems. (Turns 2-6 were judged
+means an MAE change below zero by about 0.8 times its margin of error at a 95% confidence
+level, whatever the units, so the setting carries over to other problems. (Turns 2-6 were judged
 before this rule existed.)
 Turns 6 and 7 came later, inside the sandboxes (see "Isolation"). Turn 7 found its idea
 worse on the practice year (3.19 against 3.04, by its own scorer) and dropped it, so it
@@ -318,7 +318,7 @@ the loop checks against a JSON schema. `reply_check` records whether the agent's
 numbers match the loop's: `ok`, `practice mismatch`, `not run` (the agent reported none), or
 `-` when the loop had nothing to compare them with.
 
-`margin` is the margin of error of a judged idea's MAE reduction (see "The keep rule"). It is
+`margin` is the margin of error of a judged idea's MAE change (see "The keep rule"). It is
 measured on the validation period, so it is not in the agent's copy. It is the last column
 because it is the newest: rows written before it existed, the example run's among them, have
 one cell fewer and are never measured again.
@@ -340,15 +340,15 @@ confidence level the next idea must reach (see "The keep rule").
 ## What loop_sim.py found (10 batches of 300 ideas each, MWh)
 
 "False positives" are kept changes that did not make the true error smaller. "Ledger" is
-how much the MAE on the scored year fell; "truth" is how much the true MAE fell (100
-parallel towns).
+the MAE change on the scored year; "truth" is the change in the true MAE (100 parallel
+towns). Below zero is better.
 
                                       starting from turn 2's model          starting from the best model
                                       false positives   ledger   truth      false positives   ledger   truth
-    old loop                          9.3               +0.45    +0.22      12.2              +0.21    -0.03
-    hide answers only                 0.7               +0.30    +0.23      2.0               +0.07    -0.01
-    multiple-testing correction only  0.6               +0.22    +0.17      0                 0        0
-    both (this loop)                  0                 +0.24    +0.20      0                 0        0
+    old loop                          9.3               -0.45    -0.22      12.2              -0.21    +0.03
+    hide answers only                 0.7               -0.30    -0.23      2.0               -0.07    +0.01
+    multiple-testing correction only  0.6               -0.22    -0.17      0                 0        0
+    both (this loop)                  0                 -0.24    -0.20      0                 0        0
 
 ## What `loop_sim.py advance` found (30 runs of 300 ideas each, MWh)
 
@@ -363,13 +363,13 @@ Every run is judged on a town of its own.
 
                                            starting from turn 2's model          starting from the best model
                                            false positives   ledger   truth      false positives   ledger   truth
-    one batch of 300, no advance           0.07              +0.15    +0.13      0.10              0        0
-    12 batches, keep the count             0.10              +0.22    +0.18      0.03              0        0
-    12 batches, reset the count            0.60              +0.25    +0.21      0.60              +0.01    0
-    12 batches, tries fade (this loop)     0.10              +0.22    +0.18      0.03              0        0
-    with retries, keep the count           0.07              +0.22    +0.18      0.07              0        0
-    with retries, reset the count          0.43              +0.25    +0.22      0.53              +0.01    0
-    with retries, tries fade (this loop)   0.10              +0.21    +0.18      0.07              0        0
+    one batch of 300, no advance           0.07              -0.15    -0.13      0.10              0        0
+    12 batches, keep the count             0.10              -0.22    -0.18      0.03              0        0
+    12 batches, reset the count            0.60              -0.25    -0.21      0.60              -0.01    0
+    12 batches, tries fade (this loop)     0.10              -0.22    -0.18      0.03              0        0
+    with retries, keep the count           0.07              -0.22    -0.18      0.07              0        0
+    with retries, reset the count          0.43              -0.25    -0.22      0.53              -0.01    0
+    with retries, tries fade (this loop)   0.10              -0.21    -0.18      0.07              0        0
 
 "With retries": after each advance, 3 turns in 10 try again, as it was, an idea that was
 thrown away under an older as-of date. The brief allows this, and a retry counts as a try.
@@ -389,13 +389,13 @@ thrown away under an older as-of date. The brief allows this, and a retry counts
   at 99.95% against 99.98%. They part later. At a steady pace the fading count levels off
   (here near 100 tries) while a kept count grows for good, and when the research pauses the
   confidence level under the fading count comes back down.
-- The same 300 ideas found a larger true MAE reduction over 12 batches than in one (+0.18
-  against +0.13).
+- The same 300 ideas lowered the true MAE more over 12 batches than in one (a true MAE
+  change of -0.18 against -0.13).
   In one batch every idea meets the same validation months, and in 9 of the 30 single
   batches nothing was kept at all. With advances that happened once. (Truth is measured on
   the months of each run's last as-of date, so on later months for the 12 batches. That
-  moves it little: the ideas kept on the first batch, the same in both, measure +0.087 on
-  the earlier months and +0.089 on the later ones.)
+  moves it little: the ideas kept on the first batch, the same in both, measure -0.087 on
+  the earlier months and -0.089 on the later ones.)
 
 ## The keep rule
 
@@ -411,23 +411,24 @@ Whole weeks are resampled together because neighbouring days share weather.
 
 For each judged idea the loop prints how close it came:
 
-    MAE reduction 0.068 ± 0.141 MWh at a 99.69% confidence level: thrown away
+    MAE change -0.068 ± 0.141 MWh at a 99.69% confidence level: thrown away
 
-The first number is the MAE reduction: the champion's MAE on the validation period minus
-the idea's. The second is its margin of error: how much of the MAE reduction could be
-chance, at the confidence level this idea is judged against. It is the ± of an opinion poll, which says how far the result could
-move if other people had been asked. This one says how far the MAE reduction could move if
-other weeks had been scored. An idea is kept exactly when its MAE reduction is bigger than
-its margin of error.
+The first number is the MAE change: the idea's MAE on the validation period minus the
+champion's. MAE is something to reduce, so below zero means the idea is better. The second
+is its margin of error: how much of the MAE change could be chance, at the confidence level
+this idea is judged against. It is the ± of an opinion poll, which says how far the result
+could move if other people had been asked. This one says how far the MAE change could move
+if other weeks had been scored. An idea is kept exactly when its MAE change plus its margin
+of error is still below zero.
 
-The margin is read off the same 10,000 bootstrap resamples. Find the MAE reduction that the
-confidence level's share of the resamples reach or beat: that is the lower confidence bound.
-The margin is the measured MAE reduction minus that bound. Turn 33 of the example run, at a
-95% confidence level: the MAE reduction is 0.068 MWh, and in 9,500 of the resamples the MAE
-reduction is -0.019 MWh or more, so the margin is 0.068 + 0.019 = 0.087 MWh. At its own
-confidence level, 99.69%, it is 0.141. The margin goes into the full ledger. If good ideas
-keep losing to margins far bigger than their MAE reductions, the validation period is too
-short for the task (`docs/how-it-works.md` has the rule and the town's numbers).
+The margin is read off the same 10,000 bootstrap resamples. Find the MAE change that the
+confidence level's share of the resamples reach or beat (are at or below): that is the upper
+confidence bound. The margin is that bound minus the measured MAE change. Turn 33 of the
+example run, at a 95% confidence level: the MAE change is -0.068 MWh, and in 9,500 of the
+resamples the MAE change is +0.019 MWh or less, so the margin is 0.019 + 0.068 = 0.087 MWh.
+The change plus its margin is above zero, so even at 95% it is thrown away. At its own
+confidence level, 99.69%, the margin is 0.141. The margin goes into the full ledger. If good ideas keep losing to margins
+far bigger than their drop in MAE, the validation period is too short for the task (`docs/how-it-works.md` has the rule and the town's numbers).
 
 A try counts 1 until the next advance. An advance replaces some of the validation months
 the try was judged on, and from then on the try counts for the share of them that is left

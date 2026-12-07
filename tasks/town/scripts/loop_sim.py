@@ -712,8 +712,8 @@ def compare_systems(sim) -> None:
             for seed in range(10):
                 df = sim.run(start, private, rule, seed)
                 df["scenario"], df["system"], df["seed"] = scenario, name, seed
-                df["ledger_gain"] = start_val - df.val
-                df["true_gain"] = start_truth - df.truth
+                df["ledger_change"] = df.val - start_val
+                df["true_change"] = df.truth - start_truth
                 batches.append(df)
         part = pd.concat([n for n in batches if n.scenario.iloc[0] == scenario])
         end, keeps = part[part.turn == 300], part[part.kept]
@@ -728,8 +728,8 @@ def compare_systems(sim) -> None:
                     .size()
                     .reindex(list(SYSTEMS), fill_value=0)
                     / 10,
-                    "ledger gain": end.groupby("system").ledger_gain.mean(),
-                    "true gain": end.groupby("system").true_gain.mean(),
+                    "ledger change": end.groupby("system").ledger_change.mean(),
+                    "true change": end.groupby("system").true_change.mean(),
                     "final holdout": end.groupby("system").holdout.mean(),
                 }
             )
@@ -739,7 +739,8 @@ def compare_systems(sim) -> None:
         )
     pd.concat(batches).to_csv("loop_sim.csv", index=False)
     print(
-        "\nAverages over 10 batches of 300 turns each. MWh per day; gain = how much the average miss shrank."
+        "\nAverages over 10 batches of 300 turns each. MWh per day; change = the MAE change"
+        " (the new MAE minus the starting one): below zero is better."
     )
     print("'false positives' = kept changes that did not make the true error smaller.")
 
@@ -773,8 +774,8 @@ def compare_counts(sim) -> None:
                         "judged": df.submitted.sum(),
                         "kept": len(keeps),
                         "false positives": (keeps.truth_change >= 0).sum(),
-                        "ledger gain": -keeps.val_change.sum(),
-                        "true gain": -keeps.truth_change.sum(),
+                        "ledger change": keeps.val_change.sum(),
+                        "true change": keeps.truth_change.sum(),
                         "bar at the end": 100 * judge.bar(df.tries.iloc[-1] + 1),
                     }
                 )
@@ -782,7 +783,7 @@ def compare_counts(sim) -> None:
         print(pd.DataFrame(summary).groupby("run", sort=False).mean().round(3).to_string())
     pd.concat(runs).to_csv("loop_sim_advance.csv", index=False)
     print(f"\nAverages over {SEEDS} runs of 300 ideas each, every run judged on a town of its own.")
-    print("MWh per day; gain = how much the average miss shrank.")
+    print("MWh per day; change = an MAE change (the new MAE minus the old): below zero is better.")
     print(
         "'judged' = ideas that reached the judge. 'false positives' = kept changes that did not make the true error smaller."
     )
@@ -790,10 +791,10 @@ def compare_counts(sim) -> None:
         "From the best model, read 'kept': it is taken to be as good as this kind of model gets, so every keep is a false positive."
     )
     print(
-        "'ledger gain' = the gains of the kept ideas on the validation period they were judged on, added up."
+        "'ledger change' = the MAE changes of the kept ideas on the validation period they were judged on, added up."
     )
     print(
-        "'true gain' = the same ideas' gains in the 100 parallel towns, on the months of the run's last as-of date."
+        "'true change' = the same ideas' MAE changes in the 100 parallel towns, on the months of the run's last as-of date."
     )
     print("'bar at the end' = the share of reshuffles (%) the 301st idea would have to win.")
 

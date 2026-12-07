@@ -190,7 +190,7 @@ def test_the_judges_validation_verdict_is_unchanged(task, models):
     assert still == {
         "champion_mae": 2.915,
         "candidate_mae": 2.893,
-        "gain": 0.022,
+        "mae_change": -0.022,
         "margin": 0.092,  # between the 0.073 of a 95% bar and the 0.109 of a 99.5% bar
         "win_pct": 67.91,
         "bar_pct": 98.33,
@@ -206,7 +206,7 @@ def test_the_judge_gives_a_verdict_on_an_idea_whose_number_is_not_whole(task, mo
     assert judged == {
         "champion_mae": 2.915,
         "candidate_mae": 2.893,
-        "gain": 0.022,
+        "mae_change": -0.022,
         "margin": 0.081,  # between the 0.073 of a 95% bar and the 0.109 of a 99.5% bar
         "win_pct": 67.91,
         "bar_pct": 96.67,
@@ -214,10 +214,11 @@ def test_the_judge_gives_a_verdict_on_an_idea_whose_number_is_not_whole(task, mo
     }
 
 
-# --- The judge reports each gain with its margin of error (issue #32) ------------------------
-# The margin of error is how much of the measured gain could be chance, at the bar the idea
-# is judged against. The numbers are turn 3's row in issue #32's table, measured while
-# planning: a gain of 0.022 MWh, with a margin of 0.073 at a 95% bar and 0.109 at a 99.5% bar.
+# --- The judge reports each MAE change with its margin of error (issue #32) -----------------
+# The margin of error is how much of the measured MAE change could be chance, at the
+# confidence level the idea is judged against. The numbers are turn 3's row in issue #32's
+# table, measured while planning: an MAE change of -0.022 MWh, with a margin of 0.073 at a
+# 95% confidence level and 0.109 at 99.5%.
 
 
 @pytest.mark.parametrize(
@@ -225,24 +226,24 @@ def test_the_judge_gives_a_verdict_on_an_idea_whose_number_is_not_whole(task, mo
     [(1, 95.0, 0.073), (10, 99.5, 0.109)],
     ids=["as the 1st idea", "as the 10th idea"],
 )
-def test_the_judge_reports_the_gain_and_its_margin_of_error_at_the_ideas_bar(
+def test_the_judge_reports_the_mae_change_and_its_margin_of_error_at_the_ideas_bar(
     task, models, number, bar_pct, margin
 ):
     judged = loop.judge(
         task, "compare", models["regression"], models["yesterday"], number, "--as-of", "2025-12"
     )
-    assert (judged["gain"], judged["margin"], judged["bar_pct"]) == (0.022, margin, bar_pct)
-    # the gain is the smaller number, and the idea is thrown away: the two agree
+    assert (judged["mae_change"], judged["margin"], judged["bar_pct"]) == (-0.022, margin, bar_pct)
+    # the margin takes the MAE change above zero, and the idea is thrown away: the two agree
     assert judged["keep"] is False
 
 
-def test_a_kept_ideas_gain_is_bigger_than_its_margin_of_error(task, models):
+def test_a_kept_ideas_mae_change_stays_below_zero_after_its_margin_of_error(task, models):
     # turn 1 of the example run: 5.782 -> 2.915 MWh, which wins every re-deal
     judged = loop.judge(
         task, "compare", models["baseline"], models["regression"], 1, "--as-of", "2025-12"
     )
-    assert (judged["gain"], judged["keep"]) == (2.867, True)
-    assert 0 < judged["margin"] < judged["gain"]
+    assert (judged["mae_change"], judged["keep"]) == (-2.867, True)
+    assert 0 < judged["margin"] < -judged["mae_change"]
 
 
 def test_the_practice_comparison_gets_no_margin_of_error(task, models):
@@ -533,8 +534,8 @@ CRASHED = {"error": "ValueError: SECRET-ERROR-TEXT"}
 MISSES_THE_BAR = {
     "champion_mae": 5.5,
     "candidate_mae": 4.5,
-    "gain": 1.0,
-    "margin": 1.375,  # bigger than the gain, as a thrown-away idea's is
+    "mae_change": -1.0,
+    "margin": 1.375,  # it takes the MAE change above zero, as a thrown-away idea's does
     "win_pct": 60.0,
     "bar_pct": 97.5,
     "keep": False,
@@ -787,15 +788,17 @@ def test_turn_1_the_full_ledger_has_the_validation_numbers(turns):
     assert cells(turns[1].row, *VALIDATION) == ["2.915", "100.0", "95.0"]
 
 
-def test_turn_1_the_full_ledger_has_the_margin_of_error_and_the_kept_ideas_gain_is_bigger(turns):
-    # the real judge's margin. The gain is 5.782 - 2.915 = 2.867 MWh
+def test_turn_1_the_full_ledger_has_the_margin_of_error_and_it_is_smaller_than_the_change(turns):
+    # the real judge's margin. The MAE change is 2.915 - 5.782 = -2.867 MWh
     assert 0 < float(turns[1].row["margin"]) < 2.867
 
 
-def test_turn_1_the_loop_prints_the_gain_its_margin_the_bar_and_the_verdict_on_one_line(turns):
+def test_turn_1_the_loop_prints_the_mae_change_its_margin_the_level_and_the_verdict_on_one_line(
+    turns,
+):
     margin = float(turns[1].row["margin"])
     assert (
-        f"MAE reduction 2.867 ± {margin:.3f} MWh at a 95.0% confidence level: KEPT"
+        f"MAE change -2.867 ± {margin:.3f} MWh at a 95.0% confidence level: KEPT"
         in turns[1].printed.splitlines()
     )
 
@@ -1013,9 +1016,11 @@ def test_turn_12_the_full_ledger_has_the_margin_of_error(turns):
     assert turns[12].row["margin"] == "1.375"
 
 
-def test_turn_12_the_loop_prints_the_gain_its_margin_the_bar_and_the_verdict_on_one_line(turns):
+def test_turn_12_the_loop_prints_the_mae_change_its_margin_the_level_and_the_verdict_on_one_line(
+    turns,
+):
     assert (
-        "MAE reduction 1.000 ± 1.375 MWh at a 97.5% confidence level: thrown away"
+        "MAE change -1.000 ± 1.375 MWh at a 97.5% confidence level: thrown away"
         in turns[12].printed.splitlines()
     )
 
@@ -1074,7 +1079,7 @@ VAL_NUMBERS = ["5.782", "2.915", "4.5", "60.0", "1.375"]
 def test_only_a_judged_idea_has_a_margin_of_error_and_only_it_gets_the_line(turns):
     judged = [number for number, turn in turns.items() if turn.row["margin"] != "-"]
     assert judged == [1, 12]
-    assert [number for number, turn in turns.items() if "MAE reduction " in turn.printed] == [1, 12]
+    assert [number for number, turn in turns.items() if "MAE change " in turn.printed] == [1, 12]
 
 
 def test_after_14_turns_the_full_ledger_holds_the_validation_numbers(turns):

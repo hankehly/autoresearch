@@ -40,7 +40,7 @@ cited by number are in `docs/findings.md`.
   model sandbox). If the agent submitted it and the loop measured a win share of at least
   `SUBMIT_PCT` (90%) over the practice period's bootstrap resamples, `judge/judge.py`
   compares it with the champion on the validation period, and it is kept or thrown away. The
-  loop then prints the idea's MAE reduction with its margin of error (below).
+  loop then prints the idea's MAE change with its margin of error (below).
 - The brief is two files, and both are templates: they name no date. The task's own,
   `agent/program.md` in its folder, has a line that reads `{rules}`. The loop's rules,
   `agent/rules.md`, are the same for every task and go where that line is. Each turn
@@ -67,7 +67,7 @@ cited by number are in `docs/findings.md`.
   as tries; `dropped on practice` (changed, but not submitted or under `SUBMIT_PCT`),
   `no change`, `crashed` and `invalid reply` weren't and don't. `reply_check` in the full ledger says whether the
   agent's practice numbers matched the loop's. `margin`, the full ledger's last column,
-  is the margin of error of a judged idea's MAE reduction (below). It is measured on the
+  is the margin of error of a judged idea's MAE change (below). It is measured on the
   validation period, so the agent's copy has no such column. A new column goes last, so a
   row written before it existed is a row with one cell fewer, which `read()` gives a `-`.
   The first time a row is added to such a ledger, `add()` brings the header line up to date
@@ -234,74 +234,76 @@ cited by number are in `docs/findings.md`.
   the idea came, and whether the validation period is long enough for the task. For each
   judged idea the loop prints one more line:
 
-      MAE reduction 0.068 ± 0.141 MWh at a 99.69% confidence level: thrown away
+      MAE change -0.068 ± 0.141 MWh at a 99.69% confidence level: thrown away
 
   | Part of the line | What it is |
   |---|---|
-  | `0.068` | The MAE reduction (ΔMAE): the champion's MAE on the validation period, minus the idea's |
-  | `0.141` | The margin of error of the MAE reduction: how much of it could be chance, at this idea's confidence level. It is the gap down to the lower confidence bound |
+  | `-0.068` | The MAE change: the idea's MAE on the validation period, minus the champion's. Below zero means the idea is better |
+  | `0.141` | The margin of error of the MAE change: how much of it could be chance, at this idea's confidence level. It is the gap up to the upper confidence bound |
   | `99.69%` | The confidence level: the win share this idea must reach (the keep rule, above) |
 
   | What the line shows | Verdict |
   |---|---|
-  | The MAE reduction is bigger than its margin of error | Kept |
-  | The MAE reduction is not bigger than its margin of error | Thrown away |
+  | The MAE change plus its margin of error is below zero | Kept |
+  | The MAE change plus its margin of error is zero or above | Thrown away |
 
   It is the ± of an opinion poll, which says how far the result could move if other people
-  had been asked. This one says how far the MAE reduction could move if other weeks had been scored.
+  had been asked. This one says how far the MAE change could move if other weeks had been
+  scored.
 
   How it is worked out: the judge already draws 10,000 bootstrap resamples of the scored
-  weeks to count wins. Each resample has an MAE reduction of its own. Line the 10,000 MAE
-  reductions up, smallest first, and take the one that the confidence level's share of them
-  reach: at a 95% confidence level, the MAE reduction that 9,500 resamples reach and 500 fall
-  below. The margin of error is the measured MAE reduction minus that one.
+  weeks to count wins. Each resample has an MAE change of its own. Line the 10,000 MAE
+  changes up, smallest first, and take the one that the confidence level's share of them are
+  at or below: at a 95% confidence level, the MAE change that 9,500 resamples are at or below
+  and 500 lie above. The margin of error is that one minus the measured MAE change.
 
-  Example, the town's turn 33 at a 95% confidence level. Its measured MAE reduction is 0.068
-  MWh. Of the 10,000 bootstrap resamples, 9,500 have an MAE reduction of -0.019 MWh or more.
-  The margin of error is 0.068 - (-0.019) = 0.087 MWh. That is bigger than the MAE reduction,
-  so at a 95% confidence level turn 33 is thrown away: in more than 5% of the resamples it
-  does not reduce the MAE.
+  Example, the town's turn 33 at a 95% confidence level. Its measured MAE change is -0.068
+  MWh. Of the 10,000 bootstrap resamples, 9,500 have an MAE change of +0.019 MWh or less.
+  The margin of error is 0.019 - (-0.068) = 0.087 MWh. The MAE change plus its margin is
+  +0.019, above zero, so at a 95% confidence level turn 33 is thrown away: in more than 5% of
+  the resamples it does not lower the MAE.
 
   The verdict still comes from comparing the win share with the confidence level. The margin
-  is a second reading of the same resamples, so the two never disagree: an MAE reduction is
-  bigger than its margin exactly when the MAE reduction that the confidence level's share of
-  resamples reach is above zero, which is when the idea wins that share of them.
+  is a second reading of the same resamples, so the two never disagree: an MAE change plus
+  its margin is below zero exactly when the MAE change that the confidence level's share of
+  resamples are at or below is itself below zero, which is when the idea wins that share of
+  them.
   `margin_of_error()` finds that resample with the comparison `compare()` makes, a share
   against the confidence level, so both stand on one count.
   The printed numbers are rounded to three decimals, so a call closer than that can print
-  the same number twice: turn 19 at a 95% confidence level is `0.015 ± 0.015` and kept, with
-  a win share of 95.36%. The rounding can make the two numbers equal, never put them the wrong way
-  round. One exception is known, found with made-up errors in review: an idea whose
-  changes on three days cancel exactly (0.1 and 0.2 better, 0.3 worse). In a resample that
-  draws only those changes its MAE reduction is zero, but the computer's arithmetic leaves about
-  0.000000000000000001, which counts as a win. Subtracting so small a number from the
-  measured MAE reduction changes nothing, so the idea can be kept with a margin equal to its
-  MAE reduction.
+  the same number twice: turn 19 at a 95% confidence level is `-0.015 ± 0.015` and kept,
+  with a win share of 95.36%. The rounding can make the change plus its margin show as zero,
+  never put it on the wrong side of zero. One exception is known, found with made-up errors
+  in review: an idea whose changes on three days cancel exactly (0.1 and 0.2 better, 0.3
+  worse). In a resample that draws only those changes its MAE change is zero, but the
+  computer's arithmetic leaves about -0.000000000000000001, which counts as a win. Adding so
+  small a number to the measured MAE change changes nothing, so the idea can be kept with an
+  MAE change and a margin that add up to exactly zero.
 
   The town's turns 33, 19 and 3, each against the champion on the validation period under
   as-of date 2025-12 (measured again on 2026-12-05; the same numbers as in issue #32):
 
-  | Idea | ΔMAE | Win share | Margin at a 90% confidence level | At 95% | At 99.5% | At 99.7% |
+  | Idea | MAE change | Win share | Margin at a 90% confidence level | At 95% | At 99.5% | At 99.7% |
   |---|---|---|---|---|---|---|
-  | Turn 33 | 0.068 | 89.75% | 0.069 | 0.087 | 0.135 | 0.141 |
-  | Turn 19 | 0.015 | 95.36% | 0.011 | 0.015 | 0.023 | 0.024 |
-  | Turn 3 | 0.022 | 67.91% | 0.057 | 0.073 | 0.109 | 0.118 |
+  | Turn 33 | -0.068 | 89.75% | 0.069 | 0.087 | 0.135 | 0.141 |
+  | Turn 19 | -0.015 | 95.36% | 0.011 | 0.015 | 0.023 | 0.024 |
+  | Turn 3 | -0.022 | 67.91% | 0.057 | 0.073 | 0.109 | 0.118 |
 
-  The margin grows with the confidence level, so an MAE reduction that would be kept as the
-  1st idea can be thrown away as the 16th. After a short batch, compare the margins in the
-  full ledger with the smallest MAE reduction you want the judge to be able to keep:
+  The margin grows with the confidence level, so an MAE change that would be kept as the 1st
+  idea can be thrown away as the 16th. After a short batch, compare the margins in the full
+  ledger with the smallest drop in MAE you want the judge to be able to keep:
 
   | The full ledger's margins | The validation period |
   |---|---|
-  | No bigger than that MAE reduction | Long enough |
-  | Bigger than that MAE reduction | Too short. `reset`, and start again with a longer one: a period 4 times as long halves the margin (finding 5) |
+  | No bigger than that drop in MAE | Long enough |
+  | Bigger than that drop in MAE | Too short. `reset`, and start again with a longer one: a period 4 times as long halves the margin (finding 5) |
 
   Example: turn 3 is truly better by 0.039 MWh (finding 4), and its margin as the 10th
-  idea is 0.109 MWh, 2.8 times as big. To keep an MAE reduction that size the validation period
+  idea is 0.109 MWh, 2.8 times as big. To keep a drop in MAE that size the validation period
   would have to be about 2.8 x 2.8 = 8 times as long. That is worked out, not measured.
 
   The margin is read off one validation period, so it is rough itself. For these three
-  ideas the MAE reductions of the bootstrap resamples spread by 0.053, 0.009 and 0.045 MWh
+  ideas the MAE changes of the bootstrap resamples spread by 0.053, 0.009 and 0.045 MWh
   (standard deviations), where 100 made-up towns gave 0.039, 0.011 and 0.028 to 0.034 (issue #25).
 
   The margin of error is validation information. It goes to the full ledger's `margin`

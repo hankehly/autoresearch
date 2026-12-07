@@ -77,14 +77,14 @@ A model's mean absolute error over a period: the average size, in the task's uni
 gap between its prediction and the answer.
 _Avoid_: miss, average miss, score, loss
 
-**MAE reduction**:
-The champion's MAE minus a new model's MAE on the same days, written ΔMAE. Positive means
-the new model is better.
-_Avoid_: gain, improvement, lift
+**MAE change**:
+A new model's MAE minus the champion's MAE on the same days. MAE is something to reduce, so
+below zero means the new model is better: an MAE change of -0.099 GW is an improvement.
+_Avoid_: gain, improvement, lift, MAE reduction (it reads positive as better)
 
 **Bootstrap resample**:
 One redrawing of a period's weeks: as many weeks as the period has, drawn at random with
-repeats, and the MAE reduction measured over them.
+repeats, and the MAE change measured over them.
 _Avoid_: reshuffle, re-deal, dealt year
 
 **Win share**:
@@ -115,10 +115,10 @@ Several ideas submitted together as one try.
 _Avoid_: batch, stack, combination
 
 **Margin of error**:
-How much of a measured MAE reduction could be chance, at the idea's confidence level: the
-distance from the MAE reduction down to the lower bound of its one-sided bootstrap
-confidence interval. An idea is kept exactly when its MAE reduction is bigger than its
-margin of error.
+How much of a measured MAE change could be chance, at the idea's confidence level: the
+distance from the MAE change up to the upper bound of its one-sided bootstrap confidence
+interval. An idea is kept exactly when its MAE change plus its margin of error is below
+zero.
 _Avoid_: luck, chance, noise
 
 **False positive**:

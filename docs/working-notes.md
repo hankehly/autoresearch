@@ -126,11 +126,11 @@ checks in full. `CLAUDE.md` has the short version.
   checked from rows typed into the test. It also adds a row to a ledger typed in as the
   loop wrote it before the `margin` column, and checks that the old rows are left as they
   were written.
-- If you change the judge's bootstrap resampling (`re_dealt_gains()`, `win_share()` or
+- If you change the judge's bootstrap resampling (`resampled_mae_changes()`, `win_share()` or
   `margin_of_error()` in `judge/judge.py`), run `tests/test_margin.py` first: about a
   second, with no data store, and it passes with Docker stopped. On daily absolute errors
-  made up in the test, it checks that an idea is kept exactly when its MAE reduction is
-  bigger than its margin of error: at a confidence level the idea just reaches, at one
+  made up in the test, it checks that an idea is kept exactly when its MAE change plus its
+  margin of error is below zero: at a confidence level the idea just reaches, at one
   higher by a single resample in 10,000, and for 36 ideas at six confidence levels each.
   `tests/test_loop.py` asks the real judge for turn 3's margins at confidence levels of 95%
   and 99.5%, and expects the 0.073 and 0.109 of issue #32's table. The other 13 numbers of
@@ -139,14 +139,14 @@ checks in full. `CLAUDE.md` has the short version.
   `state/history/turn_33.py`, `turn_19.py` and `turn_3.py` against `turn_1.py`. One line of
   it can be asked of the judge: `uv run judge/judge.py compare
   tasks/town/state/history/turn_1.py tasks/town/state/history/turn_33.py 16 --as-of 2025-12
-  --task tasks/town` gives turn 33's MAE reduction of 0.068 and margin of 0.141 at its own
+  --task tasks/town` gives turn 33's MAE change of -0.068 and margin of 0.141 at its own
   confidence level, 99.69%.
 - If you change `turn()`, `log()` or the reply schema, run `tests/test_loop.py` (about 1
   minute; a stand-in agent, no token needed). `turn()` is handed its agent and its judge. In
   that file, turn 1 (kept) and turn 11 (a crash in the judge's run) are handed the real judge
   and use the model sandbox. The other 12 turns are handed a stand-in judge with fixed,
   made-up answers: they prove the loop's rules, not the judge. Turns 1 and 12 are the two
-  that are judged: the file checks that each prints its `Gain ... ± ...` line and records
+  that are judged: the file checks that each prints its `MAE change ... ± ...` line and records
   its margin of error in the full ledger, and that no margin is in the agent's ledger or
   in any file of a later turn's workspace.
 - `agent/practice.py` carries its own copy of the judge's walk and bootstrap resampling,

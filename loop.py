@@ -16,9 +16,10 @@ Each turn:
      ledger.py, and judge.py)
   5. keep it (new champion) or throw it away, and write the verdict into both ledgers
      (ledger.py knows their formats and what each verdict means). One more line is printed
-     for a judged idea, "MAE reduction 0.068 ± 0.141 MWh at a 99.69% confidence level:
-     thrown away": the MAE reduction, and its margin of error, which is how much of it could
-     be chance at that confidence level
+     for a judged idea, "MAE change -0.068 ± 0.141 MWh at a 99.69% confidence level:
+     thrown away": the MAE change (the idea's MAE minus the champion's, below zero when the
+     idea is better), and its margin of error, which is how much of it could be chance at
+     that confidence level
 
     uv run loop.py run 5 --task tasks/town     # five more turns (continues from the ledger)
     uv run loop.py advance --task tasks/town   # by hand, between batches: move the as-of date to the store's newest month
@@ -192,10 +193,10 @@ REPLY_SCHEMA = {
 # An idea goes to the judge only if its win share (in %) over the practice bootstrap
 # resamples reaches this, by the loop's own measurement. The agent is told the same: the loop
 # writes the number on top of the agent's ledger, and step 4 of the brief points there.
-# A win share of 90% means the MAE reduction is about 0.8 times its margin of error at a 95%
-# confidence level, whatever the units. That margin is 1.645 standard deviations of a
-# measured MAE reduction: in the town, where it is about 0.08 MWh, the MAE reduction is about
-# 0.064 MWh. So the same setting fits
+# A win share of 90% means the MAE change is below zero by about 0.8 times its margin of
+# error at a 95% confidence level, whatever the units. That margin is 1.645 standard
+# deviations of a measured MAE change: in the town, where it is about 0.08 MWh, the MAE
+# change is about -0.064 MWh. So the same setting fits
 # a noisier or a quieter problem without retuning.
 SUBMIT_PCT = 90
 
@@ -864,12 +865,12 @@ def turn(task, t, agent, judge) -> None:
         margin=judged["margin"],  # to the full ledger only, like the three above it
         **row,
     )
-    # How close the idea came: it is kept exactly when its MAE reduction is bigger than its
-    # margin of error, which is how much of it could be chance at this confidence level
-    # (margin_of_error() in judge.py). If good ideas keep losing to their margins, the
+    # How close the idea came: it is kept exactly when its MAE change plus its margin of
+    # error is below zero. The margin is how much of the change could be chance at this
+    # confidence level (margin_of_error() in judge.py). If good ideas keep losing to their margins, the
     # validation period is too short.
     print(
-        f"MAE reduction {judged['gain']:.3f} ± {judged['margin']:.3f} {task.settings['unit']}"
+        f"MAE change {judged['mae_change']:+.3f} ± {judged['margin']:.3f} {task.settings['unit']}"
         f" at a {judged['bar_pct']}% confidence level: {verdict}",
         flush=True,
     )

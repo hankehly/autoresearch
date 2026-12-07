@@ -217,7 +217,7 @@ STANDARD_TERMS = [
         "The score is the average miss in MWh (lower is better).\n",
     ),
     (
-        "Your change is kept only if it has the lower MAE in nearly all of 10,000 bootstrap\nresamples of the judge's 52 weeks: its win share must reach a confidence level that rises\nwith every idea the judge tests, a multiple-testing correction. The 1st must reach 95%, the\n10th 99.5%, the 100th 99.95%. Small tweaks rarely reach it, so aim for clear MAE reductions.\n",
+        "Your change is kept only if it has the lower MAE in nearly all of 10,000 bootstrap\nresamples of the judge's 52 weeks: its win share must reach a confidence level that rises\nwith every idea the judge tests, a multiple-testing correction. The 1st must reach 95%, the\n10th 99.5%, the 100th 99.95%. Small tweaks rarely reach it, so aim to cut the MAE clearly.\n",
         "Your change is kept only if it beats the current model in nearly all of 10,000\nreshuffles of the judge's 52 weeks. The bar rises with every idea the judge tests: the\n1st must win 95% of reshuffles, the 10th 99.5%, the 100th 99.95%. Small tweaks rarely\nclear it, so aim for clear gains.\n",
     ),
     (
@@ -241,7 +241,7 @@ STANDARD_TERMS = [
         "   A practice score is only a guide; the judge's period decides.\n",
     ),
     (
-        "3. If an idea won on practice but the judge threw it away, its MAE reduction is either\n   real but too small to prove on the judge's period, or luck on the practice period. A\n   near-copy is scored on the same months until the next `advanced` row, so it will most\n   likely be thrown away too. Try a different idea.\n",
+        "3. If an idea won on practice but the judge threw it away, the drop in its MAE is either\n   real but too small to prove on the judge's period, or luck on the practice period. A\n   near-copy is scored on the same months until the next `advanced` row, so it will most\n   likely be thrown away too. Try a different idea.\n",
         "3. If an idea won on practice but the judge threw it away, its gain is either real but too\n   small to prove on the judge's period, or luck on the practice period. A near-copy is\n   scored on the same months until the next `advanced` row, so it will most likely be\n   thrown away too. Try a different idea.\n",
     ),
 ]

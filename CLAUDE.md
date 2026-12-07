@@ -54,10 +54,11 @@ The lessons are meant to carry over to real problems like these.
 - Keep rule: an idea is kept when its win share over 10,000 bootstrap resamples of the scored
   weeks (52 in 12 months) reaches the confidence level 1 - 5% / (try count + 1): 95% for the
   1st idea, 99.5% for the 10th. This is a multiple-testing correction.
-- Margin of error: how much of a judged idea's MAE reduction could be chance at its confidence
-  level, read off the same bootstrap resamples. An idea is kept exactly when its MAE reduction
-  is the bigger number. The loop prints both, and the margin goes to the full ledger's last
-  column, never to the agent.
+- MAE change: the idea's MAE minus the champion's, so below zero is better. Margin of error:
+  how much of a judged idea's MAE change could be chance at its confidence level, read off the
+  same bootstrap resamples. An idea is kept exactly when its MAE change plus its margin is
+  below zero. The loop prints both, and the margin goes to the full ledger's last column,
+  never to the agent.
 
 ## Rules for changing code
 - Run everything with `uv run` (for example `uv run loop.py run 5 --task tasks/town`), not `python3`, and add
@@ -76,7 +77,7 @@ The lessons are meant to carry over to real problems like these.
   |---|---|---|
   | `ledger.py` | `tests/test_ledger.py` | Under 1 s, no Docker |
   | `periods()` in the judge, or its command line | `tests/test_periods.py` | Under 1 s, no Docker |
-  | The judge's bootstrap: `re_dealt_gains()`, `win_share()` or `margin_of_error()` | `tests/test_margin.py` | About 1 s, no Docker |
+  | The judge's bootstrap: `resampled_mae_changes()`, `win_share()` or `margin_of_error()` | `tests/test_margin.py` | About 1 s, no Docker |
   | `turn()`, `log()` or the reply schema | `tests/test_loop.py` | About 1 min |
   | The periods, `advance`, `reset`, `holdout` or the brief's template | `tests/test_as_of.py` | About 1 min |
   | A sandbox or the messages | `tests/test_sandboxes.py` | About 30 s |
