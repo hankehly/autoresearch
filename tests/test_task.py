@@ -169,7 +169,7 @@ OLD_BRIEF_SHA256 = "5f4974f611f2aa19f929f9a57c39c9853e777e7ee8c238cd7bd4114037f5
 # reads into the workspace (loop.write_settings()): the brief says what that file is.
 SETTINGS_JSON_BULLET = """\
 - `settings.json`: what `practice.py` knows about the task, written by the loop each turn.
-  `target` is the column a model predicts, `unit` the unit of the scores,
+  `target` is the column a model predicts, `unit` the unit of the MAE,
   `practice_months` the practice period's length and `reveal_lag` how many days before a
   predicted day the model's history ends. Changing it changes only what `practice.py` prints.
 """
@@ -184,6 +184,68 @@ WHAT_A_MODEL_WAS_HANDED = """\
 `fit()` gets every day before the month;
 `predict()` is then called once per day. """
 
+# And the brief's words became the standard ones (GLOSSARY.md): MAE for the average miss,
+# win share and bootstrap resamples for the share of reshuffles won, confidence level for
+# the bar. Each pair is (the words now, the words before), as the town's brief fills them in.
+STANDARD_TERMS = [
+    (
+        "  period. `python practice.py champion.py model.py` prints both models' MAE (mean absolute\n  error, in MWh) and the win share: the share of 10,000 bootstrap resamples of the\n  practice period's weeks in which `model.py` has the lower MAE.\n",
+        "  period. `python practice.py champion.py model.py` prints both average misses (MWh) and\n  the share of 10,000 reshuffles of the practice period's weeks that `model.py` wins.\n",
+    ),
+    (
+        "  - `KEPT`: judged, and its win share reached the confidence level. It became the champion.\n  - `thrown away`: judged, and its win share fell short of the confidence level.\n  - `dropped on practice`: never judged, because the agent didn't submit it or its win share\n    on the practice period was too low.\n",
+        "  - `KEPT`: judged, and it cleared the bar. It became the champion.\n  - `thrown away`: judged, and it didn't clear the bar.\n  - `dropped on practice`: never judged, because the agent didn't submit it or it won too\n    few of the practice reshuffles.\n",
+    ),
+    (
+        "    MAE on the new practice period.\n",
+        "    score on the new practice period.\n",
+    ),
+    (
+        "  Only `KEPT` and `thrown away` are tries, and each try raises the confidence level the next\n  idea must reach.\n",
+        "  Only `KEPT` and `thrown away` raise the bar.\n",
+    ),
+    (
+        "  with the same `as_of`. Practice MAEs from rows with an older `as_of` than the newest\n",
+        "  with the same `as_of`. Practice scores from rows with an older `as_of` than the newest\n",
+    ),
+    (
+        "  The three lines on top give the champion with its practice MAE on today's practice\n  period, the try count with the confidence level the next idea must reach at the judge,\n  and the practice win share an idea needs to be judged.\n",
+        "  The three lines on top give the champion with its practice score on today's practice\n  period, the try count with the bar the next idea must clear at the judge, and the share\n  of practice reshuffles an idea must win to be judged.\n",
+    ),
+    (
+        "The score is the MAE, mean absolute error, in MWh (lower is better).\n",
+        "The score is the average miss in MWh (lower is better).\n",
+    ),
+    (
+        "Your change is kept only if it has the lower MAE in nearly all of 10,000 bootstrap\nresamples of the judge's 52 weeks: its win share must reach a confidence level that rises\nwith every idea the judge tests, a multiple-testing correction. The 1st must reach 95%, the\n10th 99.5%, the 100th 99.95%. Small tweaks rarely reach it, so aim for clear MAE reductions.\n",
+        "Your change is kept only if it beats the current model in nearly all of 10,000\nreshuffles of the judge's 52 weeks. The bar rises with every idea the judge tests: the\n1st must win 95% of reshuffles, the 10th 99.5%, the 100th 99.95%. Small tweaks rarely\nclear it, so aim for clear gains.\n",
+    ),
+    (
+        "The confidence level also falls a little after each `advanced` row. By then the judge's\nperiod has moved on, so an idea judged before the row counts 1/12 less for each\n",
+        "The bar also eases a little after each `advanced` row. By then the judge's period has\nmoved on, so an idea judged before the row counts 1/12 less for each\n",
+    ),
+    (
+        "now, and the confidence level the next idea must reach.\n",
+        "now, and the bar the next idea must clear.\n",
+    ),
+    (
+        "   `model.py`'s win share reaches at least the share named on the third line of\n",
+        "   `model.py` wins at least the share of practice reshuffles named on the third line of\n",
+    ),
+    (
+        "   that isn't submitted is never judged, so it doesn't raise the confidence level.\n",
+        "   that isn't submitted is never judged, so it doesn't raise the bar.\n",
+    ),
+    (
+        "   A practice MAE is only a guide; the judge's period decides.\n",
+        "   A practice score is only a guide; the judge's period decides.\n",
+    ),
+    (
+        "3. If an idea won on practice but the judge threw it away, its MAE reduction is either\n   real but too small to prove on the judge's period, or luck on the practice period. A\n   near-copy is scored on the same months until the next `advanced` row, so it will most\n   likely be thrown away too. Try a different idea.\n",
+        "3. If an idea won on practice but the judge threw it away, its gain is either real but too\n   small to prove on the judge's period, or luck on the practice period. A near-copy is\n   scored on the same months until the next `advanced` row, so it will most likely be\n   thrown away too. Try a different idea.\n",
+    ),
+]
+
 
 def test_the_towns_brief_with_the_loops_rules_put_in_is_the_brief_the_agent_always_had(
     task, filled_store
@@ -193,6 +255,9 @@ def test_the_towns_brief_with_the_loops_rules_put_in_is_the_brief_the_agent_alwa
     assert brief.count(WHAT_A_MODEL_IS_HANDED) == 1
     old = brief.replace(SETTINGS_JSON_BULLET, "")
     old = old.replace(WHAT_A_MODEL_IS_HANDED, WHAT_A_MODEL_WAS_HANDED)
+    for now, before in STANDARD_TERMS:
+        assert old.count(now) == 1, now
+        old = old.replace(now, before)
     assert hashlib.sha256(old.encode()).hexdigest() == OLD_BRIEF_SHA256
 
 

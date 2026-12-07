@@ -698,8 +698,8 @@ def cells(row, *names) -> list[str]:
 PRACTICE = ("practice_champion", "practice", "practice_wins")
 VALIDATION = ("val_mae", "win_pct", "bar_pct")
 # The second comment line of the agent's copy gives the try count, and the bar that follows from it.
-ONE_TRY = "Try count: 1.00. The next idea must win 97.5%"
-TWO_TRIES = "Try count: 2.00. The next idea must win 98.33%"
+ONE_TRY = "Try count: 1.00. Confidence level for the next idea: a win share of 97.5%"
+TWO_TRIES = "Try count: 2.00. Confidence level for the next idea: a win share of 98.33%"
 
 
 # --- The two ledgers, after loop.start() --------------------------------------------------
@@ -740,9 +740,9 @@ def test_start_the_baseline_row_has_its_as_of_date_its_practice_score_and_its_va
 def test_start_the_agents_copy_has_three_comment_lines(started):
     # they name the champion, the next bar and when to submit
     assert started.agent_ledger[:3] == [
-        "# Champion: turn 0, practice 5.656 MWh",
-        "# Try count: 0.00. The next idea must win 95.0% of the judge's reshuffles.",
-        f"# To be judged, an idea must win at least {loop.SUBMIT_PCT}% of the practice reshuffles.",
+        "# Champion: turn 0, practice MAE 5.656 MWh",
+        "# Try count: 0.00. Confidence level for the next idea: a win share of 95.0% over the judge's bootstrap resamples.",
+        f"# To be judged, an idea needs a win share of at least {loop.SUBMIT_PCT}% over the practice bootstrap resamples.",
     ]
 
 
@@ -794,7 +794,10 @@ def test_turn_1_the_full_ledger_has_the_margin_of_error_and_the_kept_ideas_gain_
 
 def test_turn_1_the_loop_prints_the_gain_its_margin_the_bar_and_the_verdict_on_one_line(turns):
     margin = float(turns[1].row["margin"])
-    assert f"Gain 2.867 ± {margin:.3f} MWh at the 95.0% bar: KEPT" in turns[1].printed.splitlines()
+    assert (
+        f"MAE reduction 2.867 ± {margin:.3f} MWh at a 95.0% confidence level: KEPT"
+        in turns[1].printed.splitlines()
+    )
 
 
 def test_turn_1_the_idea_and_the_lesson_come_from_the_structured_reply(turns):
@@ -814,8 +817,8 @@ def test_turn_1_model_py_is_the_new_champion(turns):
 
 def test_turn_1_the_agents_copy_names_the_new_champion_and_a_higher_bar(turns):
     assert turns[1].agent_ledger[:2] == [
-        "# Champion: turn 1, practice 3.036 MWh",
-        "# Try count: 1.00. The next idea must win 97.5% of the judge's reshuffles.",
+        "# Champion: turn 1, practice MAE 3.036 MWh",
+        "# Try count: 1.00. Confidence level for the next idea: a win share of 97.5% over the judge's bootstrap resamples.",
     ]
 
 
@@ -1011,7 +1014,10 @@ def test_turn_12_the_full_ledger_has_the_margin_of_error(turns):
 
 
 def test_turn_12_the_loop_prints_the_gain_its_margin_the_bar_and_the_verdict_on_one_line(turns):
-    assert "Gain 1.000 ± 1.375 MWh at the 97.5% bar: thrown away" in turns[12].printed.splitlines()
+    assert (
+        "MAE reduction 1.000 ± 1.375 MWh at a 97.5% confidence level: thrown away"
+        in turns[12].printed.splitlines()
+    )
 
 
 def test_turn_12_reply_check_is_not_run_when_the_replys_practice_is_null(turns):
@@ -1068,7 +1074,7 @@ VAL_NUMBERS = ["5.782", "2.915", "4.5", "60.0", "1.375"]
 def test_only_a_judged_idea_has_a_margin_of_error_and_only_it_gets_the_line(turns):
     judged = [number for number, turn in turns.items() if turn.row["margin"] != "-"]
     assert judged == [1, 12]
-    assert [number for number, turn in turns.items() if "Gain " in turn.printed] == [1, 12]
+    assert [number for number, turn in turns.items() if "MAE reduction " in turn.printed] == [1, 12]
 
 
 def test_after_14_turns_the_full_ledger_holds_the_validation_numbers(turns):

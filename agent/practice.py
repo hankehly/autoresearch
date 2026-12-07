@@ -1,15 +1,16 @@
-"""Scores two models on the practice period, the newest months at /data.
+"""Measures two models' MAE on the practice period, the newest months at /data.
 
-It scores them the way the judge scores its own period: walk forward a month at a time, then
-reshuffle the period's weeks 10,000 times.
+It measures them the way the judge measures its own period: walk forward a month at a time,
+then draw 10,000 bootstrap resamples of the period's weeks.
 
     python practice.py champion.py model.py
 
-It prints both average misses (lower is better) and how often the second model wins.
+It prints both MAEs, mean absolute errors (lower is better), and the second model's win
+share: the share of the resamples in which its MAE is the lower one.
 After your turn the loop measures the same three numbers itself, and those go in the ledger.
 
 It reads four of the task's settings from settings.json beside it, which the loop writes
-each turn: target, the column a model predicts; unit, the unit of its scores;
+each turn: target, the column a model predicts; unit, the unit of the MAE;
 practice_months, how many of the newest months at /data are the practice period; and
 reveal_lag, how many days before a predicted day a model's history ends. Changing the file
 changes only what this program prints: the loop measures with the task's own settings.
@@ -30,7 +31,7 @@ pd.options.mode.copy_on_write = (
     True  # as in the judge's sandbox: a model gets its history without a copy being made
 )
 
-RESHUFFLES = 10_000  # how many times we re-deal the weeks
+RESHUFFLES = 10_000  # how many bootstrap resamples of the weeks we draw
 
 
 def read_settings() -> dict:
@@ -83,7 +84,7 @@ def daily_misses(model_file, data, target, practice_months, reveal_lag) -> np.nd
     Returns
     -------
     np.ndarray
-        The model's miss on each day of the practice period, oldest first.
+        The model's absolute error on each day of the practice period, oldest first.
 
     Raises
     ------
@@ -140,7 +141,7 @@ def weeks(days) -> np.ndarray:
 
 
 def re_deals(blocks) -> np.ndarray:
-    """Draw the re-deals of the period's blocks: the judge's own 10,000, from its seed.
+    """Draw bootstrap resamples of the period's blocks: the judge's own 10,000, from its seed.
 
     Parameters
     ----------
@@ -150,19 +151,19 @@ def re_deals(blocks) -> np.ndarray:
     Returns
     -------
     np.ndarray
-        One re-deal in each row: as many blocks as the period has, drawn from its own, some
+        One resample in each row: as many blocks as the period has, drawn from its own, some
         twice and some not at all.
     """
     return np.random.default_rng(0).integers(0, blocks, size=(RESHUFFLES, blocks))
 
 
 def win_share(old, new) -> float:
-    """Re-deal the period's weeks 10,000 times and return the share the new model wins.
+    """Draw 10,000 bootstrap resamples of the period's weeks and return the new model's win share.
 
-    A re-deal draws as many weeks as the period has, some twice and some not at all. The new
-    model wins a re-deal when its average miss is the lower one.
+    A resample draws as many weeks as the period has, some twice and some not at all. The new
+    model wins a resample when its MAE over the days drawn is the lower one.
     Whole weeks move together because neighbouring days share weather.
-    This is the judge's own reshuffle, with the judge's seed.
+    This is the judge's own bootstrap, with the judge's seed.
     """
     week, blocks = weeks(len(old)), len(old) // 7
     picks = re_deals(blocks)
@@ -180,9 +181,9 @@ if __name__ == "__main__":
     old = daily_misses(champion_file, data, target, practice_months, reveal_lag)
     new = daily_misses(model_file, data, target, practice_months, reveal_lag)
     print(
-        f"champion_mae: {old.mean():.3f}   average miss of {champion_file} on the practice period, in {unit}"
+        f"champion_mae: {old.mean():.3f}   MAE of {champion_file} on the practice period, in {unit}"
     )
-    print(f"model_mae:    {new.mean():.3f}   average miss of {model_file}")
+    print(f"model_mae:    {new.mean():.3f}   MAE of {model_file}")
     print(
-        f"wins_pct:     {100 * win_share(old, new):.2f}   % of {RESHUFFLES:,} reshuffles of the practice period's weeks that {model_file} wins"
+        f"wins_pct:     {100 * win_share(old, new):.2f}   win share: % of {RESHUFFLES:,} bootstrap resamples of the practice period's weeks in which {model_file} has the lower MAE"
     )

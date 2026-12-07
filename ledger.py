@@ -3,19 +3,20 @@
 It has the baseline's row, one row per turn and one row per advance. Two files in the task's
 folder hold it:
 
-    state/ledger.tsv    the full ledger: every score, validation scores included
+    state/ledger.tsv    the full ledger: every MAE, validation MAEs included
     agent/ledger.tsv    the agent's ledger: practice numbers, verdicts and lessons, and no
                         number from the validation period
 
 The full ledger is never copied into the agent's workspace. An agent that could read
-validation scores could pick and combine near-misses by them, which is tuning on the judge's
-period. Practice scores are safe to show: the agent has that period.
+validation MAEs could pick and combine the ideas that came close to being kept by them,
+which is tuning on the judge's period. Practice MAEs are safe to show: the agent has that
+period.
 
 This file knows the two formats, the verdicts and what each one means, and how to answer the
 questions the loop asks of the ledger: who is the champion, which turn is the newest, what
 the try count is. It never starts the judge and never reads a task's state/as_of.txt, and it
 is handed the path of the ledger it works on. The loop hands it the
-as-of date, the validation period's length and the bar as plain values, so everything here
+as-of date, the validation period's length and the confidence level as plain values, so everything here
 can be checked from a few rows of text, with no data store and no Docker.
 
 Only read() and add() touch a file, and both are given its path. Every other function takes
@@ -25,7 +26,7 @@ the rows that read() returns.
 from pathlib import Path
 
 # The full ledger's columns. as_of is the as-of date a row was measured under. Rows with
-# different as-of dates were measured on different months, so their scores can't be
+# different as-of dates were measured on different months, so their MAEs can't be
 # compared directly.
 COLUMNS = [
     "turn",
@@ -305,7 +306,7 @@ def agent_copy(rows, try_count, bar_pct, submit_pct, unit) -> str:
 
     It holds practice numbers, verdicts and lessons, and no number measured on the validation
     period. The three comment lines on top say what the agent is up against: the champion,
-    the bar the next idea must clear, and the share of practice reshuffles an idea needs
+    the confidence level the next idea must reach, and the practice win share an idea needs
     before it is judged.
 
     Parameters
@@ -315,26 +316,29 @@ def agent_copy(rows, try_count, bar_pct, submit_pct, unit) -> str:
     try_count : float
         The try count under the current as-of date.
     bar_pct : float
-        The share of the judge's reshuffles the next idea must win, in %. The judge works it
-        out from the try count plus one.
+        The confidence level the next idea must reach, in %: the win share it needs over the
+        judge's bootstrap resamples. The judge works it out from the try count plus one.
     submit_pct : float
-        The share of practice reshuffles an idea must win before it is judged, in %.
+        The win share over the practice bootstrap resamples an idea needs before it is
+        judged, in %.
     unit : str
-        The unit of the task's scores, from its settings: the champion's score is given in it.
+        The unit of the task's MAE, from its settings: the champion's MAE is given in it.
 
     Returns
     -------
     str
         The text of the agent's ledger: three comment lines, a header line and one line per row.
     """
-    # the champion's newest practice score: after an advance, the one in the advance's row
+    # the champion's newest practice MAE: after an advance, the one in the advance's row
     measured = [
         row for row in rows if VERDICTS[row["verdict"]]["champion"] or row["verdict"] == ADVANCED
     ][-1]
     lines = [
-        f"# Champion: turn {champion(rows)['turn']}, practice {measured['practice']} {unit}",
-        f"# Try count: {try_count:.2f}. The next idea must win {bar_pct}% of the judge's reshuffles.",
-        f"# To be judged, an idea must win at least {submit_pct}% of the practice reshuffles.",
+        f"# Champion: turn {champion(rows)['turn']}, practice MAE {measured['practice']} {unit}",
+        f"# Try count: {try_count:.2f}. Confidence level for the next idea: a win share of {bar_pct}%"
+        " over the judge's bootstrap resamples.",
+        f"# To be judged, an idea needs a win share of at least {submit_pct}%"
+        " over the practice bootstrap resamples.",
         "\t".join(AGENT_COLUMNS),
     ]
     lines += ["\t".join(row[column] for column in AGENT_COLUMNS) for row in rows]

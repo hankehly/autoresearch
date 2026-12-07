@@ -30,14 +30,15 @@ The lessons are meant to carry over to real problems like these.
   `agent/` holds what every task shares: `practice.py` and `rules.md`.
 - `tasks/tepco` is the second task: each day's peak electricity demand in the Tokyo area,
   from published files. It has its settings, brief, baseline, as-of date and data store, and
-  its record is empty: no batch has been run on it, and starting one is Hank's decision.
+  two batches have been run on it (finding 10). Its record is not in git, and starting
+  another batch is Hank's decision.
   Its reference, TEPCO's own forecast, is kept beside the store and no sandbox is shown it.
-  `tasks/tepco/README.md` has its first scores.
+  `tasks/tepco/README.md` has its first results.
 - `loop.py run N --task tasks/town`: each turn, a fresh agent in the agent sandbox changes
-  `model.py` and scores it on the practice period with `practice.py`. The loop then measures it itself.
-  If the agent submitted it and it won at least `SUBMIT_PCT` (90%) of practice reshuffles,
-  `judge/judge.py` compares it with the champion on the validation period, in the model
-  sandbox, and it is kept or thrown away.
+  `model.py` and checks its MAE on the practice period with `practice.py`. The loop then
+  measures it itself. If the agent submitted it and its win share over practice bootstrap
+  resamples reached `SUBMIT_PCT` (90%), `judge/judge.py` compares it with the champion on
+  the validation period, in the model sandbox, and it is kept or thrown away.
 - Two ledgers (`ledger.py`), both in the task's folder: `state/ledger.tsv` is the full record.
   `agent/ledger.tsv` is the agent's copy, with no number from the validation period.
 - The task's `state/as_of.txt` holds the as-of date, and only `loop.py` reads it. The judge is told the date
@@ -50,11 +51,13 @@ The lessons are meant to carry over to real problems like these.
   and `practice.py` each follow it, and a day held back is never in the model sandbox.
 - A task's data is reached only through `store.py`, whose functions are handed the store's folder. No sandbox is shown a month after the as-of
   date.
-- Keep rule: an idea must win at least 1 - 5% / (try count + 1) of 10,000 reshuffles of the
-  scored weeks (52 in 12 months): 95% for the 1st idea, 99.5% for the 10th.
-- Margin of error: how much of a judged idea's gain could be chance at its bar, read off the
-  same reshuffles. An idea is kept exactly when its gain is the bigger number. The loop prints
-  both, and the margin goes to the full ledger's last column, never to the agent.
+- Keep rule: an idea is kept when its win share over 10,000 bootstrap resamples of the scored
+  weeks (52 in 12 months) reaches the confidence level 1 - 5% / (try count + 1): 95% for the
+  1st idea, 99.5% for the 10th. This is a multiple-testing correction.
+- Margin of error: how much of a judged idea's MAE reduction could be chance at its confidence
+  level, read off the same bootstrap resamples. An idea is kept exactly when its MAE reduction
+  is the bigger number. The loop prints both, and the margin goes to the full ledger's last
+  column, never to the agent.
 
 ## Rules for changing code
 - Run everything with `uv run` (for example `uv run loop.py run 5 --task tasks/town`), not `python3`, and add
@@ -64,7 +67,7 @@ The lessons are meant to carry over to real problems like these.
   `uv run tasks/tepco/scripts/fetch.py --task tasks/tepco`. No test may download anything.
 - After a change to the framework, check the TEPCO task by hand:
   `uv run tasks/tepco/scripts/check.py --task tasks/tepco` (about 10 s, no network). It
-  scores the champion beside TEPCO's forecast and writes nothing. No test does this.
+  gives the champion's MAE beside TEPCO's forecast's and writes nothing. No test does this.
 - The agent's login token is in `.env` (git-ignored). Never print it.
 - Before a commit: `uv run ruff check`, `uv run ruff format`, `uv run pyright`.
 - All the tests: `uv run pytest` (about 3.5 minutes). Run the file for what you changed first:
@@ -73,7 +76,7 @@ The lessons are meant to carry over to real problems like these.
   |---|---|---|
   | `ledger.py` | `tests/test_ledger.py` | Under 1 s, no Docker |
   | `periods()` in the judge, or its command line | `tests/test_periods.py` | Under 1 s, no Docker |
-  | The judge's reshuffle: `re_dealt_gains()`, `win_share()` or `margin_of_error()` | `tests/test_margin.py` | About 1 s, no Docker |
+  | The judge's bootstrap: `re_dealt_gains()`, `win_share()` or `margin_of_error()` | `tests/test_margin.py` | About 1 s, no Docker |
   | `turn()`, `log()` or the reply schema | `tests/test_loop.py` | About 1 min |
   | The periods, `advance`, `reset`, `holdout` or the brief's template | `tests/test_as_of.py` | About 1 min |
   | A sandbox or the messages | `tests/test_sandboxes.py` | About 30 s |
@@ -86,7 +89,7 @@ The lessons are meant to carry over to real problems like these.
 
   | If you change | Change with it |
   |---|---|
-  | The judge's walk or reshuffle | `docker/model-sandbox/runner.py` and `agent/practice.py` (tests compare them) and `errors()` in `tasks/town/scripts/loop_sim.py` (no test compares it, and it walks under the town's reveal lag of 1 only) |
+  | The judge's walk or bootstrap | `docker/model-sandbox/runner.py` and `agent/practice.py` (tests compare them) and `errors()` in `tasks/town/scripts/loop_sim.py` (no test compares it, and it walks under the town's reveal lag of 1 only) |
   | How the judge cuts a period into weeks (`weeks()`) | `whole_weeks()` in `loop.py`, which gives the brief its week count (`tests/test_periods.py` compares them) |
   | The numpy, pandas or pyarrow version | `pyproject.toml` and both sandbox Dockerfiles |
 

@@ -356,24 +356,24 @@ AGENTS_COPY = ledger.agent_copy(
 def test_the_agents_copy_starts_with_three_comment_lines():
     assert AGENTS_COPY[:3] == [
         # after an advance, the champion's practice score is the one in the advance's row
-        "# Champion: turn 1, practice 2.97 MWh",
-        "# Try count: 1.50. The next idea must win 98.0% of the judge's reshuffles.",
-        "# To be judged, an idea must win at least 90% of the practice reshuffles.",
+        "# Champion: turn 1, practice MAE 2.97 MWh",
+        "# Try count: 1.50. Confidence level for the next idea: a win share of 98.0% over the judge's bootstrap resamples.",
+        "# To be judged, an idea needs a win share of at least 90% over the practice bootstrap resamples.",
     ]
 
 
 def test_before_any_advance_the_champions_practice_score_is_the_one_in_its_own_row():
     lines = ledger.agent_copy(FIVE_ROWS[:3], try_count=2, bar_pct=98.33, submit_pct=90, unit="MWh")
     assert lines.splitlines()[:2] == [
-        "# Champion: turn 1, practice 3.036 MWh",
-        "# Try count: 2.00. The next idea must win 98.33% of the judge's reshuffles.",
+        "# Champion: turn 1, practice MAE 3.036 MWh",
+        "# Try count: 2.00. Confidence level for the next idea: a win share of 98.33% over the judge's bootstrap resamples.",
     ]
 
 
 def test_an_idea_kept_after_an_advance_brings_its_own_practice_score():
     rows = [*FIVE_ROWS, row(4, "KEPT", as_of="2026-06", practice="2.91")]
     lines = ledger.agent_copy(rows, try_count=2.5, bar_pct=98.57, submit_pct=90, unit="MWh")
-    assert lines.splitlines()[0] == "# Champion: turn 4, practice 2.91 MWh"
+    assert lines.splitlines()[0] == "# Champion: turn 4, practice MAE 2.91 MWh"
 
 
 def test_the_agents_copy_has_no_validation_column():

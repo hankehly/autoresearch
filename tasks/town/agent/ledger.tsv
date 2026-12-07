@@ -1,6 +1,6 @@
-# Champion: turn 1, practice 3.036 MWh
-# Try count: 16.00. The next idea must win 99.71% of the judge's reshuffles.
-# To be judged, an idea must win at least 90% of the practice reshuffles.
+# Champion: turn 1, practice MAE 3.036 MWh
+# Try count: 16.00. Confidence level for the next idea: a win share of 99.71% over the judge's bootstrap resamples.
+# To be judged, an idea needs a win share of at least 90% over the practice bootstrap resamples.
 turn	as_of	idea	practice_champion	practice	practice_wins	verdict	lesson
 0	2025-12	baseline: average of the last 7 days	-	5.656	-	start	-
 1	2025-12	Regress load on weekday plus heating/cooling degree days	5.656	3.036	100.0	KEPT	-

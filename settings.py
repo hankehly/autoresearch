@@ -14,7 +14,7 @@ A folder is a task when it has this file (docs/adr/0004). The town's, tasks/town
                               answer does not exist yet (daily_misses() in judge/judge.py)
 
 Everything else is the same for every task, and not a setting: one row per day and one guess
-per row, months as folders, the score (the average miss), the keep rule and the practice gate.
+per row, months as folders, the score (the MAE, mean absolute error), the keep rule and the practice gate.
 
 The loop, the judge and a task's scripts read the file through read(), and a missing or
 misspelt setting stops each of them with one line. The practice script can't import this

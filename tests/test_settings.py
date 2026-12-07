@@ -375,13 +375,13 @@ def started(renamed) -> dict[str, str]:
 
 
 def test_the_agent_ledger_gives_the_champions_practice_score_in_the_tasks_unit(started):
-    assert started["agent_ledger"].splitlines()[0] == "# Champion: turn 0, practice 5.656 GWh"
+    assert started["agent_ledger"].splitlines()[0] == "# Champion: turn 0, practice MAE 5.656 GWh"
 
 
 def test_the_loop_prints_its_scores_in_the_tasks_unit(started):
     # the baseline's practice and validation scores, as the start's row prints them
     assert "5.656 GWh" in started["start"] and "5.782 GWh" in started["start"]
-    assert "average miss in GWh" in started["holdout"]
+    assert "MAE in GWh" in started["holdout"]
     assert "MWh" not in started["start"] + started["holdout"]
 
 
@@ -436,10 +436,10 @@ def test_the_brief_gives_the_agent_the_tasks_period_lengths_and_unit(longer):
     brief = loop.brief(longer, "2025-12")
     for words in (
         "(the newest 6 months of your data)",
-        "prints both average misses (GWh)",
+        "error, in GWh) and the win share",
         "one month at a time over the 18 months",
-        "The score is the average miss in GWh",
-        "reshuffles of the judge's 78 weeks",  # 2024-04 to 2025-09 is 548 days: 78 whole weeks
+        "The score is the MAE, mean absolute error, in GWh",
+        "resamples of the judge's 78 weeks",  # 2024-04 to 2025-09 is 548 days: 78 whole weeks
         "counts 1/18 less for each",
         "nothing once all 18 months are new",
     ):

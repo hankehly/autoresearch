@@ -37,45 +37,46 @@ cited by number are in `docs/findings.md`.
   a crash. It finishes with a structured reply (idea, lesson, practice numbers, submit or
   not), which the loop checks against `REPLY_SCHEMA` in `loop.py`. Only `model.py` comes
   back. The loop measures it on the practice period itself (`judge.py practice`, in the
-  model sandbox). If the agent submitted it and the loop measured at least `SUBMIT_PCT`
-  (90%) of practice reshuffles won, `judge/judge.py` compares it with the champion on the
-  validation period, and it is kept or thrown away. The loop then prints the idea's gain
-  with its margin of error (below).
+  model sandbox). If the agent submitted it and the loop measured a win share of at least
+  `SUBMIT_PCT` (90%) over the practice period's bootstrap resamples, `judge/judge.py`
+  compares it with the champion on the validation period, and it is kept or thrown away. The
+  loop then prints the idea's MAE reduction with its margin of error (below).
 - The brief is two files, and both are templates: they name no date. The task's own,
   `agent/program.md` in its folder, has a line that reads `{rules}`. The loop's rules,
   `agent/rules.md`, are the same for every task and go where that line is. Each turn
-  `brief()` in `loop.py` joins the two, fills in the other `{names}` (the agent's months, the
-  practice period, and from the settings the period lengths, the unit, the weeks the judge
-  re-deals and the newest day a model knows when it predicts) and writes the result into the workspace as
-  `program.md`. It uses Python's `str.format`, so a brace meant to reach the agent as text
-  must be doubled (`{{`), and a misspelt name stops the turn. So does a task's brief with no
-  `{rules}` line. `tests/test_task.py` holds the SHA-256 of the town's brief as it was when
-  it was one file, so the join can't change a character unnoticed. Two parts are new since.
-  The line on `settings.json` is taken out before the check, and the sentence on what
-  `fit()` and `predict()` are handed, rewritten for the reveal lag, is put back as it was.
+  `brief()` in `loop.py` joins the two, fills in the other `{names}` (the agent's months,
+  the practice period, and from the settings the period lengths, the unit, the weeks the
+  judge's bootstrap resamples draw from and the newest day a model knows when it predicts)
+  and writes the result into the workspace as `program.md`. It uses Python's `str.format`,
+  so a brace meant to reach the agent as text must be doubled (`{{`), and a misspelt name
+  stops the turn. So does a task's brief with no `{rules}` line. `tests/test_task.py` holds
+  the SHA-256 of the town's brief as it was when it was one file, so the join can't change a
+  character unnoticed. Two parts are new since. The line on `settings.json` is taken out
+  before the check, and the sentence on what `fit()` and `predict()` are handed, rewritten
+  for the reveal lag, is put back as it was.
 - Two ledgers (`ledger.py`). That file holds both formats, the eight verdicts with what
   each one means (one table, `VERDICTS`), and the questions the loop asks of the ledger: the
   champion, the newest turn, the try count. It never starts the judge and never reads
   the task's `state/as_of.txt`: `loop.py` hands it the as-of date, the validation period's
-  length and the bar. `add()` stops on a verdict that is not in the table.
-  The task's `state/ledger.tsv` is the full record, validation scores
-  included, and the try count behind the bar comes from its verdicts and its `as_of`
+  length and the confidence level. `add()` stops on a verdict that is not in the table.
+  The task's `state/ledger.tsv` is the full record, validation MAEs
+  included, and the try count behind the confidence level comes from its verdicts and its `as_of`
   column. Its `agent/ledger.tsv` is the agent's
   copy, rewritten from it after every turn: practice numbers, verdict and lesson, and no
   number from the validation period. Verdicts: `KEPT` and `thrown away` were judged and count
   as tries; `dropped on practice` (changed, but not submitted or under `SUBMIT_PCT`),
   `no change`, `crashed` and `invalid reply` weren't and don't. `reply_check` in the full ledger says whether the
   agent's practice numbers matched the loop's. `margin`, the full ledger's last column,
-  is the margin of error of a judged idea's gain (below). It is measured on the
+  is the margin of error of a judged idea's MAE reduction (below). It is measured on the
   validation period, so the agent's copy has no such column. A new column goes last, so a
   row written before it existed is a row with one cell fewer, which `read()` gives a `-`.
   The first time a row is added to such a ledger, `add()` brings the header line up to date
   and leaves the old rows as they were written. Every row records the as-of date it was
   measured under (`as_of`); old rows are never measured again. An `advanced` row is added by
   `loop.py advance`: it has no turn number, is not a try, and holds the champion's practice
-  and validation scores under the new as-of date. The top line of the agent's copy uses the
-  champion's newest practice score, and the second gives the try count (to two decimals)
-  with the bar the next idea must clear.
+  and validation MAEs under the new as-of date. The top line of the agent's copy uses the
+  champion's newest practice MAE, and the second gives the try count (to two decimals)
+  with the confidence level the next idea must reach.
 - Data store (`store.py`; each task's `data/`, not in git). One folder per month in the
   layout Spark writes: `tasks/town/data/store/month=2023-01/part.parquet`, columns `date`,
   `temp_forecast` and the target, `load`, as the town's settings name it. The loop, the
@@ -99,12 +100,12 @@ cited by number are in `docs/findings.md`.
   was checked by hand. Its reveal lag is 2 (below).
 - The TEPCO task is set up like the town: a brief (`agent/program.md`), a baseline
   (`agent/model.py`, the average of the last 7 peaks a model knows) and an as-of date
-  (`state/as_of.txt`). Its record starts empty, and no batch has been run on it.
+  (`state/as_of.txt`). Two batches have been run on it (finding 10).
   `uv run tasks/tepco/scripts/check.py --task tasks/tepco` is its by-hand check after a
-  change to the framework. It checks the store, asks the judge for the champion's scores on
-  the practice and validation periods, and prints the average miss of TEPCO's forecast on
+  change to the framework. It checks the store, asks the judge for the champion's MAEs on
+  the practice and validation periods, and prints the MAE of TEPCO's forecast on
   the same days. That forecast is the task's reference: the script reads it on the Mac, from
-  `data/reference/`, and writes nothing. The first scores are in `tasks/tepco/README.md`.
+  `data/reference/`, and writes nothing. The first results are in `tasks/tepco/README.md`.
 - Isolation (`docker/`). The host runs only code a human wrote (`loop.py`, `judge.py`) and
   holds the whole data store. The agent works in the agent sandbox, a container that sees
   only the turn's temp folder and, read-only at `/data`, the month folders up to the end of
@@ -119,12 +120,11 @@ cited by number are in `docs/findings.md`.
   sandbox can see are exactly the month folders mounted into it. `tests/test_sandboxes.py`
   proves the isolation holds.
 - Periods and the as-of date (issue #4; words in `GLOSSARY.md`, reasons in `docs/adr/0001`).
-  Every score walks forward a month at a time, training on everything before it. No period
-  is written down as dates: the task's `state/as_of.txt` holds one month, the as-of date, and
-  `periods()` in `judge/judge.py` counts the periods back from it with the three lengths in
-  the task's settings.
-  `uv run judge/judge.py periods --as-of 2025-12 --task tasks/town` prints them; `loop.py`
-  asks the judge the same way.
+  Every MAE is measured walking forward a month at a time, training on everything before it.
+  No period is written down as dates: the task's `state/as_of.txt` holds one month, the
+  as-of date, and `periods()` in `judge/judge.py` counts the periods back from it with the
+  three lengths in the task's settings. `uv run judge/judge.py periods --as-of 2025-12
+  --task tasks/town` prints them; `loop.py` asks the judge the same way.
 - The judge is told the as-of date; it never reads `state/as_of.txt`. Every judge command but
   `bar` needs `--as-of`, and `loop.py` is the one reader of the file: `start()`, `turn()`,
   `advance()` and `holdout()` each read it once (`read_as_of()`) and hand the date to every
@@ -160,10 +160,10 @@ cited by number are in `docs/findings.md`.
   settings give then. For the town those are 6, 12 and 12 months, the only lengths the code
   allowed before settings files.
 
-  The 7-day blocks the judge re-deals follow the scored period's length (`weeks()` in the
-  judge): as many as it has whole weeks, the last taking the days left over. Any 12 months
-  make 52, and their re-deals are the ones the judge drew when every period was 12 months
-  long. 18 months make 78.
+  The 7-day blocks the judge's bootstrap resamples draw from follow the scored period's
+  length (`weeks()` in the judge): as many as it has whole weeks, the last taking the days
+  left over. Any 12 months make 52, and their bootstrap resamples are the ones the judge
+  drew when every period was 12 months long. 18 months make 78.
 - The reveal lag (`reveal_lag` in `task.toml`, in days; issue #28). When a model predicts a
   day, the newest day in the history it is handed is that many days before. It must be a
   whole number, 1 or more: anything else stops a command with one line.
@@ -197,7 +197,7 @@ cited by number are in `docs/findings.md`.
   the guess for 2024-07-02.
 
   The town under a lag of 2, measured on 2026-12-06 with its as-of date at 2025-12: the
-  7-day average misses by 6.024 MWh on the validation period, where it misses by 5.782
+  7-day average has an MAE of 6.024 MWh on the validation period, where its MAE is 5.782
   under its own lag of 1. So a judge that revealed each day one day too soon would flatter
   that model by 0.24 MWh. `tests/test_settings.py`
   checks the rule with models whose guess is an answer they were handed, on a town with a
@@ -211,108 +211,113 @@ cited by number are in `docs/findings.md`.
   if it is changed under a ledger that has rows (`docs/open-threads.md`).
 - `loop.py advance`, by hand, between batches: measures the champion on the practice and
   validation periods of the store's newest month (one month on or many), then moves the
-  as-of date there and adds the `advanced` row. `advance --to MONTH` moves to a month of
-  the store's short of the newest instead. The months after it stay unspent: no sandbox is
-  shown them, and a later advance can move into them. So a task whose store already holds
-  years can start at an early as-of date and spend its months a few at a time, each advance
-  replacing some validation months and easing the bar. A month not in the store, or not
-  later than the as-of date, is refused before anything is written. It changes no model and scores nothing on
-  the holdout period. The tries from before it then count for less (the try count, below), so
-  the bar eases a little. An advance happens whole or not at all. While the champion is
-  measured nothing has been written, so an advance cut short there (the champion can't be
-  measured, a timeout, Ctrl-C) leaves nothing to undo. While it writes its three files,
-  about a second, a cut puts the as-of date and both ledgers back. With
-  nothing newer in the store it stops. `loop.py reset` puts the as-of date back to the one
-  in the ledger's `start` row and leaves the store alone. `loop.py holdout` prints each
-  model's validation score measured now, beside its holdout score.
-- Keep rule: reshuffle the scored weeks (52 in 12 months) 10,000 times. An idea must win at
-  least 1 - 5% / (try count + 1) of reshuffles (95% for the 1st idea, 99.5% for the 10th,
-  99.95% for the 100th), which keeps the expected number of false positives under one for a
-  300-idea batch.
+  as-of date there and adds the `advanced` row. `advance --to MONTH` moves to a month of the
+  store's short of the newest instead. The months after it stay unspent: no sandbox is shown
+  them, and a later advance can move into them. So a task whose store already holds years
+  can start at an early as-of date and spend its months a few at a time, each advance
+  replacing some validation months and lowering the confidence level. A month not in the
+  store, or not later than the as-of date, is refused before anything is written. It changes
+  no model and scores nothing on the holdout period. The tries from before it then count for
+  less (the try count, below), so the confidence level falls a little. An advance happens
+  whole or not at all. While the champion is measured nothing has been written, so an
+  advance cut short there (the champion can't be measured, a timeout, Ctrl-C) leaves nothing
+  to undo. While it writes its three files, about a second, a cut puts the as-of date and
+  both ledgers back. With nothing newer in the store it stops. `loop.py reset` puts the
+  as-of date back to the one in the ledger's `start` row and leaves the store alone.
+  `loop.py holdout` prints each model's validation MAE measured now, beside its holdout MAE.
+- Keep rule: draw 10,000 bootstrap resamples of the scored weeks (52 in 12 months). An idea
+  must reach a win share of at least 1 - 5% / (try count + 1), its confidence level (95% for
+  the 1st idea, 99.5% for the 10th, 99.95% for the 100th), which keeps the expected number
+  of false positives under one for a 300-idea batch.
 - Margin of error (issue #32; `margin_of_error()` in `judge/judge.py`; the word is in
   `GLOSSARY.md`). The verdict says kept or thrown away. The margin of error says how close
   the idea came, and whether the validation period is long enough for the task. For each
   judged idea the loop prints one more line:
 
-      Gain 0.068 ± 0.141 MWh at the 99.69% bar: thrown away
+      MAE reduction 0.068 ± 0.141 MWh at a 99.69% confidence level: thrown away
 
   | Part of the line | What it is |
   |---|---|
-  | `0.068` | The gain: the champion's average miss on the validation period, minus the idea's |
-  | `0.141` | The gain's margin of error: how much of the gain could be chance, at this idea's bar |
-  | `99.69%` | The bar: the share of re-deals this idea must win (the keep rule, above) |
+  | `0.068` | The MAE reduction (ΔMAE): the champion's MAE on the validation period, minus the idea's |
+  | `0.141` | The margin of error of the MAE reduction: how much of it could be chance, at this idea's confidence level. It is the gap down to the lower confidence bound |
+  | `99.69%` | The confidence level: the win share this idea must reach (the keep rule, above) |
 
   | What the line shows | Verdict |
   |---|---|
-  | The gain is bigger than its margin of error | Kept |
-  | The gain is not bigger than its margin of error | Thrown away |
+  | The MAE reduction is bigger than its margin of error | Kept |
+  | The MAE reduction is not bigger than its margin of error | Thrown away |
 
   It is the ± of an opinion poll, which says how far the result could move if other people
-  had been asked. This one says how far the gain could move if other weeks had been scored.
+  had been asked. This one says how far the MAE reduction could move if other weeks had been scored.
 
-  How it is worked out: the judge already re-deals the scored weeks 10,000 times to count
-  wins. Each re-deal has a gain of its own. Line the 10,000 gains up, smallest first, and
-  take the one that the bar's share of them reach: at a 95% bar, the gain that 9,500
-  re-deals reach and 500 fall below. The margin of error is the measured gain minus that one.
+  How it is worked out: the judge already draws 10,000 bootstrap resamples of the scored
+  weeks to count wins. Each resample has an MAE reduction of its own. Line the 10,000 MAE
+  reductions up, smallest first, and take the one that the confidence level's share of them
+  reach: at a 95% confidence level, the MAE reduction that 9,500 resamples reach and 500 fall
+  below. The margin of error is the measured MAE reduction minus that one.
 
-  Example, the town's turn 33 at a 95% bar. Its measured gain is 0.068 MWh. Of the 10,000
-  re-deals, 9,500 gain -0.019 MWh or more. The margin of error is 0.068 - (-0.019) = 0.087
-  MWh. That is bigger than the gain, so at a 95% bar turn 33 is thrown away: in more than
-  5% of the re-deals it has no gain left.
+  Example, the town's turn 33 at a 95% confidence level. Its measured MAE reduction is 0.068
+  MWh. Of the 10,000 bootstrap resamples, 9,500 have an MAE reduction of -0.019 MWh or more.
+  The margin of error is 0.068 - (-0.019) = 0.087 MWh. That is bigger than the MAE reduction,
+  so at a 95% confidence level turn 33 is thrown away: in more than 5% of the resamples it
+  does not reduce the MAE.
 
-  The verdict still comes from counting wins against the bar. The margin is a second
-  reading of the same re-deals, so the two never disagree: a gain is bigger than its margin
-  exactly when the gain that the bar's share of re-deals reach is above zero, which is
-  when the idea wins that share of them. `margin_of_error()` finds that re-deal with the
-  comparison `compare()` makes, a share against the bar, so both stand on one count.
+  The verdict still comes from comparing the win share with the confidence level. The margin
+  is a second reading of the same resamples, so the two never disagree: an MAE reduction is
+  bigger than its margin exactly when the MAE reduction that the confidence level's share of
+  resamples reach is above zero, which is when the idea wins that share of them.
+  `margin_of_error()` finds that resample with the comparison `compare()` makes, a share
+  against the confidence level, so both stand on one count.
   The printed numbers are rounded to three decimals, so a call closer than that can print
-  the same number twice: turn 19 at a 95% bar is `0.015 ± 0.015` and kept, with 95.36% of
-  re-deals won. The rounding can make the two numbers equal, never put them the wrong way
-  round. One exception is known, found with made-up misses in review: an idea whose
-  changes on three days cancel exactly (0.1 and 0.2 better, 0.3 worse). In a re-deal that
-  draws only those changes its gain is zero, but the computer's arithmetic leaves about
+  the same number twice: turn 19 at a 95% confidence level is `0.015 ± 0.015` and kept, with
+  a win share of 95.36%. The rounding can make the two numbers equal, never put them the wrong way
+  round. One exception is known, found with made-up errors in review: an idea whose
+  changes on three days cancel exactly (0.1 and 0.2 better, 0.3 worse). In a resample that
+  draws only those changes its MAE reduction is zero, but the computer's arithmetic leaves about
   0.000000000000000001, which counts as a win. Subtracting so small a number from the
-  measured gain changes nothing, so the idea can be kept with a margin equal to its gain.
+  measured MAE reduction changes nothing, so the idea can be kept with a margin equal to its
+  MAE reduction.
 
   The town's turns 33, 19 and 3, each against the champion on the validation period under
   as-of date 2025-12 (measured again on 2026-12-05; the same numbers as in issue #32):
 
-  | Idea | Gain | Re-deals won | Margin at a 90% bar | At 95% | At 99.5% | At 99.7% |
+  | Idea | ΔMAE | Win share | Margin at a 90% confidence level | At 95% | At 99.5% | At 99.7% |
   |---|---|---|---|---|---|---|
   | Turn 33 | 0.068 | 89.75% | 0.069 | 0.087 | 0.135 | 0.141 |
   | Turn 19 | 0.015 | 95.36% | 0.011 | 0.015 | 0.023 | 0.024 |
   | Turn 3 | 0.022 | 67.91% | 0.057 | 0.073 | 0.109 | 0.118 |
 
-  The margin grows with the bar, so a gain that would be kept as the 1st idea can be thrown
-  away as the 16th. After a short batch, compare the margins in the full ledger with the
-  smallest gain you want the judge to be able to keep:
+  The margin grows with the confidence level, so an MAE reduction that would be kept as the
+  1st idea can be thrown away as the 16th. After a short batch, compare the margins in the
+  full ledger with the smallest MAE reduction you want the judge to be able to keep:
 
   | The full ledger's margins | The validation period |
   |---|---|
-  | No bigger than that gain | Long enough |
-  | Bigger than that gain | Too short. `reset`, and start again with a longer one: a period 4 times as long halves the margin (finding 5) |
+  | No bigger than that MAE reduction | Long enough |
+  | Bigger than that MAE reduction | Too short. `reset`, and start again with a longer one: a period 4 times as long halves the margin (finding 5) |
 
   Example: turn 3 is truly better by 0.039 MWh (finding 4), and its margin as the 10th
-  idea is 0.109 MWh, 2.8 times as big. To keep a gain that size the validation period
+  idea is 0.109 MWh, 2.8 times as big. To keep an MAE reduction that size the validation period
   would have to be about 2.8 x 2.8 = 8 times as long. That is worked out, not measured.
 
   The margin is read off one validation period, so it is rough itself. For these three
-  ideas the re-deals' gains spread by 0.053, 0.009 and 0.045 MWh (standard deviations),
-  where 100 made-up towns gave 0.039, 0.011 and 0.028 to 0.034 (issue #25).
+  ideas the MAE reductions of the bootstrap resamples spread by 0.053, 0.009 and 0.045 MWh
+  (standard deviations), where 100 made-up towns gave 0.039, 0.011 and 0.028 to 0.034 (issue #25).
 
   The margin of error is validation information. It goes to the full ledger's `margin`
   column and to the terminal, and never to the agent's ledger or a turn's workspace. The
   practice comparison (`judge.py practice`, and `agent/practice.py`) gets none. Rows judged
   before issue #32, the town's 16 among them, keep an empty margin: no old row is measured
   again.
-- Try count (issue #5; `try_count()` in `ledger.py`; reasons in `docs/adr/0002`). A try counts
-  in proportion to how many of the months it was judged on are still in the validation
-  period: for each judged row, `(12 - months between its as-of date and the current one) / 12`,
-  never below zero, with the task's validation length for the 12. In plain words: an old try is
-  worth less the more the validation period has moved on since. It is a whole number until
-  an advance follows a try, so without an advance every bar is what it was before this rule.
+- Try count (issue #5; `try_count()` in `ledger.py`; reasons in `docs/adr/0002`). A try
+  counts in proportion to how many of the months it was judged on are still in the
+  validation period: for each judged row, `(12 - months between its as-of date and the
+  current one) / 12`, never below zero, with the task's validation length for the 12. In
+  plain words: an old try is worth less the more the validation period has moved on since.
+  It is a whole number until an advance follows a try, so without an advance every
+  confidence level is what it was before this rule.
 
-  | Months advanced since 8 tries | Each try counts | Try count | Bar for the next idea |
+  | Months advanced since 8 tries | Each try counts | Try count | Confidence level for the next idea |
   |---|---|---|---|
   | 0 | 12/12 | 8.00 | 99.44% |
   | 1 | 11/12 | 7.33 | 99.40% |
@@ -325,11 +330,11 @@ cited by number are in `docs/findings.md`.
   data (validation 2.83, holdout 2.77 MWh). It is
   close to the best possible but not a hard floor: adding yesterday's temperatures beats it
   slightly, because that sharpens the estimate of today's actual temperature. A real project
-  has no answer key, so the loop never runs it; score it with
+  has no answer key, so the loop never runs it; measure its MAE with
   `uv run judge/judge.py score val tasks/town/scripts/answer_key.py --as-of 2025-12 --task tasks/town`.
 - `tasks/town/scripts/loop_sim.py` (`uv run tasks/town/scripts/loop_sim.py`, about 5 minutes)
   re-implements the judge's walk for speed (it reproduced the judge's
-  scores exactly, under every as-of date from 2025-12 to 2026-12, when last checked by hand
+  MAEs exactly, under every as-of date from 2025-12 to 2026-12, when last checked by hand
   on 2026-11-23) and simulates whole batches with a random-tweak robot. Its towns are made by `make_data.py`'s own `town()`: generators 7 and
   8 give the real town, pretend future included. True error is measured on 100 parallel
   towns: the same recipe with fresh weather and noise. `uv run tasks/town/scripts/loop_sim.py advance`
