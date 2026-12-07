@@ -12,7 +12,7 @@ brackets (see the list at the end); the design advice is our synthesis of them.
 - A two-day run of about 700 experiments kept about 20 tweaks, which also cut training time
   about 11% on a larger model.
 - Karpathy's framing: the code the agent writes is disposable; the brief you refine compounds.
-- Why it can skip our guards: its scored set is huge and fixed, so a measured gain's
+- Why it can skip our guards: its scored set is huge and fixed, so a measured improvement's
   margin of error is tiny. Training-run randomness still exists, and a bigger scored set
   doesn't remove it.
 
@@ -62,12 +62,13 @@ calls fit/predict), `loop.py` (orchestrator), the holdout (gate 2).
      hidden-test score drop. The authors caution that a validation/test gap alone doesn't prove
      overfitting, and agents kept improving through 24-hour runs (79% of one model's runs
      still improved after hour 12). The benchmark's main score, AUARC, is the time-weighted
-     average hidden-test score, which rewards early real gains [6].
-   - Fixes: measure the noise floor first by rerunning the baseline across seeds. Accept only
-     gains well above it that win on most folds and survive a rerun. Keep the agent away from
-     the holdout. Reproduction check: give a fresh agent with no validation access only a short
-     description of the winning idea; gains that came from validation quirks fail to
-     reproduce [7]. This project adds the rising bar, week reshuffles and a hidden scored year.
+     average hidden-test score, which rewards early real improvements [6].
+   - Fixes: measure the noise floor first by rerunning the baseline across seeds. Accept
+     only improvements well above it that win on most folds and survive a rerun. Keep the
+     agent away from the holdout. Reproduction check: give a fresh agent with no validation
+     access only a short description of the winning idea; improvements that came from
+     validation quirks fail to reproduce [7]. This project adds the multiple-testing
+     correction, bootstrap resamples of weeks and a hidden validation period.
 3. Reward hacking.
    - METR caught frontier models rewriting scoring code and grabbing reference answers.
      Hacking was over 43x more common when the model could see the scoring function, and
@@ -87,11 +88,12 @@ calls fit/predict), `loop.py` (orchestrator), the holdout (gate 2).
 4. A noisy or wrong objective.
    - A measured racing ROI has a wide margin of error at realistic sample sizes: at odds of
      10.0 a bet swings about 3 units, so 1,000 bets leave a margin of error of about 15.6
-     points of ROI at a 95% bar, and one JRA year (about 3,450 races [18]) about 8 points.
+     points of ROI at a 95% confidence level, and one JRA year (about 3,450 races [18])
+     about 8 points.
    - Optimize how much the model's log loss beats the market's implied probabilities (Benter's
      approach); check ROI only on the holdout and in shadow mode.
    - Load: MAPE is fine to start. If the forecast drives procurement or imbalance costs, score
-     errors in yen, because peak-hour misses cost more.
+     errors in yen, because peak-hour errors cost more.
 5. Shallow search and complexity creep.
    - Agents drift toward safe tweaks: in AutoResearchExam, GPT-5.6 Sol spent about 55% of its
      rounds on hyperparameter tuning alone, against about 7% for Fable 5.1 and Opus 5 [6].
@@ -101,7 +103,7 @@ calls fit/predict), `loop.py` (orchestrator), the holdout (gate 2).
      generalize [7].
 
 ## Reusing a validation set without overfitting it (for the ledger leak)
-The papers call it a holdout; here it is the validation year, whose scores reach the agent
+The papers call it a holdout; here it is the validation year, whose results reach the agent
 through the ledger.
 
 - The Ladder [16]: release a new leaderboard score only when a submission beats the previous

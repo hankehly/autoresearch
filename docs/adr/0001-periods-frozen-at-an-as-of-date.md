@@ -18,13 +18,13 @@ comparison would mean anything.
 - **Never move the periods.** Simplest, but the agent's data and the validation period grow
   stale while new months pile up unused.
 - **Keep the validation period's start and let it grow.** A longer validation period has a
-  smaller margin of error (about 0.081 MWh at 12 months and 0.058 at 24, at a 95% bar), but
-  the agent never sees recent data and judging gets slower. The validation length stays a
-  setting, so this can still be done later by raising it.
+  smaller margin of error (about 0.081 MWh at 12 months and 0.058 at 24, at a 95% confidence
+  level), but the agent never sees recent data and judging gets slower. The validation
+  length stays a setting, so this can still be done later by raising it.
 
 ## Consequences
 
-- Every ledger row records the as-of date it was measured under. Scores from before and
+- Every ledger row records the as-of date it was measured under. MAEs from before and
   after an advance are measured on different months and cannot be compared directly.
 - An advance moves whole months only, because the judge refits the model once per month.
 - Months move one way: holdout, then validation, then practice, then training. A month the

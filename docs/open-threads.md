@@ -2,46 +2,48 @@
 
 What is undecided or unproven. The findings cited by number are in `docs/findings.md`.
 
-- The judge's limit (finding 9): under as-of date 2025-12 it can certify no gain that is
-  left in this town. Measure the smallest gain a judge can certify before running batches,
-  here and on the real data, and try a longer validation period: the pretend future has
-  the months, after an advance. Since issue #32 the loop prints and records each judged
-  idea's margin of error, which is that measurement for one idea at its own bar. The
-  town's ledger has none yet: its 16 judged rows were written before. Unproven: how many
-  judged ideas it takes before the margins in a ledger say whether a validation period is
-  long enough, since a margin read off one period is rough itself. On the TEPCO task the
-  small ideas' margins ran 0.025 to 0.123 GW at bars near 99.5%, 1.5% to 7.6% of the
-  champion's miss (finding 10).
+- The judge's limit (finding 9): under as-of date 2025-12 it can certify no MAE reduction
+  that is left in this town. Measure the smallest MAE reduction a judge can certify before
+  running batches, here and on the real data, and try a longer validation period: the
+  pretend future has the months, after an advance. Since issue #32 the loop prints and
+  records each judged idea's margin of error, which is that measurement for one idea at its
+  own confidence level. The town's ledger has none yet: its 16 judged rows were written
+  before. Unproven: how many judged ideas it takes before the margins in a ledger say
+  whether a validation period is long enough, since a margin read off one period is rough
+  itself. On the TEPCO task the small ideas' margins ran 0.025 to 0.123 GW at confidence
+  levels near 99.5%, 1.5% to 7.6% of the champion's MAE (finding 10).
 - Practice-period bundles: the agent already submits them without being asked (finding 9),
-  and the best one (turn 33) holds turn 3's real gain and was still thrown away. Open: no
+  and the best one (turn 33) holds turn 3's real MAE reduction and was still thrown away. Open: no
   rule says how a bundle of pieces that were each judged alone should count as a try.
 - The agent's ledger shows practice numbers and verdicts only (issue #1). Practice numbers
   do steer the agent, and they run high (finding 9). What still leaks is one fact per judged
-  idea, whether it cleared the bar, and the agent uses it: it held back four ideas as
+  idea, whether it reached the confidence level, and the agent uses it: it held back four ideas as
   near-copies of thrown-away ones.
-- An idea is judged only if it wins at least 90% of practice reshuffles: `SUBMIT_PCT` in
-  `loop.py`, enforced by the loop and written on top of the agent's ledger, where step 4 of
-  program.md points. 90% means a gain of about 0.8 times its margin of error at a 95% bar,
-  in any units. In the first real batch 14 of 25 ideas cleared it, and it stopped 10 ideas
-  that were truly not better and 1 that was (finding 9). Revisit it once the full ledger
-  has a few dozen judged ideas; it has 16.
+- An idea is judged only if its win share on the practice period is at least 90%:
+  `SUBMIT_PCT` in `loop.py`, enforced by the loop and written on top of the agent's ledger,
+  where step 4 of program.md points. 90% means an MAE reduction of about 0.8 times its
+  margin of error at a 95% confidence level, in any units. In the first real batch 14 of 25
+  ideas cleared it, and it stopped 10 ideas that were truly not better and 1 that was
+  (finding 9). Revisit it once the full ledger has a few dozen judged ideas; it has 16.
 - Near-misses: the brief (rule 2) now lets the agent try again, as it was, an idea thrown
   away under an older as-of date, and the retry counts as a try. In simulation a retry was
   about as likely to be a false positive as a new idea (finding 8). Unproven with a real agent:
-  whether it picks turn 3's idea up again after an advance (under 2026-07 it wins 95.17% of
-  practice reshuffles). Never bundle near-misses and re-test them on the same validation
+  whether it picks turn 3's idea up again after an advance (under 2026-07 its win share on the
+  practice period is 95.17%). Never bundle near-misses and re-test them on the same validation
   months.
 - The TEPCO task (`tasks/tepco`) has had two batches, turns 1 to 40 (finding 10). Starting
   another is Hank's decision. Undecided or unproven:
   - How fast to spend its 12 unspent months (2025-12 to 2026-11, `tasks/tepco/README.md`):
     how many ideas to judge before each `advance --to`, and how many months each moves.
-    The more ideas judged for each month moved, the higher the bar settles.
-  - Whether 12 months of validation are enough. For a gain of about 0.04 GW they are not
+    The more ideas judged for each month moved, the higher the confidence level settles.
+  - Whether 12 months of validation are enough. For an MAE reduction of about 0.04 GW they are not
     (finding 10), and the store has too few months for a period long enough to certify it.
-  - Whether the bar is too strict. Finding 10: a looser bar would have kept one more idea
+  - Whether the confidence level is too strict. Finding 10: a lower one would have kept one
+    more idea
     at most, worth about 0.04 GW. Decide a rule by simulation, not by picking one that
     keeps a known near-miss: that would choose the rule on the validation period.
-  - The agent submits only when its practice win share reaches the judge's bar, which the
+  - The agent submits only when its practice win share reaches the judge's confidence level,
+    which the
     brief does not ask (finding 10). The record backs it on three cases. Unproven whether
     ideas that win 90% to 99% on practice ever clear the judge.
   - Whether its ledgers and history go into git once a batch has run. The town's do, and

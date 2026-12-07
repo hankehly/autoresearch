@@ -72,13 +72,42 @@ _Avoid_: decision, status, result
 
 ### Scoring
 
+**MAE**:
+A model's mean absolute error over a period: the average size, in the task's unit, of the
+gap between its prediction and the answer.
+_Avoid_: miss, average miss, score, loss
+
+**MAE reduction**:
+The champion's MAE minus a new model's MAE on the same days, written ΔMAE. Positive means
+the new model is better.
+_Avoid_: gain, improvement, lift
+
+**Bootstrap resample**:
+One redrawing of a period's weeks: as many weeks as the period has, drawn at random with
+repeats, and the MAE reduction measured over them.
+_Avoid_: reshuffle, re-deal, dealt year
+
+**Win share**:
+The share of bootstrap resamples in which the new model has the lower MAE. One minus it is
+the one-sided bootstrap p-value.
+_Avoid_: win rate, win percentage
+
+**Confidence level**:
+The win share an idea must reach on the validation period to be kept: 1 − 5% ÷ (try count + 1).
+_Avoid_: bar, keep bar, threshold
+
+**Multiple-testing correction**:
+The rule that raises the confidence level as the try count grows, so that trying more ideas
+does not make keeping a false positive much more likely.
+_Avoid_: rising bar, bar raise
+
 **Try**:
 An idea the judge compared with the champion on the validation period.
 _Avoid_: attempt, submission, test
 
 **Try count**:
-How many tries count against the current validation period. A try counts for less as the
-months it was judged on leave that period.
+How many tries the multiple-testing correction counts against the current validation period.
+A try counts for less as the months it was judged on leave that period.
 _Avoid_: k, number of ideas
 
 **Bundle**:
@@ -86,17 +115,19 @@ Several ideas submitted together as one try.
 _Avoid_: batch, stack, combination
 
 **Margin of error**:
-How much of a measured gain could be chance, at the bar the idea is judged against. An idea
-is kept exactly when its gain is bigger than its margin of error.
+How much of a measured MAE reduction could be chance, at the idea's confidence level: the
+distance from the MAE reduction down to the lower bound of its one-sided bootstrap
+confidence interval. An idea is kept exactly when its MAE reduction is bigger than its
+margin of error.
 _Avoid_: luck, chance, noise
 
 **False positive**:
 An idea the judge kept that is not truly better than the champion it replaced.
 _Avoid_: lucky keep, fluke
 
-**Holdout score**:
-A model's average miss on the holdout period.
-_Avoid_: report card, test score
+**Holdout MAE**:
+A model's MAE on the holdout period.
+_Avoid_: holdout score, report card, test score
 
 ### Periods
 

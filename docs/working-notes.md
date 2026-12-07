@@ -23,16 +23,16 @@ checks in full. `CLAUDE.md` has the short version.
   `uv run tasks/tepco/scripts/check.py --task tasks/tepco` (about 10 seconds; no token, and no
   network once the model sandbox's image is built). It is the one place the framework meets real data outside a batch, and no test
   takes its place: the automatic tests run the loop and the judge on the town only.
-  Compare what it prints with the table of first scores in `tasks/tepco/README.md`. While
-  the champion is the baseline and the as-of date is 2026-11, a different score after a
-  change to the judge's walk, the runner or the store means the change moved a score. It
+  Compare what it prints with the table of first results in `tasks/tepco/README.md`. While
+  the champion is the baseline and the as-of date is 2026-11, a different MAE after a
+  change to the judge's walk, the runner or the store means the change moved an MAE. It
   writes nothing, so it is safe between turns.
 - Every command that works on a task needs `--task` and the task's folder. There is no
   default, and no environment variable names one: a command given no task, or a folder that
   is not there, stops with one line. The tests use this: each test file gets a temporary
   task folder outside the repo (the `task` fixture in `tests/conftest.py`), with a data
   store of its own and the as-of date 2025-12, so no test touches `tasks/town` and the
-  scores it expects don't depend on what the town's `state/as_of.txt` says.
+  numbers it expects don't depend on what the town's `state/as_of.txt` says.
 - If you had a `data/` folder at the repo root from before tasks were folders, move it:
   `mv data tasks/town/data`. Or build it again with the command above and bring it up to the
   town's as-of date with `tasks/town/scripts/ingest.py`: the days are the same every time.
@@ -126,19 +126,21 @@ checks in full. `CLAUDE.md` has the short version.
   checked from rows typed into the test. It also adds a row to a ledger typed in as the
   loop wrote it before the `margin` column, and checks that the old rows are left as they
   were written.
-- If you change the judge's reshuffle (`re_dealt_gains()`, `win_share()` or
+- If you change the judge's bootstrap resampling (`re_dealt_gains()`, `win_share()` or
   `margin_of_error()` in `judge/judge.py`), run `tests/test_margin.py` first: about a
-  second, with no data store, and it passes with Docker stopped. On misses made up in the
-  test, it checks that an idea is kept exactly when its gain is bigger than its margin of
-  error: at a bar the idea just reaches, at a bar one re-deal higher, and for 36 ideas at
-  six bars each. `tests/test_loop.py` asks the real judge for turn 3's margins at a 95%
-  and a 99.5% bar, and expects the 0.073 and 0.109 of issue #32's table. The other 13
-  numbers of that table are in no test. They were measured by hand on 2026-12-05, by
-  calling `margin_of_error()` with each bar on the daily misses of the town's
-  `state/history/turn_33.py`, `turn_19.py` and `turn_3.py` against `turn_1.py`. One line
-  of it can be asked of the judge: `uv run judge/judge.py compare
+  second, with no data store, and it passes with Docker stopped. On daily absolute errors
+  made up in the test, it checks that an idea is kept exactly when its MAE reduction is
+  bigger than its margin of error: at a confidence level the idea just reaches, at one
+  higher by a single resample in 10,000, and for 36 ideas at six confidence levels each.
+  `tests/test_loop.py` asks the real judge for turn 3's margins at confidence levels of 95%
+  and 99.5%, and expects the 0.073 and 0.109 of issue #32's table. The other 13 numbers of
+  that table are in no test. They were measured by hand on 2026-12-05, by calling
+  `margin_of_error()` with each confidence level on the daily absolute errors of the town's
+  `state/history/turn_33.py`, `turn_19.py` and `turn_3.py` against `turn_1.py`. One line of
+  it can be asked of the judge: `uv run judge/judge.py compare
   tasks/town/state/history/turn_1.py tasks/town/state/history/turn_33.py 16 --as-of 2025-12
-  --task tasks/town` gives turn 33's gain of 0.068 and margin of 0.141 at its own bar, 99.69%.
+  --task tasks/town` gives turn 33's MAE reduction of 0.068 and margin of 0.141 at its own
+  confidence level, 99.69%.
 - If you change `turn()`, `log()` or the reply schema, run `tests/test_loop.py` (about 1
   minute; a stand-in agent, no token needed). `turn()` is handed its agent and its judge. In
   that file, turn 1 (kept) and turn 11 (a crash in the judge's run) are handed the real judge
@@ -147,15 +149,15 @@ checks in full. `CLAUDE.md` has the short version.
   that are judged: the file checks that each prints its `Gain ... ± ...` line and records
   its margin of error in the full ledger, and that no margin is in the agent's ledger or
   in any file of a later turn's workspace.
-- `agent/practice.py` carries its own copy of the judge's walk and reshuffle, typed out again,
-  because no code the judge runs is ever in the agent's workspace (reasons in
-  `docs/adr/0003`). It reads the target, the unit, the practice period's length and the
-  reveal lag from the `settings.json` the loop writes beside it each turn: values only. Change the copies
-  together; `tests/test_loop.py` checks that they print the same numbers,
+- `agent/practice.py` carries its own copy of the judge's walk and bootstrap resampling,
+  typed out again, because no code the judge runs is ever in the agent's workspace (reasons
+  in `docs/adr/0003`). It reads the target, the unit, the practice period's length and the
+  reveal lag from the `settings.json` the loop writes beside it each turn: values only.
+  Change the copies together; `tests/test_loop.py` checks that they print the same numbers,
   `tests/test_as_of.py` checks it again after an advance, and `tests/test_settings.py`
-  checks it under settings other than the town's. It is the agent's crash check too: a model that fails
-  stops it with the model's own error. A separate `check.py` in the agent's folder did that
-  until 2026-12-01.
+  checks it under settings other than the town's. It is the agent's crash check too: a model
+  that fails stops it with the model's own error. A separate `check.py` in the agent's
+  folder did that until 2026-12-01.
 - If you change `periods()` in `judge/judge.py` or the judge's command line, run
   `tests/test_periods.py` first: under a second, with no data store, and it passes with
   Docker stopped. It holds the periods table in `docs/how-it-works.md`, checked from dates
@@ -173,22 +175,22 @@ checks in full. `CLAUDE.md` has the short version.
   `tests/test_as_of.py` (about 1 minute; a temporary task folder). It also
   searches `loop.py`, `judge/`, `agent/`, `docker/` and each task's brief for written-out
   dates and fails if it finds one: write periods as rules there, and dates in ISO 8601 (`2025-12`) everywhere else.
-- If you change `settings.py`, or a place that uses a setting (the target, the unit, a period
-  length or the reveal lag), run `tests/test_settings.py` (about 1.5 minutes). It makes five
-  more tasks with the town's generator: `renamed` (the target called `demand`, in GWh),
-  `longer` (that, with periods of 3, 18 and 6 months), `lagged` (`renamed` with a reveal
-  lag of 2), and two whose lag leaves one known day, or none, before the practice period. The renamed town must get the town's scores, the judge and
-  `practice.py` must agree under the longer lengths, every score printed or written for the
-  agent must be in GWh, a target the store has no column for must stop each command with
-  one line, and the loop must refuse a ledger's changed lengths until `reset`.
-  For the reveal lag it scores models whose guess is an answer they were handed, and
-  compares each score with one worked out from the store by date: the newest answer must be
-  the one from two days before, on the first scored day too, `fit()` must get no later day,
-  and `practice.py` must follow the same rule and print the judge's numbers. A model that
-  reads its files must find no day in them that it was not handed, and a lag that holds
-  back every day before the practice period must stop the judge and `practice.py` with one line.
-  `tests/test_periods.py` checks other lengths from typed-in dates, and that 12 months still
-  give the same 52-week re-deals.
+- If you change `settings.py`, or a place that uses a setting (the target, the unit, a
+  period length or the reveal lag), run `tests/test_settings.py` (about 1.5 minutes). It
+  makes five more tasks with the town's generator: `renamed` (the target called `demand`, in
+  GWh), `longer` (that, with periods of 3, 18 and 6 months), `lagged` (`renamed` with a
+  reveal lag of 2), and two whose lag leaves one known day, or none, before the practice
+  period. The renamed town must get the town's MAEs, the judge and `practice.py` must agree
+  under the longer lengths, every MAE printed or written for the agent must be in GWh, a
+  target the store has no column for must stop each command with one line, and the loop must
+  refuse a ledger's changed lengths until `reset`. For the reveal lag it scores models whose
+  guess is an answer they were handed, and compares each MAE with one worked out from the
+  store by date: the newest answer must be the one from two days before, on the first scored
+  day too, `fit()` must get no later day, and `practice.py` must follow the same rule and
+  print the judge's numbers. A model that reads its files must find no day in them that it
+  was not handed, and a lag that holds back every day before the practice period must stop
+  the judge and `practice.py` with one line. `tests/test_periods.py` checks other lengths
+  from typed-in dates, and that 12 months still give the same 52-week bootstrap resamples.
 - If you change `store.py`, `tasks/town/scripts/make_data.py` or `tasks/town/scripts/ingest.py`, run
   `tests/test_store.py` (about 30 s). It holds the SHA-256 of the old `judge/full_data.csv`,
   so the days 2023-01-01 to 2025-12-31 can't change unnoticed. `tests/test_size.py` scores a

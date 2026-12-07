@@ -10,60 +10,46 @@ the Tokyo area, from published files. It is set up and its baseline is scored, a
 batch has been run on it yet (`tasks/tepco/README.md`).
 
     tasks/      one folder per task
-      town/     the made-up town:
-        task.toml  the task's settings: the target column (load), its unit (MWh), the
-                   lengths of the holdout, validation and practice periods (6, 12 and 12
-                   months) and the reveal lag (1 day). A folder is a task when it has one
-        agent/  what this task's agent is shown: program.md (the town's brief: what is
-                predicted, and with what data), model.py (the champion), ledger.tsv (the
-                agent's copy of the ledger)
-        state/  what the loop writes as the research runs:
-                as_of.txt   the as-of date: one month, the last one the research may use. Only
-                            `loop.py` reads it, and only `loop.py advance` and `loop.py reset`
-                            write it
-                ledger.tsv  the full ledger, validation scores included; the agent never sees it
-                period_lengths.json  the period lengths the ledger was started under. The
-                            loop refuses other lengths until `loop.py reset`
-                history/    every model the agent wrote, plus Claude Code's whole response for
-                            the turn (the reply and the cost, or the errors if the run failed)
-        data/   not in git; `uv run tasks/town/scripts/make_data.py --task tasks/town` builds it:
-                store/   the data store: one folder per month, month=2023-01/part.parquet
-                         (date, temp_forecast, load). Each sandbox is shown some of these
-                         folders, read-only, and those are the only months it can see
-                future/  a pretend future, 2023-01 to 2042-12, that only ingest.py reads
-        scripts/  the town's own programs, outside the main loop. They may import the
-                  framework; the framework imports nothing from a task:
-                  make_data.py   rebuilds the fake town (seeded, so you get the same data)
-                  ingest.py      lets time pass: moves months from the pretend future into the store
-                  answer_key.py  the recipe that made the data, as a model: about the best possible score
-                  loop_sim.py    simulates whole batches of 300 ideas, in one batch or over 12
-                                 batches with advances, and checks every keep against the truth
-                  bundle_sim.py  tests whether small changes add up when submitted together
-      tepco/    each day's peak electricity demand in the Tokyo area:
-        task.toml  its settings: the target column (peak), its unit (GW), periods of
-                   6, 12 and 12 months and a reveal lag of 2 days
-        README.md  how its store is built, what each column holds, where the data
-                   comes from, and its first scores
-        agent/  what this task's agent is shown:
-                  program.md  the task's brief
-                  model.py    the champion: the baseline, the average of the last 7
-                              peaks a model knows, until an idea is kept
-        state/  as_of.txt, the as-of date. The record starts empty: the loop writes
-                the ledgers and history/ with the first turn
-        data/   not in git; `uv run tasks/tepco/scripts/fetch.py --task tasks/tepco` builds it:
-                store/      the data store, month=2021-04/part.parquet onward (date, peak,
-                            three forecast temperatures, holiday)
-                reference/  TEPCO's own forecast of each day's peak, kept outside the
-                            store so that no sandbox is shown it
-                downloads/  the files as they were downloaded, so none is asked for twice
-        scripts/
-                  fetch.py   downloads TEPCO's hourly values, Open-Meteo's earlier
-                             forecasts and the list of public holidays, and adds every
-                             whole month the store lacks
-                  check.py   the by-hand check: checks the store, scores the champion on
-                             the practice and validation periods, and prints the average
-                             miss of TEPCO's own forecast on the same days
-    agent/      what every task's agent is shown: practice.py (scores a change on the practice
+      town/     the made-up town: task.toml  the task's settings: the target column (load),
+      its unit (MWh), the lengths of the holdout, validation and practice periods (6, 12 and
+      12 months) and the reveal lag (1 day). A folder is a task when it has one agent/  what
+      this task's agent is shown: program.md (the town's brief: what is predicted, and with
+      what data), model.py (the champion), ledger.tsv (the agent's copy of the ledger)
+      state/  what the loop writes as the research runs: as_of.txt   the as-of date: one
+      month, the last one the research may use. Only `loop.py` reads it, and only `loop.py
+      advance` and `loop.py reset` write it ledger.tsv  the full ledger, validation MAEs
+      included; the agent never sees it period_lengths.json  the period lengths the ledger
+      was started under. The loop refuses other lengths until `loop.py reset` history/
+      every model the agent wrote, plus Claude Code's whole response for the turn (the reply
+      and the cost, or the errors if the run failed) data/   not in git; `uv run
+      tasks/town/scripts/make_data.py --task tasks/town` builds it: store/   the data store:
+      one folder per month, month=2023-01/part.parquet (date, temp_forecast, load). Each
+      sandbox is shown some of these folders, read-only, and those are the only months it
+      can see future/  a pretend future, 2023-01 to 2042-12, that only ingest.py reads
+      scripts/  the town's own programs, outside the main loop. They may import the
+      framework; the framework imports nothing from a task: make_data.py   rebuilds the fake
+      town (seeded, so you get the same data) ingest.py      lets time pass: moves months
+      from the pretend future into the store answer_key.py  the recipe that made the data,
+      as a model: about the best possible MAE loop_sim.py    simulates whole batches of 300
+      ideas, in one batch or over 12 batches with advances, and checks every keep against
+      the truth bundle_sim.py  tests whether small changes add up when submitted together
+      tepco/    each day's peak electricity demand in the Tokyo area: task.toml  its
+      settings: the target column (peak), its unit (GW), periods of 6, 12 and 12 months and
+      a reveal lag of 2 days README.md  how its store is built, what each column holds,
+      where the data comes from, and its first results agent/  what this task's agent is
+      shown: program.md  the task's brief model.py    the champion: the baseline, the
+      average of the last 7 peaks a model knows, until an idea is kept state/  as_of.txt,
+      the as-of date. The record starts empty: the loop writes the ledgers and history/ with
+      the first turn data/   not in git; `uv run tasks/tepco/scripts/fetch.py --task
+      tasks/tepco` builds it: store/      the data store, month=2021-04/part.parquet onward
+      (date, peak, three forecast temperatures, holiday) reference/  TEPCO's own forecast of
+      each day's peak, kept outside the store so that no sandbox is shown it downloads/  the
+      files as they were downloaded, so none is asked for twice scripts/ fetch.py
+      downloads TEPCO's hourly values, Open-Meteo's earlier forecasts and the list of public
+      holidays, and adds every whole month the store lacks check.py   the by-hand check:
+      checks the store, measures the champion's MAE on the practice and validation periods,
+      and prints the MAE of TEPCO's own forecast on the same days
+    agent/      what every task's agent is shown: practice.py (measures a change on the practice
                 period, and shows a crash) and rules.md (the loop's rules: the agent's files,
                 how it is judged, the steps of a turn). Each turn the loop puts the rules
                 into the task's brief, where its `{rules}` line is, and fills in the dates,
@@ -87,43 +73,37 @@ batch has been run on it yet (`tasks/tepco/README.md`).
                                the months up to the end of the practice period
                 agent-proxy    the agent sandbox's only way out: it lets through Claude's API alone
     tests/      the tests (pytest). `uv run pytest` runs them all, in about 3.5 minutes:
-                conftest.py        what the test files share: the Docker images, and for each test
-                                   file a temporary task folder with its own data store and
-                                   as-of date, so tasks/town is never touched
-                test_task.py       proves every command stops if it is told no task or a
-                                   broken settings file, that the two files of the brief make
-                                   the brief the agent always had, and that the framework
-                                   imports nothing from a task (about 10 seconds)
-                test_settings.py   proves the settings reach every place: the town under
-                                   another target name scores as the town, the judge and
-                                   practice.py agree under other lengths, the loop refuses
-                                   a ledger's changed lengths, and under a reveal lag of 2
-                                   a model is handed no day sooner than two days before
-                                   the one it predicts, and finds none in its files
-                                   (about 1.5 minutes)
-                test_periods.py    proves the judge counts the periods back from the as-of date
-                                   it is told, for the town's lengths and others, from dates
-                                   typed into the test (under a second; it passes with Docker
-                                   stopped)
-                test_margin.py     proves an idea is kept exactly when its gain is bigger than
-                                   its margin of error, from misses made up in the test (about
-                                   a second; it passes with Docker stopped)
+                conftest.py        what the test files share: the Docker images, and for
+                each test file a temporary task folder with its own data store and as-of
+                date, so tasks/town is never touched test_task.py       proves every command
+                stops if it is told no task or a broken settings file, that the two files of
+                the brief make the brief the agent always had, and that the framework
+                imports nothing from a task (about 10 seconds) test_settings.py   proves the
+                settings reach every place: the town under another target name gets the
+                town's MAE, the judge and practice.py agree under other lengths, the loop
+                refuses a ledger's changed lengths, and under a reveal lag of 2 a model is
+                handed no day sooner than two days before the one it predicts, and finds
+                none in its files (about 1.5 minutes) test_periods.py    proves the judge
+                counts the periods back from the as-of date it is told, for the town's
+                lengths and others, from dates typed into the test (under a second; it
+                passes with Docker stopped) test_margin.py     proves an idea is kept
+                exactly when its MAE reduction is bigger than its margin of error, from
+                errors made up in the test (about a second; it passes with Docker stopped)
                 test_sandboxes.py  proves the isolation holds (about 30 seconds)
-                test_ledger.py     proves the ledger's rules from rows typed into the test: what
-                                   each verdict means, and that old tries count for less after
-                                   an advance (under a second; it passes with Docker stopped)
-                test_loop.py       proves each kind of turn is logged as promised (about 1 minute)
-                test_as_of.py      proves the periods follow the as-of date, that an advance
-                                   moves them, and that no date is written into the code (about 1 minute)
-                test_store.py      proves the store holds the same days as ever, and that only
-                                   ingest.py adds months (about 30 seconds)
-                test_size.py       scores a 20-year, 303-column store (about 30 seconds)
-                test_pins.py       proves the Mac and both sandboxes install the same numpy,
-                                   pandas and pyarrow (under a second)
-                test_tepco.py      proves the TEPCO task's fetch script reads TEPCO's two
-                                   file layouts and builds its store a whole month at a
-                                   time, from made-up files with no network, and that its
-                                   check refuses a store with a day missing (about 2 seconds)
+                test_ledger.py     proves the ledger's rules from rows typed into the test:
+                what each verdict means, and that old tries count for less after an advance
+                (under a second; it passes with Docker stopped) test_loop.py       proves
+                each kind of turn is logged as promised (about 1 minute) test_as_of.py
+                proves the periods follow the as-of date, that an advance moves them, and
+                that no date is written into the code (about 1 minute) test_store.py
+                proves the store holds the same days as ever, and that only ingest.py adds
+                months (about 30 seconds) test_size.py       measures a model's MAE on a
+                20-year, 303-column store (about 30 seconds) test_pins.py       proves the
+                Mac and both sandboxes install the same numpy, pandas and pyarrow (under a
+                second) test_tepco.py      proves the TEPCO task's fetch script reads
+                TEPCO's two file layouts and builds its store a whole month at a time, from
+                made-up files with no network, and that its check refuses a store with a day
+                missing (about 2 seconds)
     .github/    GitHub runs the tests and the code checks on every pull request and every push to main
     docs/       the diagrams below; the notes CLAUDE.md points to (how-it-works.md,
                 findings.md, open-threads.md, working-notes.md, research.md); and adr/:
@@ -133,7 +113,7 @@ batch has been run on it yet (`tasks/tepco/README.md`).
 
 ## One turn of the loop
 
-![One turn: the agent's files are copied to a throwaway workspace, the agent changes model.py and replies, the loop measures the change on the practice period, a submitted change that won at least 90% of the practice reshuffles goes to the judge, which keeps it or throws it away, every outcome is written to the full ledger, and the next turn's agent reads a copy without the validation columns](docs/research-loop.drawio.png)
+![One turn: the agent's files are copied to a throwaway workspace, the agent changes model.py and replies, the loop measures the change on the practice period, a submitted change whose win share over the practice bootstrap resamples is at least 90% goes to the judge, which keeps it or throws it away, every outcome is written to the full ledger, and the next turn's agent reads a copy without the validation columns](docs/research-loop.drawio.png)
 
 The diagram is a `.drawio.png`: it displays as an image and also opens for editing in draw.io.
 
@@ -151,7 +131,7 @@ prints them):
     training    every earlier month in the store        2023-01 to 2023-06   2023-01 to 2023-12
 
 The agent has the training and practice periods. It never sees the validation period, where
-the judge decides what is kept, and the holdout period is scored once, at the end. The
+the judge decides what is kept, and the holdout MAE is measured once, at the end. The
 three lengths are the task's settings, in its `task.toml`: the table shows the town's. They
 stay fixed for a ledger: to change them, `loop.py reset` and start again.
 
@@ -165,15 +145,15 @@ predicts a day, the newest day in its history is that many days before.
 
 The judge and `practice.py` both follow it, and a day held back is not in the model sandbox
 at all: not in a message, and not in a file. A judge that reveals a day too
-soon flatters every idea built on recent answers: the town's 7-day average misses by 5.78
-MWh on the validation period under a lag of 1, and by 6.02 under a lag of 2.
+soon flatters every idea built on recent answers: the town's 7-day average has an MAE of 5.78
+MWh on the validation period under a lag of 1, and of 6.02 under a lag of 2.
 
 The judge never reads `state/as_of.txt`. `loop.py` reads it and tells the judge the date with
 every question, and so does a person who runs the judge by hand: every command but `bar`
 needs `--as-of`, and every command needs `--task`. So the judge can be asked about any as-of
 date the task's store reaches.
 
-Every score walks forward a month at a time: the model is trained on everything before
+Every MAE is measured walking forward a month at a time: the model is trained on everything before
 the month, then predicts each day of it. So with the as-of date 2025-12, 2024-07 is
 predicted from 18 months of history and 2025-06 from 29.
 
@@ -188,11 +168,11 @@ sandbox is shown a month after the as-of date, until a person runs
 move forward by the same number of months. With `--to MONTH` it moves to that month instead,
 one the store holds, and leaves the later months for later advances. It first measures the champion on the new practice
 and validation periods, then writes the new date and adds one `advanced` row to the ledgers.
-It changes no model and scores nothing on the holdout period.
+It changes no model and measures nothing on the holdout period.
 
 The periods must not move while ideas are being judged: the keep rule counts tries against
 one validation period and compares each idea with a champion measured on it
-(`docs/adr/0001-periods-frozen-at-an-as-of-date.md`). Scores from before and after an
+(`docs/adr/0001-periods-frozen-at-an-as-of-date.md`). MAEs from before and after an
 advance come from different months, so every ledger row records its as-of date.
 
 ![The same rule at five moments: months that arrive move no period, and advances of 6, 1 and 5 months move all four periods forward while the training period grows](docs/periods.drawio.png)
@@ -210,7 +190,7 @@ Needs Docker Desktop (running), Claude Code and [uv](https://docs.astral.sh/uv/)
     claude setup-token                # once: a login token the agent sandbox can use
     export CLAUDE_CODE_OAUTH_TOKEN=<the token it prints>
     uv run loop.py run 5 --task tasks/town     # five agent turns
-    uv run loop.py holdout --task tasks/town   # score the holdout period once, at the end
+    uv run loop.py holdout --task tasks/town   # measure the holdout MAE once, at the end
     uv run tasks/town/scripts/ingest.py --through 2026-06 --task tasks/town   # later: new months arrive in the store
     uv run loop.py advance --task tasks/town   # by hand, between batches: move the as-of date to the store's newest month
     uv run loop.py advance --to 2026-03 --task tasks/town   # or only as far as a month the store holds
@@ -219,7 +199,7 @@ Needs Docker Desktop (running), Claude Code and [uv](https://docs.astral.sh/uv/)
     uv run tasks/town/scripts/loop_sim.py advance   # the same 300 ideas over 12 batches with advances (about 16 minutes)
     uv run tasks/town/scripts/bundle_sim.py         # whether ten small changes add up when submitted together (about 30 seconds)
     uv run tasks/tepco/scripts/fetch.py --task tasks/tepco   # build the TEPCO task's store from published files, or add the months that have ended since (about 60 downloads the first time)
-    uv run tasks/tepco/scripts/check.py --task tasks/tepco   # check the TEPCO task by hand: its store, and its champion's scores beside TEPCO's own forecast (about 10 seconds)
+    uv run tasks/tepco/scripts/check.py --task tasks/tepco   # check the TEPCO task by hand: its store, and its champion's MAEs beside TEPCO's own forecast's (about 10 seconds)
 
 Every command that works on a task stops with one line if `--task` is left out, or names a
 folder that is not there. `build` and the two simulations work on no task: the simulations
@@ -244,16 +224,16 @@ every pull request, next to the tests; the rule lists are in `pyproject.toml`.
 | gitleaks | By itself, before each commit | A commit that holds a secret, such as the login token in `.env` |
 
 Ruff and pyright skip each task's `agent/model.py` and `state/history/`. The agent writes those
-files, and its ideas are judged on their scores alone.
+files, and its ideas are judged on their MAEs alone.
 
 Gitleaks is the one check that runs on your Mac only, because a secret must be stopped before
 it leaves. Git doesn't share hooks between checkouts, so `uv run pre-commit install` switches
 it on once in each fresh checkout.
 
-## The example run (average miss per day, MWh; lower is better)
+## The example run (MAE in MWh per day; lower is better)
 
                                                   practice year      validation year
-    turn  idea                                    miss   won     miss   won    needed  verdict              holdout
+    turn  idea                                    MAE    won     MAE    won    needed  verdict              holdout
     0     average of the last 7 days              5.66   -       5.78   -      -       start                5.82
     1     weekday + heating/cooling regression    3.04   100%    2.92   100%   95%     KEPT                 2.75
     2     model log(load) instead of load         3.03   66%     2.94   10%    97.5%   thrown away
@@ -267,26 +247,28 @@ it on once in each fresh checkout.
 
 Every row was measured under the as-of date 2025-12: the practice period is 2023-07 to
 2024-06, the validation period 2024-07 to 2025-06 and the holdout period 2025-07 to 2025-12.
-"Won" is the share of 10,000 reshuffles of the year's weeks in which the idea beat the
-champion of the time. The practice columns were measured afterwards, for turns 0-6.
+"Won" is the win share: the share of 10,000 bootstrap resamples of the year's weeks in which
+the idea had a lower MAE than the champion of the time. The practice columns were measured
+afterwards, for turns 0-6.
 The answer key is the recipe that made the data, which a real project doesn't have. The
-loop never runs it; `tasks/town/scripts/loop_sim.py` prints its scores, and
+loop never runs it; `tasks/town/scripts/loop_sim.py` prints its MAEs, and
 `uv run judge/judge.py score val tasks/town/scripts/answer_key.py --as-of 2025-12 --task tasks/town` gives the same.
 
 Checked afterwards on 50 parallel towns: turns 2, 4 and 5 were truly no better, so the
 judge was right. Turn 3 was truly better by 0.04 MWh, but one scored year was too small
-to prove it, so both the old and the new rule threw it out. Small exams miss small gains.
-On the practice year, turn 3 is the only one of turns 2-6 to win more than 90% of the
-reshuffles. An idea is judged only at 90% or more: `SUBMIT_PCT` in loop.py, which the loop
-enforces with its own practice measurement and writes on top of the agent's ledger. Winning
-90% of reshuffles means a gain of about 0.8 times its margin of error at a 95% bar, whatever
-the units, so the setting carries over to other problems. (Turns 2-6 were judged before this
-rule existed.)
+to prove it, so both the old and the new rule threw it out. One scored year cannot confirm
+a small MAE reduction.
+On the practice year, turn 3 is the only one of turns 2-6 with a win share above 90%. An
+idea is judged only at 90% or more: `SUBMIT_PCT` in loop.py, which the loop enforces with
+its own practice measurement and writes on top of the agent's ledger. A win share of 90%
+means an MAE reduction of about 0.8 times its margin of error at a 95% confidence level,
+whatever the units, so the setting carries over to other problems. (Turns 2-6 were judged
+before this rule existed.)
 Turns 6 and 7 came later, inside the sandboxes (see "Isolation"). Turn 7 found its idea
 worse on the practice year (3.19 against 3.04, by its own scorer) and dropped it, so it
 didn't count as a try. It also copied the champion back, so that idea's code is lost.
-Turn 8 was the first with practice.py and the structured reply: the loop measured its idea
-at 2% of practice reshuffles, the same numbers the agent reported, and it wasn't submitted.
+Turn 8 was the first with practice.py and the structured reply: the loop measured its idea's
+practice win share at 2%, the same numbers the agent reported, and it wasn't submitted.
 
 ## Two ledgers
 
@@ -300,13 +282,14 @@ every turn without the validation columns
     agent's copy   turn, as_of, idea, practice_champion, practice, practice_wins, verdict, lesson
 
 The agent sees practice numbers, which come from months it already has, and the judge's
-verdict. If it also saw validation scores, it could pick and combine near-misses by them,
-which is tuning on the judge's period one row at a time (finding 6 in `docs/findings.md`).
+verdict. If it also saw validation MAEs, it could use them to pick and combine the ideas
+that came close to being kept, which is tuning on the judge's period one row at a time
+(finding 6 in `docs/findings.md`).
 
 `as_of` is the as-of date the row was measured under. Old rows are never measured again, so
-scores from rows with different as-of dates come from different months and can't be compared
+MAEs from rows with different as-of dates come from different months and can't be compared
 directly. The line on top of the agent's copy always gives the champion's newest practice
-score: after an advance, the one in the `advanced` row.
+MAE: after an advance, the one in the `advanced` row.
 
 The loop measures the practice numbers itself, with the model in the model sandbox, so
 they don't depend on what the agent reports. The agent finishes each turn with a structured
@@ -315,37 +298,38 @@ the loop checks against a JSON schema. `reply_check` records whether the agent's
 numbers match the loop's: `ok`, `practice mismatch`, `not run` (the agent reported none), or
 `-` when the loop had nothing to compare them with.
 
-`margin` is the margin of error of a judged idea's gain (see "The keep rule"). It is
+`margin` is the margin of error of a judged idea's MAE reduction (see "The keep rule"). It is
 measured on the validation period, so it is not in the agent's copy. It is the last column
 because it is the newest: rows written before it existed, the example run's among them, have
 one cell fewer and are never measured again.
 
     verdict              when                                                        a try?
-    KEPT                 judged, and cleared the bar                                 yes
-    thrown away          judged, and didn't clear it                                 yes
-    dropped on practice  not submitted, or won under SUBMIT_PCT of practice          no
+    KEPT                 judged, and reached the confidence level                    yes
+    thrown away          judged, and didn't reach it                                 yes
+    dropped on practice  not submitted, or practice win share under SUBMIT_PCT       no
     no change            model.py is identical to the champion                       no
     crashed              model.py failed in the loop's practice run or the judge's   no
     invalid reply        no valid structured reply; practice is still measured       no
     start                the baseline row                                            no
     advanced             the as-of date moved; the champion was measured again       no
 
-Only a try raises the bar. An `advanced` row is not a turn either, so it has no turn number.
-The second line on top of the agent's copy gives the try count and the bar the next idea
-must clear (see "The keep rule").
+Only a try raises the confidence level. An `advanced` row is not a turn either, so it has
+no turn number. The second line on top of the agent's copy gives the try count and the
+confidence level the next idea must reach (see "The keep rule").
 
 ## What loop_sim.py found (10 batches of 300 ideas each, MWh)
 
 "False positives" are kept changes that did not make the true error smaller. "Ledger" is
-how much the scored-year miss shrank; "truth" is how much the true miss shrank (100 parallel
-towns).
+how much the MAE on the scored year fell; "truth" is how much the true MAE fell (100
+parallel towns).
 
-                       starting from turn 2's model          starting from the best model
-                       false positives   ledger   truth      false positives   ledger   truth
-    old loop           9.3               +0.45    +0.22      12.2              +0.21    -0.03
-    hide answers only  0.7               +0.30    +0.23      2.0               +0.07    -0.01
-    rising bar only    0.6               +0.22    +0.17      0                 0        0
-    both (this loop)   0                 +0.24    +0.20      0                 0        0
+                                      starting from turn 2's model          starting from
+                                      the best model false positives   ledger   truth
+                                      false positives   ledger   truth
+    old loop                          9.3               +0.45    +0.22      12.2              +0.21    -0.03
+    hide answers only                 0.7               +0.30    +0.23      2.0               +0.07    -0.01
+    multiple-testing correction only  0.6               +0.22    +0.17      0                 0        0
+    both (this loop)                  0                 +0.24    +0.20      0                 0        0
 
 ## What `loop_sim.py advance` found (30 runs of 300 ideas each, MWh)
 
@@ -373,20 +357,21 @@ thrown away under an older as-of date. The brief allows this, and a retry counts
 
 - Letting old tries fade kept about one false positive in ten runs, far under one per 300
   ideas, and about as many as never forgetting a try: one more, over the 120 runs each
-  rule had. It was an idea that won 99.94% of reshuffles, enough as number 74 (bar 99.93%)
-  and not as number 103 (bar 99.95%).
+  rule had. It was an idea with a win share of 99.94%, enough as number 74 (confidence level
+  99.93%) and not as number 103 (confidence level 99.95%).
 - Resetting the count kept one false positive in about every two runs.
 - A retry can be a false positive, like any other try, and is about as likely to be one as
   a new idea. Over 200 runs of the two fading rows (`SEEDS = 200`), the rule kept 14 false
   positives with retries and 15 without from turn 2's model, and 27 and 21 from the best
-  model: 0.03 more per run there, a gap no bigger than its margin of error at a 95% bar,
-  0.03. Retries were 27% of the turns and 10 of the 41 false positives.
+  model: 0.03 more per run there, a gap no bigger than its margin of error at a 95%
+  confidence level, 0.03. Retries were 27% of the turns and 10 of the 41 false positives.
 - In the first year, fading and keeping the count are nearly the same rule, because new
-  tries arrive faster than old ones fade: after the 300 ideas the bar stood at 99.95%
-  against 99.98%. They part later. At a steady pace the fading count levels off (here near
-  100 tries) while a kept count grows for good, and when the research pauses the fading
-  bar comes back down.
-- The same 300 ideas found more real gain over 12 batches than in one (+0.18 against +0.13).
+  tries arrive faster than old ones fade: after the 300 ideas the confidence level stood
+  at 99.95% against 99.98%. They part later. At a steady pace the fading count levels off
+  (here near 100 tries) while a kept count grows for good, and when the research pauses the
+  confidence level under the fading count comes back down.
+- The same 300 ideas found a larger true MAE reduction over 12 batches than in one (+0.18
+  against +0.13).
   In one batch every idea meets the same validation months, and in 9 of the 30 single
   batches nothing was kept at all. With advances that happened once. (Truth is measured on
   the months of each run's last as-of date, so on later months for the 12 batches. That
@@ -395,39 +380,43 @@ thrown away under an older as-of date. The brief allows this, and a retry counts
 
 ## The keep rule
 
-The judge re-deals the scored weeks 10,000 times (some weeks twice, some not at all) and
-keeps a change only if it has the lower average miss in nearly all of the re-deals. The
-town's validation period, 12 months, has 52 weeks.
-The bar rises with the try count: the next idea must win 1 - 5% / (try count + 1) of the
-re-deals. So the 1st idea must win 95%, the 10th 99.5%, the 100th 99.95%.
+The judge draws 10,000 bootstrap resamples of the scored weeks (some weeks twice, some not at
+all) and keeps a change only if it has the lower MAE in nearly all of them. The town's
+validation period, 12 months, has 52 weeks.
+The confidence level rises with the try count, a multiple-testing correction: the next idea's
+win share must reach 1 - 5% / (try count + 1). So the 1st idea must reach 95%, the 10th
+99.5%, the 100th 99.95%.
 Added up over a batch of 300 ideas, that keeps the expected number of false positives below
 one.
-Whole weeks are re-dealt together because neighbouring days share weather.
+Whole weeks are resampled together because neighbouring days share weather.
 
 For each judged idea the loop prints how close it came:
 
     Gain 0.068 ± 0.141 MWh at the 99.69% bar: thrown away
 
-The first number is the gain: the champion's average miss on the validation period minus
-the idea's. The second is the gain's margin of error: how much of the gain could be chance,
-at the bar this idea is judged against. It is the ± of an opinion poll, which says how far
-the result could move if other people had been asked. This one says how far the gain could
-move if other weeks had been scored. An idea is kept exactly when its gain is bigger than its
-margin of error.
+The first number ("Gain" in the printed line) is the MAE reduction: the champion's MAE on
+the validation period minus the idea's. The second is its margin of error: how much of the
+MAE reduction could be chance, at the confidence level this idea is judged against ("bar"
+in the printed line). It is the ± of an opinion poll, which says how far the result could
+move if other people had been asked. This one says how far the MAE reduction could move if
+other weeks had been scored. An idea is kept exactly when its MAE reduction is bigger than
+its margin of error.
 
-The margin is read off the same 10,000 re-deals: it is the measured gain, minus the gain that
-the bar's share of the re-deals reach. Turn 33 of the example run, at a 95% bar: the gain is
-0.068 MWh, and 9,500 of the re-deals gain -0.019 MWh or more, so the margin is
-0.068 + 0.019 = 0.087 MWh. At its own bar, 99.69%, it is 0.141. The margin goes into the full
-ledger. If good ideas keep losing to margins far bigger than their gains, the validation
-period is too short for the task (`docs/how-it-works.md` has the rule and the town's numbers).
+The margin is read off the same 10,000 bootstrap resamples. Find the MAE reduction that the
+confidence level's share of the resamples reach or beat: that is the lower confidence bound.
+The margin is the measured MAE reduction minus that bound. Turn 33 of the example run, at a
+95% confidence level: the MAE reduction is 0.068 MWh, and in 9,500 of the resamples the MAE
+reduction is -0.019 MWh or more, so the margin is 0.068 + 0.019 = 0.087 MWh. At its own
+confidence level, 99.69%, it is 0.141. The margin goes into the full ledger. If good ideas
+keep losing to margins far bigger than their MAE reductions, the validation period is too
+short for the task (`docs/how-it-works.md` has the rule and the town's numbers).
 
 A try counts 1 until the next advance. An advance replaces some of the validation months
 the try was judged on, and from then on the try counts for the share of them that is left
 (`docs/adr/0002-old-tries-fade-after-an-advance.md`). In plain words: an old try is worth
 less the more the validation period has moved on since. With 8 tries in the ledger:
 
-    months advanced since the 8 tries   each try counts   try count   bar for the next idea
+    months advanced since the 8 tries   each try counts   try count   confidence level for the next idea
     0                                   12/12             8.00        99.44%
     1                                   11/12             7.33        99.40%
     6                                   6/12              4.00        99.00%
@@ -436,14 +425,15 @@ less the more the validation period has moved on since. With 8 tries in the ledg
 It is like a reference letter that mentions twelve projects. Each month one project is
 swapped for a new one, so the letter says a little less about the current work, and after
 a year it says nothing. The second line of the agent's ledger gives the try count and the
-bar that follows from it.
+confidence level that follows from it.
 
 ## Three guards against overfitting
 
 1. The agent never has the answers for the period it's graded on, so it can't tune on it.
-2. The bar rises with the try count, so a long batch can't win by sheer volume. A try
+2. The multiple-testing correction raises the confidence level with the try count, so a
+   long batch can't win by sheer volume. A try
    counts for less only once an advance has replaced months it was judged on.
-3. The holdout is scored once. If you change things because of what it says, it becomes
+3. The holdout MAE is measured once. If you change things because of what it says, it becomes
    another validation set, so then you need fresh months to check on.
 
 ## Isolation
@@ -488,4 +478,4 @@ and leave no trace there.
 
 What the sandboxes don't fix: Docker is a strong fence for an over-eager agent, not a
 guarantee against hostile code. And each verdict still tells the agent one thing about the
-judge's period: whether that idea cleared the bar.
+judge's period: whether that idea reached the confidence level.
