@@ -1,10 +1,10 @@
 # What we learned
 
 The project started in a Claude chat (2026-11-05 to 2026-11-08). These findings carry
-over what was learned there and in the work since (through 2026-11-24, finding 9).
+over what was learned there and in the work since (through 2026-12-07, finding 10).
 Other files cite them by number.
 
-Numbers are in MWh per day. A margin of error here is at a 95% bar unless another bar is
+Numbers are in MWh per day, except finding 10's, which are in GW (the TEPCO task). A margin of error here is at a 95% bar unless another bar is
 named, and it is 1.645 times the standard deviation of a measured gain. For example, a gain
 whose standard deviation is 0.039 has a margin of error of 0.064: the gain clears a 95% bar
 when it is bigger than 0.064. Until 2026-12-05 these findings gave the standard deviation
@@ -158,3 +158,78 @@ itself, so dividing a margin of error by 1.645 gives the older number back.
    - The parallel towns were scored with a throwaway script that is not in this repo (the
      pull request for this finding has every turn's numbers). On the real town it gives
      the judge's own validation scores for the six models checked.
+10. The TEPCO task's first two batches (turns 1 to 40, on 2026-12-07; about 15 minutes and
+    $1.59 in all). Batch 1 ran under the as-of date 2025-11. Then `advance --to 2026-02`
+    moved it 3 months, and batch 2 ran under 2026-02. Numbers are in GW, and each margin of
+    error is at the idea's own bar, as the full ledger records it. The record is
+    `tasks/tepco/state/ledger.tsv`, which is not in git (`docs/open-threads.md`). The
+    runs' output is in `scratch/2026-12-07-tepco-first-batch/` and
+    `scratch/2026-12-07-tepco-second-batch/`.
+
+    | | Batch 1 (2025-11) | Batch 2 (2026-02) |
+    |---|---|---|
+    | Kept | 2 (turns 1 and 12) | 0 |
+    | Judged and thrown away | 10 | 2 (turns 34 and 40) |
+    | Cleared the 90% practice gate, but the agent chose not to submit | 3 | 10 |
+    | Under the 90% practice gate | 5 | 8 |
+    | Try count at the end | 12.00 | 11.00 |
+    | Cost | $0.68 | $0.91 |
+
+    - The champion's validation miss fell from 3.759 (the baseline) to 1.618: turn 1, a
+      regression on the temperature forecast, the day of the week and holidays (gain
+      2.043 ± 0.383), then turn 12, the same regression fitted on the log of the peak (gain
+      0.099 ± 0.072). TEPCO's own forecast misses by 0.398 on the same months.
+    - The kept ideas' practice gains carried over to validation, and the thrown-away
+      ideas' did not:
+
+      | Ideas judged | Practice gain | Validation gain |
+      |---|---|---|
+      | Turn 1 | 1.703 | 2.043 |
+      | Turn 12 | 0.088 | 0.099 |
+      | The 12 thrown away, on average | 0.162 | 0.019 |
+
+      Four of them won at least 98.75% of practice reshuffles and lost or tied on
+      validation: turn 3 (recent days weighted more in the fit), 10 (a fit that big misses
+      pull on less), 14 (the last 7 days' average as an input) and 17 (a fit on the last 365
+      days only, practice gain 0.252, validation gain -0.002 ± 0.045). Those are not
+      unlucky validation draws: 0.252 is more than 5 times that margin. The ideas that
+      gained most on practice were fit windows, recency weights and corrections from recent
+      misses, which the agent's lessons say follow drift in demand levels, and the agent
+      tuned their settings (windows, half-lives, weights) against practice.
+    - One idea kept showing a small gain: correcting each guess with recent misses (turns 2,
+      13, 15, 19, 20 and 40). All six judged versions gained on validation, by 0.037 to
+      0.065, and each gain was smaller than its margin of error (0.047 to 0.123). The two
+      validation periods share 9 of their 12 months (2024-09 to 2025-05), so the second
+      batch's repeat is not an independent check. The gain is likely real and about 0.04, or
+      2.5% of the champion's miss. That is below what a 12-month validation period can
+      certify at these bars.
+    - A looser bar would have kept one more idea at most. By each idea's own numbers,
+      against the champion it met:
+
+      | Bar | Bar at the 10th idea | Ideas kept beyond turns 1 and 12 |
+      |---|---|---|
+      | 1 - 5% / (try count + 1), the loop's | 99.5% | None |
+      | 1 - 20% / (try count + 1) | 98.0% | Turn 15 (98.85%) |
+      | 95%, fixed | 95% | Turn 15 |
+      | 90%, fixed | 90% | Turns 13, 15, 20 and 40, all versions of the same idea |
+
+      Keeping one would have changed the champion the later ones met. So the bar's
+      strictness cost these batches about 0.04 at most. The practice-to-validation drop
+      above cost more.
+    - The bar steers the agent's submissions. The agent's ledger shows the judge's next bar
+      on top (issue #1), and the brief says "Small tweaks rarely clear it, so aim for clear
+      gains." The agent turned that into a rule of its own: submit only if the practice win
+      share reaches the judge's bar, where the brief says 90%. Of the 13 ideas that cleared
+      the 90% gate and were not submitted, nearly every lesson says so, for example turn 31:
+      "won only 98.1% of reshuffles, again short of the 99.5% bar, so I'm not submitting
+      it." In batch 2 that held back 10 of the 12 ideas that cleared the gate. The record so
+      far backs the rule: each of the three judged ideas whose practice win share was under
+      its bar was thrown away (turns 14, 34 and 40: 98.75%, 99.35% and 98.79% on practice,
+      against 99.38%, 99.50% and 99.55%), and both kept ideas won at least 99.84% on
+      practice. Three cases are few.
+    - The advance did what it was for. The try count fell from 12.00 to 9.00 and the bar
+      from 99.62% to 99.50%. On the new practice months the near-miss idea won less than
+      before: a 365-day fit plus a correction from recent misses won 99.92% of batch 1's
+      practice reshuffles (turn 19), and the same with a window of 365 or 450 days won
+      70.88% to 90.99% of batch 2's (turns 21, 28 and 33).
+      Part of its practice gain belonged to the old practice months.

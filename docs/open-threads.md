@@ -9,7 +9,9 @@ What is undecided or unproven. The findings cited by number are in `docs/finding
   idea's margin of error, which is that measurement for one idea at its own bar. The
   town's ledger has none yet: its 16 judged rows were written before. Unproven: how many
   judged ideas it takes before the margins in a ledger say whether a validation period is
-  long enough, since a margin read off one period is rough itself.
+  long enough, since a margin read off one period is rough itself. On the TEPCO task the
+  small ideas' margins ran 0.025 to 0.123 GW at bars near 99.5%, 1.5% to 7.6% of the
+  champion's miss (finding 10).
 - Practice-period bundles: the agent already submits them without being asked (finding 9),
   and the best one (turn 33) holds turn 3's real gain and was still thrown away. Open: no
   rule says how a bundle of pieces that were each judged alone should count as a try.
@@ -29,18 +31,21 @@ What is undecided or unproven. The findings cited by number are in `docs/finding
   whether it picks turn 3's idea up again after an advance (under 2026-07 it wins 95.17% of
   practice reshuffles). Never bundle near-misses and re-test them on the same validation
   months.
-- The TEPCO task (`tasks/tepco`) is ready for its first turn, and no batch has been run on
-  it: starting one is Hank's decision. Undecided or unproven:
+- The TEPCO task (`tasks/tepco`) has had two batches, turns 1 to 40 (finding 10). Starting
+  another is Hank's decision. Undecided or unproven:
   - How fast to spend its 12 unspent months (2025-12 to 2026-11, `tasks/tepco/README.md`):
     how many ideas to judge before each `advance --to`, and how many months each moves.
     The more ideas judged for each month moved, the higher the bar settles.
-  - Whether 12 months of validation are enough. The first short batch's margins of error
-    in the full ledger will say. If not: `reset`, longer lengths, start again. A daily
-    peak is one hour's value, so it may move more by chance than the town's daily total.
+  - Whether 12 months of validation are enough. For a gain of about 0.04 GW they are not
+    (finding 10), and the store has too few months for a period long enough to certify it.
+  - Whether the bar is too strict. Finding 10: a looser bar would have kept one more idea
+    at most, worth about 0.04 GW. Decide a rule by simulation, not by picking one that
+    keeps a known near-miss: that would choose the rule on the validation period.
+  - The agent submits only when its practice win share reaches the judge's bar, which the
+    brief does not ask (finding 10). The record backs it on three cases. Unproven whether
+    ideas that win 90% to 99% on practice ever clear the judge.
   - Whether its ledgers and history go into git once a batch has run. The town's do, and
     this repo is public.
-  - The brief's four ideas were written when the task was set up, and no agent has read
-    the brief yet.
   - TEPCO's and the Cabinet Office's terms of use have not been read.
 - The reveal lag (issue #28) is not fixed for a ledger. The period lengths are: the loop
   refuses to run if they change under a ledger that has rows. A reveal lag changed by hand

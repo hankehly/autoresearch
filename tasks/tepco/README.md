@@ -1,8 +1,8 @@
 # The TEPCO task: each day's peak electricity demand in the Tokyo area
 
-The second task, and the first on real data. It is ready for its first turn, and no turn
-has been run on it: a batch costs money and adds tries to the ledger, so starting one is
-Hank's decision.
+The second task, and the first on real data. Two batches have been run on it, turns 1 to
+40 (finding 10 in `docs/findings.md`). A batch costs money and adds tries to the ledger, so
+starting one is Hank's decision.
 
 | Part | Where | What it is |
 |---|---|---|
@@ -13,8 +13,9 @@ Hank's decision.
 | Data | `data/`, not in git | The store, and TEPCO's own forecast beside it. `scripts/fetch.py` builds both (below) |
 | By-hand check | `scripts/check.py` | Checks the store and scores the baseline beside TEPCO's own forecast (below) |
 
-The task's record starts empty. The loop writes `state/ledger.tsv`, `state/history/` and
-`agent/ledger.tsv` with the first turn.
+The loop writes the task's record, `state/ledger.tsv`, `state/history/` and
+`agent/ledger.tsv`, with the first turn. Whether the record goes into git is undecided, so
+it is not in it yet.
 
 Under the as-of date 2025-11 the periods are:
 

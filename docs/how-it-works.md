@@ -99,7 +99,7 @@ cited by number are in `docs/findings.md`.
   was checked by hand. Its reveal lag is 2 (below).
 - The TEPCO task is set up like the town: a brief (`agent/program.md`), a baseline
   (`agent/model.py`, the average of the last 7 peaks a model knows) and an as-of date
-  (`state/as_of.txt`). Its record starts empty, and no batch has been run on it.
+  (`state/as_of.txt`). Two batches have been run on it (finding 10).
   `uv run tasks/tepco/scripts/check.py --task tasks/tepco` is its by-hand check after a
   change to the framework. It checks the store, asks the judge for the champion's scores on
   the practice and validation periods, and prints the average miss of TEPCO's forecast on

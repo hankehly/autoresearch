@@ -30,7 +30,8 @@ The lessons are meant to carry over to real problems like these.
   `agent/` holds what every task shares: `practice.py` and `rules.md`.
 - `tasks/tepco` is the second task: each day's peak electricity demand in the Tokyo area,
   from published files. It has its settings, brief, baseline, as-of date and data store, and
-  its record is empty: no batch has been run on it, and starting one is Hank's decision.
+  two batches have been run on it (finding 10). Its record is not in git, and starting
+  another batch is Hank's decision.
   Its reference, TEPCO's own forecast, is kept beside the store and no sandbox is shown it.
   `tasks/tepco/README.md` has its first scores.
 - `loop.py run N --task tasks/town`: each turn, a fresh agent in the agent sandbox changes
