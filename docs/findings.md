@@ -170,8 +170,10 @@ the older number back.
 10. The TEPCO task's first two batches (turns 1 to 40, on 2026-12-07; about 15 minutes and
     $1.59 in all). Batch 1 ran under the as-of date 2025-11. Then `advance --to 2026-02`
     moved it 3 months, and batch 2 ran under 2026-02. Numbers are in GW, and each margin of
-    error is at the idea's own confidence level, as the full ledger records it. The record is
-    `tasks/tepco/state/ledger.tsv`, which is not in git (`docs/open-threads.md`). The
+    error is at the idea's own confidence level, as the full ledger records it. The record
+    was `tasks/tepco/state/ledger.tsv`, which is not in git (`docs/open-threads.md`). The
+    task was reset on 2026-12-10, and the record, with each turn's model and reply and turn
+    12's champion, was copied first to `scratch/2026-12-10-tepco-record-before-reset/`. The
     runs' output is in `scratch/2026-12-07-tepco-first-batch/` and
     `scratch/2026-12-07-tepco-second-batch/`.
 

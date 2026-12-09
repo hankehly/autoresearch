@@ -1,8 +1,9 @@
 # The TEPCO task: each day's peak electricity demand in the Tokyo area
 
 The second task, and the first on real data. Two batches have been run on it, turns 1 to
-40 (finding 10 in `docs/findings.md`). A batch costs money and adds tries to the ledger, so
-starting one is Hank's decision.
+40 (finding 10 in `docs/findings.md`). On 2026-12-10 the task was reset to its baseline and
+the as-of date 2025-11, so the next batch starts again from turn 1. A batch costs money and
+adds tries to the ledger, so starting one is Hank's decision.
 
 | Part | Where | What it is |
 |---|---|---|
@@ -15,7 +16,8 @@ starting one is Hank's decision.
 
 The loop writes the task's record, `state/ledger.tsv`, `state/history/` and
 `agent/ledger.tsv`, with the first turn. Whether the record goes into git is undecided, so
-it is not in it yet.
+it is not in it yet. The first two batches' record, and turn 12's champion, were copied to
+`scratch/2026-12-10-tepco-record-before-reset/` before the reset.
 
 Under the as-of date 2025-11 the periods are:
 
