@@ -31,8 +31,9 @@ What is undecided or unproven. The findings cited by number are in `docs/finding
   whether it picks turn 3's idea up again after an advance (under 2026-07 its win share on the
   practice period is 95.17%). Never bundle near-misses and re-test them on the same validation
   months.
-- The TEPCO task (`tasks/tepco`) has had two batches, turns 1 to 40 (finding 10). Starting
-  another is Hank's decision. Undecided or unproven:
+- The TEPCO task (`tasks/tepco`) has had two batches, turns 1 to 40 (finding 10), and was
+  then reset to its baseline on 2026-12-10. Starting another is Hank's decision. Undecided
+  or unproven:
   - How fast to spend its 12 unspent months (2025-12 to 2026-11, `tasks/tepco/README.md`):
     how many ideas to judge before each `advance --to`, and how many months each moves.
     The more ideas judged for each month moved, the higher the confidence level settles.
