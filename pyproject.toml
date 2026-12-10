@@ -31,8 +31,8 @@ dev = [
 [tool.pyright]
 # Pyright reads the code without running it and reports a value used as the wrong type: a
 # number treated as a table, something that may be None used as if it never were.
-# Of a task, only its scripts are read: its champion and its history are the agent's code (as
-# with ruff, below). The path needs both stars: with `tasks/*/scripts` pyright reads no file.
+# Of a task, only its scripts are read: its champion, its challenger and its history are the
+# agent's code (as with ruff, below). The path needs both stars: with `tasks/*/scripts` pyright reads no file.
 include = [
     "loop.py", "ledger.py", "store.py", "settings.py", "judge", "agent", "docker",
     "tasks/**/scripts", "tests",
@@ -48,10 +48,10 @@ pythonpath = [".", "judge", "tasks/tepco/scripts"]
 
 [tool.ruff]
 line-length = 100
-# Code the agent wrote, not a human: each task's champion and every turn's model. The agent's
-# code is judged on its score, not its style, so a kept idea must never fail a style check, and
-# the formatter must never rewrite a turn's record.
-extend-exclude = ["tasks/*/agent/model.py", "tasks/*/state/history"]
+# Code the agent wrote, not a human: each task's champion and challenger and every turn's model.
+# The agent's code is judged on its score, not its style, so a kept idea must never fail a style
+# check, and the formatter must never rewrite a turn's record.
+extend-exclude = ["tasks/*/agent/model.py", "tasks/*/agent/challenger.py", "tasks/*/state/history"]
 # The folders whose files import each other by bare name (`import store`, `import judge`).
 src = [".", "judge", "agent", "tasks/town/scripts", "tasks/tepco/scripts"]
 

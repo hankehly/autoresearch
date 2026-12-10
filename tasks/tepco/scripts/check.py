@@ -167,7 +167,7 @@ if __name__ == "__main__":
     as_of = loop.read_as_of(task)
     found = loop.periods(task, as_of)
     loop.build(["model-sandbox"])  # the one image a score needs
-    champion_mae = loop.champion_practice_mae(task, as_of, loop.judge)
+    champion_mae = loop.practice_mae(task, task.champion, as_of, loop.judge)
 
     # 3. TEPCO's forecast, on the same days
     months = found["practice"]

@@ -3,7 +3,7 @@
 It measures them the way the judge measures its own period: walk forward a month at a time,
 then draw 10,000 bootstrap resamples of the period's weeks.
 
-    python practice.py champion.py model.py
+    python practice.py challenger.py model.py
 
 It prints both MAEs, mean absolute errors (lower is better), and the second model's win
 share: the share of the resamples in which its MAE is the lower one.
@@ -173,17 +173,17 @@ def win_share(old, new) -> float:
 
 
 if __name__ == "__main__":
-    champion_file, model_file = sys.argv[1], sys.argv[2]
+    challenger_file, model_file = sys.argv[1], sys.argv[2]
     found = read_settings()
     target, unit = found["target"], found["unit"]
     practice_months, reveal_lag = found["practice_months"], found["reveal_lag"]
     data = read_data()
-    old = daily_misses(champion_file, data, target, practice_months, reveal_lag)
+    old = daily_misses(challenger_file, data, target, practice_months, reveal_lag)
     new = daily_misses(model_file, data, target, practice_months, reveal_lag)
     print(
-        f"champion_mae: {old.mean():.3f}   MAE of {champion_file} on the practice period, in {unit}"
+        f"challenger_mae: {old.mean():.3f}   MAE of {challenger_file} on the practice period, in {unit}"
     )
-    print(f"model_mae:    {new.mean():.3f}   MAE of {model_file}")
+    print(f"model_mae:      {new.mean():.3f}   MAE of {model_file}")
     print(
-        f"wins_pct:     {100 * win_share(old, new):.2f}   win share: % of {RESHUFFLES:,} bootstrap resamples of the practice period's weeks in which {model_file} has the lower MAE"
+        f"wins_pct:       {100 * win_share(old, new):.2f}   win share: % of {RESHUFFLES:,} bootstrap resamples of the practice period's weeks in which {model_file} has the lower MAE"
     )

@@ -136,6 +136,12 @@ batch has been run on it yet (`tasks/tepco/README.md`).
 ![One turn: the agent's files are copied to a throwaway workspace, the agent changes model.py and replies, the loop measures the change on the practice period, a submitted change whose win share over the practice bootstrap resamples is at least 90% goes to the judge, which keeps it or throws it away, every outcome is written to the full ledger, and the next turn's agent reads a copy without the validation columns](docs/research-loop.drawio.png)
 
 The diagram is a `.drawio.png`: it displays as an image and also opens for editing in draw.io.
+It shows a turn as it was before issue #60, when a submitted idea went to the judge at once.
+Today a turn explores (`docs/adr/0005`): the agent's workspace gets the challenger as
+`model.py`, the loop measures the candidate against the challenger on the practice period,
+and a candidate whose win share reaches the task's `challenge_pct` (90% for the town)
+becomes the new challenger. No turn goes to the judge on the validation period, and no turn
+changes the champion.
 
 ## Who sees which months
 
@@ -206,13 +212,13 @@ Needs Docker Desktop (running), Claude Code and [uv](https://docs.astral.sh/uv/)
 
     uv sync                           # once: Python 3.12 and the locked packages, into .venv
     uv run tasks/town/scripts/make_data.py --task tasks/town   # once: build the town's data/ (the same days every time; it is not in git)
-    uv run loop.py build              # build the Docker images (run, advance and holdout also do this first)
+    uv run loop.py build              # build the Docker images (explore, advance and holdout also do this first)
     uv run pytest                     # run every test (about 3.5 minutes; no login token, and tasks/town is not touched)
     uv run pytest -k proxy            # or only the tests with "proxy" in their names
     uv run pre-commit install         # once: before each commit, stop it if it holds a secret (see Code checks)
     claude setup-token                # once: a login token the agent sandbox can use
     export CLAUDE_CODE_OAUTH_TOKEN=<the token it prints>
-    uv run loop.py run 5 --task tasks/town     # five agent turns
+    uv run loop.py explore 5 --task tasks/town # five agent turns that build up the challenger
     uv run loop.py holdout --task tasks/town   # measure the holdout MAE once, at the end
     uv run tasks/town/scripts/ingest.py --through 2026-06 --task tasks/town   # later: new months arrive in the store
     uv run loop.py advance --task tasks/town   # by hand, between batches: move the as-of date to the store's newest month
@@ -281,12 +287,13 @@ Checked afterwards on 50 parallel towns: turns 2, 4 and 5 were truly no better, 
 judge was right. Turn 3 was truly better by 0.04 MWh, but one scored year was too small
 to prove it, so both the old and the new rule threw it out. One scored year cannot confirm
 a small drop in MAE.
-On the practice year, turn 3 is the only one of turns 2-6 with a win share above 90%. An
-idea is judged only at 90% or more: `SUBMIT_PCT` in loop.py, which the loop enforces with
-its own practice measurement and writes on top of the agent's ledger. A win share of 90%
-means an MAE change below zero by about 0.8 times its margin of error at a 95% confidence
-level, whatever the units, so the setting carries over to other problems. (Turns 2-6 were judged
-before this rule existed.)
+On the practice year, turn 3 is the only one of turns 2-6 with a win share above 90%. That
+90% became a gate: until issue #60, an idea was judged only at 90% or more. Today it is the
+win share a candidate needs to replace the challenger: `challenge_pct` in the task's
+`task.toml`, which the loop enforces with its own practice measurement and writes on top of
+the agent's ledger. A win share of 90% means an MAE change below zero by about 0.8 times its
+margin of error at a 95% confidence level, whatever the units, so the setting carries over
+to other problems. (Turns 2-6 were judged before this rule existed.)
 Turns 6 and 7 came later, inside the sandboxes (see "Isolation"). Turn 7 found its idea
 worse on the practice year (3.19 against 3.04, by its own scorer) and dropped it, so it
 didn't count as a try. It also copied the champion back, so that idea's code is lost.
@@ -313,12 +320,13 @@ that came close to being kept, which is tuning on the judge's period one row at 
 
 `as_of` is the as-of date the row was measured under. Old rows are never measured again, so
 MAEs from rows with different as-of dates come from different months and can't be compared
-directly. The line on top of the agent's copy always gives the champion's newest practice
-MAE: after an advance, the one in the `advanced` row.
+directly. The line on top of the agent's copy always gives the challenger's newest practice
+MAE: after an advance, the one in the `advanced` row. The second line gives the win share a
+candidate needs to replace it, the task's `challenge_pct`.
 
 The loop measures the practice numbers itself, with the model in the model sandbox, so
 they don't depend on what the agent reports. The agent finishes each turn with a structured
-reply (its idea, a lesson, the numbers `practice.py` printed, and whether to submit), which
+reply (its idea, a lesson and the numbers `practice.py` printed), which
 the loop checks against a JSON schema. `reply_check` records whether the agent's practice
 numbers match the loop's: `ok`, `practice mismatch`, `not run` (the agent reported none), or
 `-` when the loop had nothing to compare them with.
@@ -330,24 +338,29 @@ existed, the example run's among them, have one cell fewer and are never measure
 `event`, `against` and `confirmation` came last, for the split between exploration and
 confirmation (`docs/adr/0005`). `event` says what the row records: `start` for the
 baseline's row, `explore` for a turn's, `advance` for an advance's. `against` names the turn
-of the model the row's model was measured against: on a turn's row, the champion's, whose
-practice MAE is in `practice_against` (called `practice_champion` before). `confirmation`
+of the model the row's model was measured against: on a turn's row, the challenger's it
+started from (the champion's, before issue #60), whose practice MAE is in
+`practice_against` (called `practice_champion` before). Following `against` back through
+exploration rows rebuilds a challenger's lineage to the champion. `confirmation`
 is `-` until the loop has confirmations. Rows written before these columns read `-` in all
 three, and count toward the try count as they always did.
 
     verdict              when                                                        a try?
     KEPT                 judged, and reached the confidence level                    yes
     thrown away          judged, and didn't reach it                                 yes
-    dropped on practice  not submitted, or practice win share under SUBMIT_PCT       no
-    no change            model.py is identical to the champion                       no
+    new challenger       practice win share at or above challenge_pct                no
+    dropped on practice  practice win share under challenge_pct                      no
+    no change            model.py is identical to the challenger                     no
     crashed              model.py failed in the loop's practice run or the judge's   no
     invalid reply        no valid structured reply; practice is still measured       no
     start                the baseline row                                            no
-    advanced             the as-of date moved; the champion was measured again       no
+    advanced             the as-of date moved; the challenger was measured again     no
 
-Only a try raises the confidence level. An `advanced` row is not a turn either, so it has
-no turn number. The second line on top of the agent's copy gives the try count and the
-confidence level the next idea must reach (see "The keep rule").
+Only a try raises the confidence level, and since issue #60 no turn is one: `KEPT` and
+`thrown away` are on the rows of older turns, until the confirmation (issue #62) judges the
+challenger against the champion. An `advanced` row is not a turn either, so it has no turn
+number. The agent's copy shows no try count and no confidence level, so the judge's numbers
+can't steer the agent (finding 10).
 
 ## What loop_sim.py found (10 batches of 300 ideas each, MWh)
 

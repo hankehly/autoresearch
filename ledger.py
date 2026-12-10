@@ -1,7 +1,9 @@
 """The ledger: the record of one task's research.
 
-It has the baseline's row, one row per turn and one row per advance. Two files in the task's
-folder hold it:
+It has the baseline's row, one row per turn and one row per advance. A turn explores: it
+measures a candidate against the challenger on the practice period, and a candidate that wins
+often enough becomes the new challenger (docs/adr/0005). Two files in the task's folder hold
+it:
 
     state/ledger.tsv    the full ledger: every MAE, validation MAEs included
     agent/ledger.tsv    the agent's ledger: practice numbers, verdicts and lessons, and no
@@ -13,8 +15,8 @@ which is tuning on the judge's period. Practice MAEs are safe to show: the agent
 period.
 
 This file knows the two formats, the verdicts and what each one means, and how to answer the
-questions the loop asks of the ledger: who is the champion, which turn is the newest, what
-the try count is. It never starts the judge and never reads a task's state/as_of.txt, and it
+questions the loop asks of the ledger: who is the champion, who is the challenger, which
+turn number comes next, what the try count is. It never starts the judge and never reads a task's state/as_of.txt, and it
 is handed the path of the ledger it works on. The loop hands it the
 as-of date, the validation period's length and the confidence level as plain values, so everything here
 can be checked from a few rows of text, with no data store and no Docker.
@@ -52,7 +54,7 @@ COLUMNS = [
     # What the row records (docs/adr/0005): START, EXPLORE or ADVANCE, below.
     "event",
     # The turn of the model the row's model was measured against: on a turn's row, the
-    # champion's. "-" on the other rows.
+    # challenger's it started from (before issue #60, the champion's). "-" on the other rows.
     "against",
     # A confirmation's number, shared by its two rows. "-" until the loop confirms.
     "confirmation",
@@ -76,7 +78,8 @@ AGENT_COLUMNS = [
 START = "start"  # the baseline's row, turn 0
 KEPT = "KEPT"  # judged, and it cleared the bar: the new champion
 THROWN_AWAY = "thrown away"  # judged, and it did not clear the bar
-DROPPED = "dropped on practice"  # changed, but not submitted or under the practice threshold
+NEW_CHALLENGER = "new challenger"  # its practice win share reached the task's challenge_pct
+DROPPED = "dropped on practice"  # changed, but its practice win share fell short of challenge_pct
 NO_CHANGE = "no change"  # model.py came back as the champion, or did not come back
 CRASHED = "crashed"  # model.py failed in the loop's practice run or in the judge's run
 INVALID_REPLY = "invalid reply"  # the agent's reply did not fit the schema
@@ -90,19 +93,21 @@ ADVANCE = "advance"  # an advance of the as-of date
 # What each verdict means.
 #   try       the judge compared the idea with the champion on the validation period, so the
 #             row counts towards the try count and the bar rises
-#   champion  the row's model became the champion
-#   turn      the row is a turn, with a turn number
+#   champion    the row's model became the champion
+#   challenger  the row's model became the challenger: the model the next turn starts from
+#   turn        the row is a turn, with a turn number
 # fmt: off
 # (the formatter leaves this table alone: one verdict per line)
 VERDICTS = {
-    START:         {"try": False, "champion": True,  "turn": True},
-    KEPT:          {"try": True,  "champion": True,  "turn": True},
-    THROWN_AWAY:   {"try": True,  "champion": False, "turn": True},
-    DROPPED:       {"try": False, "champion": False, "turn": True},
-    NO_CHANGE:     {"try": False, "champion": False, "turn": True},
-    CRASHED:       {"try": False, "champion": False, "turn": True},
-    INVALID_REPLY: {"try": False, "champion": False, "turn": True},
-    ADVANCED:      {"try": False, "champion": False, "turn": False},
+    START:          {"try": False, "champion": True,  "challenger": True,  "turn": True},
+    KEPT:           {"try": True,  "champion": True,  "challenger": True,  "turn": True},
+    THROWN_AWAY:    {"try": True,  "champion": False, "challenger": False, "turn": True},
+    NEW_CHALLENGER: {"try": False, "champion": False, "challenger": True,  "turn": True},
+    DROPPED:        {"try": False, "champion": False, "challenger": False, "turn": True},
+    NO_CHANGE:      {"try": False, "champion": False, "challenger": False, "turn": True},
+    CRASHED:        {"try": False, "champion": False, "challenger": False, "turn": True},
+    INVALID_REPLY:  {"try": False, "champion": False, "challenger": False, "turn": True},
+    ADVANCED:       {"try": False, "champion": False, "challenger": False, "turn": False},
 }
 # fmt: on
 
@@ -210,8 +215,49 @@ def champion(rows) -> dict[str, str]:
     return champions(rows)[-1]
 
 
+def challenger(rows) -> dict[str, str]:
+    """Find the challenger's row: the model each exploration turn starts from.
+
+    Parameters
+    ----------
+    rows : list[dict[str, str]]
+        The full ledger's rows.
+
+    Returns
+    -------
+    dict[str, str]
+        The newest row whose verdict makes a challenger: a `new challenger`, a kept idea or
+        the baseline. In a ledger that has explored nothing, that is the champion's row.
+    """
+    return [row for row in rows if VERDICTS[row["verdict"]]["challenger"]][-1]
+
+
+def lineage(rows, turn) -> list[str]:
+    """Follow `against` back from a turn, through the exploration turns it was built from.
+
+    Parameters
+    ----------
+    rows : list[dict[str, str]]
+        The full ledger's rows.
+    turn : str
+        The turn to start from, such as the challenger's.
+
+    Returns
+    -------
+    list[str]
+        Turn numbers, newest first: the turn, the challenger it started from, that one's,
+        and so on, ending with the first turn that is no exploration, such as the baseline
+        or a kept idea.
+    """
+    explored = {row["turn"]: row for row in rows if row["event"] == EXPLORE}
+    found = [turn]
+    while found[-1] in explored:
+        found.append(explored[found[-1]]["against"])
+    return found
+
+
 def last_turn(rows) -> int:
-    """Find the newest turn.
+    """Find the highest turn number: the next turn is numbered one more.
 
     Parameters
     ----------
@@ -221,9 +267,11 @@ def last_turn(rows) -> int:
     Returns
     -------
     int
-        Its number. An advance is not a turn, so its row has no number and is skipped.
+        The number. An advance is not a turn, so its row has no number and is skipped. The
+        highest, not the newest row's: a confirmation's rows will reuse their challenger's
+        number (docs/adr/0005).
     """
-    return [int(row["turn"]) for row in rows if VERDICTS[row["verdict"]]["turn"]][-1]
+    return max(int(row["turn"]) for row in rows if VERDICTS[row["verdict"]]["turn"])
 
 
 def start_as_of(rows) -> str:
@@ -319,43 +367,36 @@ def try_count(rows, as_of, validation_months) -> float:
     return faded_count(months_since, validation_months)
 
 
-def agent_copy(rows, try_count, bar_pct, submit_pct, unit) -> str:
+def agent_copy(rows, challenge_pct, unit) -> str:
     """Write out the agent's ledger from the full ledger's rows.
 
     It holds practice numbers, verdicts and lessons, and no number measured on the validation
-    period. The three comment lines on top say what the agent is up against: the champion,
-    the confidence level the next idea must reach, and the practice win share an idea needs
-    before it is judged.
+    period. The two comment lines on top say what the agent is up against: the challenger,
+    and the practice win share a candidate needs to replace it. Neither names the try count
+    or the confidence level, so the judge's numbers can't steer the agent (docs/adr/0005).
 
     Parameters
     ----------
     rows : list[dict[str, str]]
         The full ledger's rows.
-    try_count : float
-        The try count under the current as-of date.
-    bar_pct : float
-        The confidence level the next idea must reach, in %: the win share it needs over the
-        judge's bootstrap resamples. The judge works it out from the try count plus one.
-    submit_pct : float
-        The win share over the practice bootstrap resamples an idea needs before it is
-        judged, in %.
+    challenge_pct : float
+        The win share over the practice bootstrap resamples a candidate needs to replace
+        the challenger, in %: the task's setting.
     unit : str
-        The unit of the task's MAE, from its settings: the champion's MAE is given in it.
+        The unit of the task's MAE, from its settings: the challenger's MAE is given in it.
 
     Returns
     -------
     str
-        The text of the agent's ledger: three comment lines, a header line and one line per row.
+        The text of the agent's ledger: two comment lines, a header line and one line per row.
     """
-    # the champion's newest practice MAE: after an advance, the one in the advance's row
-    measured = [
-        row for row in rows if VERDICTS[row["verdict"]]["champion"] or row["verdict"] == ADVANCED
-    ][-1]
+    own = challenger(rows)
+    # the challenger's newest practice MAE: after an advance, the one in the advance's row
+    later = rows[next(i for i, row in enumerate(rows) if row is own) :]
+    measured = [row for row in later if row is own or row["verdict"] == ADVANCED][-1]
     lines = [
-        f"# Champion: turn {champion(rows)['turn']}, practice MAE {measured['practice']} {unit}",
-        f"# Try count: {try_count:.2f}. Confidence level for the next idea: a win share of {bar_pct}%"
-        " over the judge's bootstrap resamples.",
-        f"# To be judged, an idea needs a win share of at least {submit_pct}%"
+        f"# Challenger: turn {own['turn']}, practice MAE {measured['practice']} {unit}",
+        f"# To replace the challenger, a candidate needs a win share of at least {challenge_pct}%"
         " over the practice bootstrap resamples.",
         "\t".join(AGENT_COLUMNS),
     ]

@@ -241,7 +241,7 @@ def models(tmp_path_factory) -> dict[str, Path]:
     return {name: folder / f"{name}.py" for name in CODES}
 
 
-def practice_py(task, work, champion, model) -> subprocess.CompletedProcess:
+def practice_py(task, work, challenger, model) -> subprocess.CompletedProcess:
     """Run practice.py in an agent sandbox, as the agent would, on two of the models above.
 
     Parameters
@@ -251,8 +251,8 @@ def practice_py(task, work, champion, model) -> subprocess.CompletedProcess:
     work : Path
         An empty folder, which becomes the sandbox's workspace. It gets practice.py and the
         settings.json the loop writes for the task, as a turn's workspace does.
-    champion : str
-        The name of the model saved as champion.py.
+    challenger : str
+        The name of the model saved as challenger.py, the model a candidate is measured against.
     model : str
         The name of the model saved as model.py.
 
@@ -264,7 +264,7 @@ def practice_py(task, work, champion, model) -> subprocess.CompletedProcess:
     work.chmod(0o755)  # so the sandbox's user may read it on Linux too (see tests/test_loop.py)
     shutil.copy(ROOT / "agent" / "practice.py", work / "practice.py")
     loop.write_settings(task, work)
-    (work / "champion.py").write_text(code(champion))
+    (work / "challenger.py").write_text(code(challenger))
     (work / "model.py").write_text(code(model))
     # fmt: off
     return subprocess.run(
@@ -272,7 +272,7 @@ def practice_py(task, work, champion, model) -> subprocess.CompletedProcess:
             "docker", "run", "--rm", "--pull", "never", "--network", "none",
             "-v", f"{work}:/work",
             *store.mounts(task.store, loop.agent_months(task, "2025-12")),
-            "autoresearch-agent-sandbox", "python", "practice.py", "champion.py", "model.py",
+            "autoresearch-agent-sandbox", "python", "practice.py", "challenger.py", "model.py",
         ],
         capture_output=True,
         text=True,
@@ -337,7 +337,7 @@ def test_practice_py_prints_the_towns_numbers_for_the_town_under_another_target_
     renamed, tmp_path
 ):
     printed = practice_py(renamed, tmp_path, "baseline", "regression")
-    assert numbers(printed) == {"champion_mae": 5.656, "model_mae": 3.036, "wins_pct": 100.0}
+    assert numbers(printed) == {"challenger_mae": 5.656, "model_mae": 3.036, "wins_pct": 100.0}
 
 
 def test_practice_py_says_its_scores_are_in_the_tasks_unit(renamed, tmp_path):
@@ -351,7 +351,7 @@ def test_practice_py_says_its_scores_are_in_the_tasks_unit(renamed, tmp_path):
 
 @pytest.fixture(scope="module")
 def started(renamed) -> dict[str, str]:
-    """Start the renamed task's research from its baseline, as `loop.py run` does first, then
+    """Start the renamed task's research from its baseline, as `loop.py explore` does first, then
     score the holdout period, as `loop.py holdout` does.
 
     Parameters
@@ -374,8 +374,8 @@ def started(renamed) -> dict[str, str]:
     return printed | {"agent_ledger": renamed.agent_ledger.read_text()}
 
 
-def test_the_agent_ledger_gives_the_champions_practice_score_in_the_tasks_unit(started):
-    assert started["agent_ledger"].splitlines()[0] == "# Champion: turn 0, practice MAE 5.656 GWh"
+def test_the_agent_ledger_gives_the_challengers_practice_score_in_the_tasks_unit(started):
+    assert started["agent_ledger"].splitlines()[0] == "# Challenger: turn 0, practice MAE 5.656 GWh"
 
 
 def test_the_loop_prints_its_scores_in_the_tasks_unit(started):
@@ -399,12 +399,12 @@ def misnamed(make_task) -> loop.Task:
 @pytest.mark.parametrize(
     "command",
     [
-        ["loop.py", "run"],
+        ["loop.py", "explore"],
         ["loop.py", "advance"],
         ["loop.py", "holdout"],
         ["judge/judge.py", "periods", "--as-of", "2025-12"],
     ],
-    ids=["run", "advance", "holdout", "the judge"],
+    ids=["explore", "advance", "holdout", "the judge"],
 )
 def test_a_target_the_store_has_no_column_for_stops_a_command_with_one_line(misnamed, command):
     stopped = subprocess.run(
@@ -437,11 +437,9 @@ def test_the_brief_gives_the_agent_the_tasks_period_lengths_and_unit(longer):
     for words in (
         "(the newest 6 months of your data)",
         "error, in GWh) and the win share",
-        "one month at a time over the 18 months",
+        "on the 18 months after your data ends",
         "The score is the MAE, mean absolute error, in GWh",
-        "resamples of the judge's 78 weeks",  # 2024-04 to 2025-09 is 548 days: 78 whole weeks
-        "counts 1/18 less for each",
-        "nothing once all 18 months are new",
+        "of their 78 weeks",  # 2024-04 to 2025-09 is 548 days: 78 whole weeks
     ):
         assert words in brief
 
@@ -455,7 +453,7 @@ def test_the_judge_and_practice_py_print_the_same_numbers_under_settings_other_t
     judged = judge_says(longer, "practice", regression, yesterday, "--as-of", "2025-12")
     assert 0 < judged["win_pct"] < 100, judged  # a close call, so the re-deals decide it
     assert printed == {
-        "champion_mae": judged["champion_mae"],
+        "challenger_mae": judged["champion_mae"],
         "model_mae": judged["candidate_mae"],
         "wins_pct": judged["win_pct"],
     }
@@ -514,14 +512,16 @@ def lengths_changed(make_task) -> loop.Task:
 
 @pytest.fixture(scope="module")
 def refused(lengths_changed) -> dict[str, subprocess.CompletedProcess]:
-    """Run, advance and score the holdout period of that task.
+    """Explore, advance and score the holdout period of that task.
 
     Returns
     -------
     dict[str, subprocess.CompletedProcess]
         Each command's finished run, by the command's name.
     """
-    return {command: loop_py(lengths_changed, command) for command in ("run", "advance", "holdout")}
+    return {
+        command: loop_py(lengths_changed, command) for command in ("explore", "advance", "holdout")
+    }
 
 
 @pytest.fixture(scope="module")
@@ -541,7 +541,7 @@ def started_again(refused, lengths_changed) -> subprocess.CompletedProcess:
     return loop_py(lengths_changed, "holdout")
 
 
-@pytest.mark.parametrize("command", ["run", "advance", "holdout"])
+@pytest.mark.parametrize("command", ["explore", "advance", "holdout"])
 def test_a_command_refuses_lengths_other_than_the_ledger_was_started_under_and_names_reset(
     refused, lengths_changed, command
 ):
@@ -714,7 +714,7 @@ def test_under_a_lag_of_2_practice_py_follows_the_same_rule_for_predict_and_for_
         "practice",
         lambda answers, days: [answers[d.replace(day=1) - 2 * DAY] for d in days],
     )
-    assert (printed.get("champion_mae"), printed.get("model_mae")) == (
+    assert (printed.get("challenger_mae"), printed.get("model_mae")) == (
         two_days_before,
         two_days_before_the_month,
     ), printed
@@ -729,7 +729,7 @@ def test_under_a_lag_of_2_practice_py_follows_the_rule_on_the_first_day_of_its_p
         "practice",
         lambda answers, days: [answers[days[0] - 2 * DAY]] + [0.0] * (len(days) - 1),
     )
-    assert printed.get("champion_mae") == allowed, printed
+    assert printed.get("challenger_mae") == allowed, printed
 
 
 def test_the_judge_and_practice_py_print_the_same_numbers_under_a_lag_of_2(
@@ -740,7 +740,7 @@ def test_the_judge_and_practice_py_print_the_same_numbers_under_a_lag_of_2(
     judged = judge_says(lagged, "practice", regression, yesterday, "--as-of", "2025-12")
     assert 0 < judged["win_pct"] < 100, judged  # a close call, so the re-deals decide it
     assert printed == {
-        "champion_mae": judged["champion_mae"],
+        "challenger_mae": judged["champion_mae"],
         "model_mae": judged["candidate_mae"],
         "wins_pct": judged["win_pct"],
     }
@@ -788,7 +788,7 @@ def test_a_sandbox_that_starts_with_no_month_is_sent_the_days_its_model_knows(
     )
     assert (judged.get("champion_mae"), judged.get("candidate_mae")) == (size, newest), judged
     printed = numbers(practice_py(task, tmp_path, "size", "newest"))
-    assert (printed.get("champion_mae"), printed.get("model_mae")) == (size, newest), printed
+    assert (printed.get("challenger_mae"), printed.get("model_mae")) == (size, newest), printed
 
 
 @pytest.fixture(scope="module")
