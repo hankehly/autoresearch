@@ -11,8 +11,10 @@
   predicted day the model's history ends. Changing it changes only what `practice.py` prints.
 - `ledger.tsv`: every turn so far. Its numbers are practice numbers: after each turn the
   loop measures the idea against the champion itself, the way `practice.py` does
-  (`practice_champion`, `practice`, `practice_wins`). From the judge's period it shows the
-  verdict and nothing else:
+  (`practice_against`, `practice`, `practice_wins`), and `against` names the turn of the
+  champion it was measured against. `event` says what a row records: `start` for the
+  baseline, `explore` for a turn, `advance` for an advance. From the judge's period it shows
+  the verdict and nothing else:
   - `KEPT`: judged, and its win share reached the confidence level. It became the champion.
   - `thrown away`: judged, and its win share fell short of the confidence level.
   - `dropped on practice`: never judged, because the agent didn't submit it or its win share

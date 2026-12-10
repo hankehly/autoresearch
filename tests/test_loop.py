@@ -696,7 +696,7 @@ def cells(row, *names) -> list[str]:
     return [row[name] for name in names]
 
 
-PRACTICE = ("practice_champion", "practice", "practice_wins")
+PRACTICE = ("practice_against", "practice", "practice_wins")
 VALIDATION = ("val_mae", "win_pct", "bar_pct")
 # The second comment line of the agent's copy gives the try count, and the bar that follows from it.
 ONE_TRY = "Try count: 1.00. Confidence level for the next idea: a win share of 97.5%"
@@ -706,14 +706,14 @@ TWO_TRIES = "Try count: 2.00. Confidence level for the next idea: a win share of
 # --- The two ledgers, after loop.start() --------------------------------------------------
 
 
-def test_start_the_full_ledger_has_the_columns_issue_1_lists_issue_4s_as_of_and_issue_32s_margin(
+def test_start_the_full_ledger_has_the_columns_issue_1_lists_issue_4s_as_of_32s_margin_and_58s_three(
     started,
 ):
     assert list(started.row) == [
         "turn",
         "as_of",
         "idea",
-        "practice_champion",
+        "practice_against",
         "practice",
         "practice_wins",
         "val_mae",
@@ -723,7 +723,14 @@ def test_start_the_full_ledger_has_the_columns_issue_1_lists_issue_4s_as_of_and_
         "lesson",
         "reply_check",
         "margin",
+        "event",
+        "against",
+        "confirmation",
     ]
+
+
+def test_start_the_baselines_row_is_the_start_event_measured_against_nothing(started):
+    assert cells(started.row, "event", "against", "confirmation") == ["start", "-", "-"]
 
 
 def test_start_the_baseline_row_has_its_as_of_date_its_practice_score_and_its_validation_score(
@@ -750,9 +757,11 @@ def test_start_the_agents_copy_has_three_comment_lines(started):
 def test_start_the_agents_copy_has_no_validation_column(started):
     assert started.agent_ledger[3].split("\t") == [
         "turn",
+        "event",
         "as_of",
         "idea",
-        "practice_champion",
+        "against",
+        "practice_against",
         "practice",
         "practice_wins",
         "verdict",
@@ -763,8 +772,10 @@ def test_start_the_agents_copy_has_no_validation_column(started):
 def test_start_the_agents_copy_has_the_baseline_row_without_its_validation_score(started):
     assert started.agent_ledger[4].split("\t") == [
         "0",
+        "start",
         "2025-12",
         "baseline: average of the last 7 days",
+        "-",
         "-",
         "5.656",
         "-",
@@ -1101,12 +1112,37 @@ def test_no_margin_of_error_reaches_a_later_turns_workspace(turns):
 
 
 def test_after_14_turns_the_agents_copy_has_one_row_per_turn_with_the_verdicts(turns):
-    verdicts = [line.split("\t")[6] for line in turns[14].agent_ledger[4:]]
+    verdict = ledger.AGENT_COLUMNS.index("verdict")
+    verdicts = [line.split("\t")[verdict] for line in turns[14].agent_ledger[4:]]
     assert verdicts == (
         ["start", "KEPT", "dropped on practice"]
         + ["invalid reply"] * 6
         + ["no change", "crashed", "crashed", "thrown away", "no change", "dropped on practice"]
     )
+
+
+def test_every_turns_row_is_an_exploration_measured_against_the_champion_of_its_day(turns):
+    # turn 1 started from the baseline, turn 0. It was kept, so every later turn started from it
+    assert {number: cells(turn.row, "event", "against") for number, turn in turns.items()} == {
+        1: ["explore", "0"],
+        **{number: ["explore", "1"] for number in range(2, 15)},
+    }
+
+
+def test_no_row_is_a_confirmation_yet(turns):
+    assert [turn.row["confirmation"] for turn in turns.values()] == ["-"] * 14
+
+
+def test_the_agents_copy_shows_each_rows_event_and_against_too(turns):
+    rows = [
+        dict(zip(ledger.AGENT_COLUMNS, line.split("\t"), strict=True))
+        for line in turns[14].agent_ledger[4:7]
+    ]
+    assert [cells(row, "turn", "event", "against") for row in rows] == [
+        ["0", "start", "-"],
+        ["1", "explore", "0"],
+        ["2", "explore", "1"],
+    ]
 
 
 def test_after_14_turns_the_ledger_the_agent_reads_is_that_copy_not_the_full_ledger(turns):
