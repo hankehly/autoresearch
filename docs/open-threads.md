@@ -55,6 +55,28 @@ What is undecided or unproven. The findings cited by number are in `docs/finding
 - Port the judge to the real load-forecasting data. For racing, score by log loss against the
   market's odds rather than by ROI.
 - Nothing stops an advance during a batch; add a guard only if it goes wrong.
+- Exploration and confirmation (issues #50 to #53, designed 2026-12-10): an exploration
+  turn replaces the model it started from when its practice win share against that model
+  reaches 90%. 90% is a starting point, not a decision. Compare 50%, 70%, 80%, 90% and 95%
+  in long simulated batches on the town before settling it.
+- Not built (ADR 0005), because confirmation is started by hand and neither failure has
+  been seen: refusing a challenger that is nearly, not exactly, the same as one already
+  judged on the same validation months, and refusing confirmations that test a thrown-away
+  challenger with one piece removed at a time. Add them if either happens.
+- `reset` deletes the ledger, and with it every try: the record of how often the validation
+  period has been exposed. That breaks ADR 0005's rule that exposure is never erased, and it
+  has already happened once. The TEPCO task was reset on 2026-12-10, and its saved ledger
+  (`scratch/2026-12-10-tepco-record-before-reset/`) holds 14 tries, 12 of them under the
+  as-of date 2025-11, which is its as-of date again. Undecided: whether `reset` should add a
+  row instead of deleting the ledger, which would fix the period lengths for a task's whole
+  life and need tries to fade whichever way the as-of date moves, and whether to put TEPCO's
+  record back before its next batch.
+- The confirmation's confidence level, 1 - 5% / (try count + 1) with tries fading after an
+  advance, is provisional. Whether it still holds when the same validation data is reused
+  adaptively without end is an open research question (ADR 0005).
+- The 60-line limit on `model.py` was removed (ADR 0005); the brief still prefers the
+  simpler of two models that score about the same. Stronger controls on a model's
+  complexity are not designed.
 - `tasks/town/scripts/loop_sim.py`'s robot submits every idea that looks better on its practice period:
   it has no `SUBMIT_PCT`. So about 200 of its 300 ideas are judged, far more than the real
   loop would judge, and its try counts run higher than a real ledger's will.
