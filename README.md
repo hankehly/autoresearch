@@ -300,9 +300,11 @@ the host. The agent's copy, `agent/ledger.tsv` in the same folder, is rewritten 
 every turn without the validation columns
 (`ledger.py` holds both formats, and one table of the verdicts and what each one means):
 
-    full ledger    turn, as_of, idea, practice_champion, practice, practice_wins,
-                   val_mae, win_pct, bar_pct, verdict, lesson, reply_check, margin
-    agent's copy   turn, as_of, idea, practice_champion, practice, practice_wins, verdict, lesson
+    full ledger    turn, as_of, idea, practice_against, practice, practice_wins,
+                   val_mae, win_pct, bar_pct, verdict, lesson, reply_check, margin,
+                   event, against, confirmation
+    agent's copy   turn, event, as_of, idea, against, practice_against, practice,
+                   practice_wins, verdict, lesson
 
 The agent sees practice numbers, which come from months it already has, and the judge's
 verdict. If it also saw validation MAEs, it could use them to pick and combine the ideas
@@ -322,9 +324,16 @@ numbers match the loop's: `ok`, `practice mismatch`, `not run` (the agent report
 `-` when the loop had nothing to compare them with.
 
 `margin` is the margin of error of a judged idea's MAE change (see "The keep rule"). It is
-measured on the validation period, so it is not in the agent's copy. It is the last column
-because it is the newest: rows written before it existed, the example run's among them, have
-one cell fewer and are never measured again.
+measured on the validation period, so it is not in the agent's copy. Rows written before it
+existed, the example run's among them, have one cell fewer and are never measured again.
+
+`event`, `against` and `confirmation` came last, for the split between exploration and
+confirmation (`docs/adr/0005`). `event` says what the row records: `start` for the
+baseline's row, `explore` for a turn's, `advance` for an advance's. `against` names the turn
+of the model the row's model was measured against: on a turn's row, the champion's, whose
+practice MAE is in `practice_against` (called `practice_champion` before). `confirmation`
+is `-` until the loop has confirmations. Rows written before these columns read `-` in all
+three, and count toward the try count as they always did.
 
     verdict              when                                                        a try?
     KEPT                 judged, and reached the confidence level                    yes

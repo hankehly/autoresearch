@@ -27,6 +27,11 @@ def row(turn, verdict, as_of="2025-12", **cells) -> dict[str, str]:
     return {column: str(given.get(column, "-")) for column in ledger.COLUMNS}
 
 
+def cells(row, *names) -> list[str]:
+    """The cells of a row with these column names, in this order."""
+    return [row[name] for name in names]
+
+
 # --- The verdicts, and what each one means ----------------------------------------------
 
 
@@ -155,12 +160,14 @@ def test_months_between_counts_across_a_year_end(earlier, later, months):
 
 # The baseline, a kept idea, an idea thrown away, an advance, then an idea dropped on practice.
 FIVE_ROWS = [
-    row(0, "start", practice="5.656", val_mae="5.782"),
+    row(0, "start", practice="5.656", val_mae="5.782", event="start"),
     row(
         1,
         "KEPT",
+        event="explore",
+        against="0",
         idea="weekday levels",
-        practice_champion="5.656",
+        practice_against="5.656",
         practice="3.036",
         practice_wins="100.0",
         val_mae="2.915",
@@ -173,8 +180,10 @@ FIVE_ROWS = [
     row(
         2,
         "thrown away",
+        event="explore",
+        against="1",
         idea="yesterday's temperature",
-        practice_champion="3.036",
+        practice_against="3.036",
         practice="3.011",
         practice_wins="93.2",
         val_mae="2.893",
@@ -184,13 +193,15 @@ FIVE_ROWS = [
         lesson="a small gain",
         reply_check="ok",
     ),
-    row("-", "advanced", as_of="2026-06", practice="2.97", val_mae="2.768"),
+    row("-", "advanced", as_of="2026-06", practice="2.97", val_mae="2.768", event="advance"),
     row(
         3,
         "dropped on practice",
         as_of="2026-06",
+        event="explore",
+        against="1",
         idea="a linear trend",
-        practice_champion="2.97",
+        practice_against="2.97",
         practice="2.99",
         practice_wins="31.4",
         lesson="no trend here",
@@ -229,10 +240,38 @@ def test_the_research_started_under_the_as_of_date_in_the_baselines_row():
 
 def test_add_gives_a_new_ledger_its_header_line_and_its_first_row_together(tmp_path):
     path = tmp_path / "ledger.tsv"
-    ledger.add(path, 0, "2025-12", "baseline", "start", practice=5.656, val_mae=5.782)
+    ledger.add(
+        path, 0, "2025-12", "baseline", "start", practice=5.656, val_mae=5.782, event="start"
+    )
     assert path.read_text().splitlines() == [
         "\t".join(ledger.COLUMNS),
-        "0\t2025-12\tbaseline\t-\t5.656\t-\t5.782\t-\t-\tstart\t-\t-\t-",
+        "0\t2025-12\tbaseline\t-\t5.656\t-\t5.782\t-\t-\tstart\t-\t-\t-\tstart\t-\t-",
+    ]
+
+
+def test_a_new_ledgers_header_line_keeps_the_old_positions_and_ends_with_the_three_new_columns(
+    tmp_path,
+):
+    # practice_against is where practice_champion was (issue #58)
+    path = tmp_path / "ledger.tsv"
+    ledger.add(path, 0, "2025-12", "baseline", "start")
+    assert path.read_text().splitlines()[0].split("\t") == [
+        "turn",
+        "as_of",
+        "idea",
+        "practice_against",
+        "practice",
+        "practice_wins",
+        "val_mae",
+        "win_pct",
+        "bar_pct",
+        "verdict",
+        "lesson",
+        "reply_check",
+        "margin",
+        "event",
+        "against",
+        "confirmation",
     ]
 
 
@@ -274,8 +313,9 @@ def test_add_stops_on_a_verdict_that_is_not_in_the_table_and_writes_nothing(tmp_
 # no old row has to be written again.
 
 
-def test_the_margin_of_error_is_the_full_ledgers_last_column_and_not_in_the_agents():
-    assert ledger.COLUMNS[-1] == "margin"
+def test_the_margin_of_error_follows_reply_check_and_is_not_in_the_agents_ledger():
+    # it was the last column until issue #58 added three after it
+    assert ledger.COLUMNS[ledger.COLUMNS.index("reply_check") + 1] == "margin"
     assert "margin" not in ledger.AGENT_COLUMNS
 
 
@@ -320,7 +360,7 @@ def test_a_row_written_before_the_margin_column_reads_with_an_empty_margin(old_l
         1,
         "KEPT",
         idea="weekday levels",
-        practice_champion="5.656",
+        practice_against="5.656",
         practice="3.036",
         practice_wins="100.0",
         val_mae="2.915",
@@ -335,7 +375,7 @@ def test_a_new_row_in_an_old_ledger_leaves_the_old_rows_as_they_were_written(old
     ledger.add(old_ledger, 2, "2025-12", "an idea", "thrown away", val_mae=2.893, margin=0.087)
     lines = old_ledger.read_text().splitlines()
     assert lines[1:3] == OLD_LEDGER[1:]  # not one character of an old row has changed
-    assert lines[3].split("\t")[-1] == "0.087"
+    assert ledger.read(old_ledger)[2]["margin"] == "0.087"
     assert len(lines) == 4
 
 
@@ -344,6 +384,75 @@ def test_a_new_row_in_an_old_ledger_brings_the_header_line_up_to_date(old_ledger
     ledger.add(old_ledger, 2, "2025-12", "an idea", "thrown away", margin=0.087)
     assert old_ledger.read_text().splitlines()[0] == "\t".join(ledger.COLUMNS)
     assert [row["margin"] for row in ledger.read(old_ledger)] == ["-", "-", "0.087"]
+
+
+# --- The event, against and confirmation columns (issue #58) -------------------------------
+# A full ledger as the loop wrote it before them: its practice_against was then called
+# practice_champion. The baseline, a kept idea, an idea thrown away, an advance.
+LEDGER_BEFORE_58 = [
+    "turn\tas_of\tidea\tpractice_champion\tpractice\tpractice_wins\tval_mae\twin_pct\tbar_pct\tverdict\tlesson\treply_check\tmargin",
+    "0\t2025-12\tbaseline\t-\t5.656\t-\t5.782\t-\t-\tstart\t-\t-\t-",
+    "1\t2025-12\tweekday levels\t5.656\t3.036\t100.0\t2.915\t100.0\t95.0\tKEPT\tweekdays matter\tok\t0.249",
+    "2\t2025-12\tyesterday's temperature\t3.036\t3.011\t93.2\t2.893\t67.91\t97.5\tthrown away\ta small gain\tok\t0.087",
+    "-\t2026-06\tadvanced\t-\t2.97\t-\t2.768\t-\t-\tadvanced\t-\t-\t-",
+]
+
+
+@pytest.fixture
+def ledger_before_58(tmp_path) -> Path:
+    """Write LEDGER_BEFORE_58 to a file: a ledger from before the event column.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        pytest's own fixture: a temporary folder.
+
+    Returns
+    -------
+    Path
+        The ledger's file.
+    """
+    path = tmp_path / "ledger.tsv"
+    path.write_text("\n".join(LEDGER_BEFORE_58) + "\n")
+    return path
+
+
+def test_a_row_written_before_the_event_column_reads_a_dash_in_the_three_new_columns(
+    ledger_before_58,
+):
+    rows = ledger.read(ledger_before_58)
+    assert [cells(row, "event", "against", "confirmation") for row in rows] == [["-"] * 3] * 4
+
+
+def test_its_practice_champion_cell_reads_as_practice_against(ledger_before_58):
+    assert [row["practice_against"] for row in ledger.read(ledger_before_58)] == [
+        "-",
+        "5.656",
+        "3.036",
+        "-",
+    ]
+
+
+def test_its_try_count_champion_and_newest_turn_come_out_as_before(ledger_before_58):
+    rows = ledger.read(ledger_before_58)
+    # two tries judged under 2025-12, six months back from 2026-06: 2 x 6/12
+    assert ledger.try_count(rows, "2026-06", 12) == 1.0
+    assert ledger.champion(rows)["turn"] == "1"
+    assert ledger.last_turn(rows) == 2
+
+
+def test_a_new_row_in_a_ledger_from_before_the_event_column_leaves_its_rows_as_written(
+    ledger_before_58,
+):
+    ledger.add(ledger_before_58, 3, "2026-06", "an idea", "no change", event="explore", against=1)
+    lines = ledger_before_58.read_text().splitlines()
+    assert lines[1:5] == LEDGER_BEFORE_58[1:]  # not one character of an old row has changed
+    assert lines[0].split("\t")[-3:] == ["event", "against", "confirmation"]
+    assert cells(ledger.read(ledger_before_58)[4], "event", "against", "confirmation") == [
+        "explore",
+        "1",
+        "-",
+    ]
 
 
 # --- The agent's ledger -----------------------------------------------------------------
@@ -379,9 +488,11 @@ def test_an_idea_kept_after_an_advance_brings_its_own_practice_score():
 def test_the_agents_copy_has_no_validation_column():
     assert AGENTS_COPY[3].split("\t") == [
         "turn",
+        "event",
         "as_of",
         "idea",
-        "practice_champion",
+        "against",
+        "practice_against",
         "practice",
         "practice_wins",
         "verdict",
@@ -400,23 +511,38 @@ def test_the_agents_copy_holds_no_number_from_the_validation_period():
 
 def test_the_agents_copy_has_one_row_per_ledger_row_with_practice_numbers_and_the_verdict():
     assert [line.split("\t") for line in AGENTS_COPY[4:]] == [
-        ["0", "2025-12", "-", "-", "5.656", "-", "start", "-"],
-        ["1", "2025-12", "weekday levels", "5.656", "3.036", "100.0", "KEPT", "weekdays matter"],
+        ["0", "start", "2025-12", "-", "-", "-", "5.656", "-", "start", "-"],
+        [
+            "1",
+            "explore",
+            "2025-12",
+            "weekday levels",
+            "0",
+            "5.656",
+            "3.036",
+            "100.0",
+            "KEPT",
+            "weekdays matter",
+        ],
         [
             "2",
+            "explore",
             "2025-12",
             "yesterday's temperature",
+            "1",
             "3.036",
             "3.011",
             "93.2",
             "thrown away",
             "a small gain",
         ],
-        ["-", "2026-06", "-", "-", "2.97", "-", "advanced", "-"],
+        ["-", "advance", "2026-06", "-", "-", "-", "2.97", "-", "advanced", "-"],
         [
             "3",
+            "explore",
             "2026-06",
             "a linear trend",
+            "1",
             "2.97",
             "2.99",
             "31.4",

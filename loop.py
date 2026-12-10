@@ -689,7 +689,7 @@ def log(task, turn, as_of, idea, verdict, judge=judge, **cells) -> None:
     row = ledger.add(task.ledger, turn, as_of, idea, verdict, **cells)
     unit = task.settings["unit"]
     print(
-        f"turn {turn}: {row['idea']} | practice MAE {row['practice_champion']} -> {row['practice']} {unit},"
+        f"turn {turn}: {row['idea']} | practice MAE {row['practice_against']} -> {row['practice']} {unit},"
         f" win share {row['practice_wins']}% | validation MAE {row['val_mae']} {unit},"
         f" win share {row['win_pct']}% (confidence level {row['bar_pct']}%) | {verdict}",
         flush=True,
@@ -762,6 +762,7 @@ def start(task, judge) -> None:
         ledger.START,
         judge,
         practice=practice,
+        event=ledger.START,
     )
 
 
@@ -790,6 +791,7 @@ def turn(task, t, agent, judge) -> None:
     # 1. put the agent's files in a fresh, empty workspace (a new temp folder): the same five
     #    for every task, and nothing else of the task
     champion = task.champion
+    against = ledger.champion(ledger.read(task.ledger))["turn"]  # the champion's turn number
     work = Path(tempfile.mkdtemp(prefix=f"agent-turn{t}-"))
     shutil.copy(AGENT_FOLDER / "practice.py", work / "practice.py")  # the same for every task
     write_settings(task, work)  # the settings practice.py needs, as values
@@ -821,10 +823,11 @@ def turn(task, t, agent, judge) -> None:
         measured = judge(task, "practice", champion, candidate, "--as-of", as_of)
         if "error" in measured:
             measured, crashed = None, True
-    row = {}  # the row's cells so far
+    # the row's cells so far. Every verdict's row is an exploration measured against the champion
+    row = {"event": ledger.EXPLORE, "against": against}
     if measured:
-        row = {
-            "practice_champion": measured["champion_mae"],
+        row |= {
+            "practice_against": measured["champion_mae"],
             "practice": measured["candidate_mae"],
             "practice_wins": measured["win_pct"],
         }
@@ -965,6 +968,7 @@ def advance(task, judge, to=None) -> None:
             ledger.ADVANCED,
             judge,
             practice=practice,
+            event=ledger.ADVANCE,
         )
     except BaseException:  # the champion can't be measured, a timeout or Ctrl-C
         # put the three files back as they were. Cut short while measuring, there are none to put back
