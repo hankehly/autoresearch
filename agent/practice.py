@@ -71,7 +71,7 @@ def daily_misses(model_file, data, target, practice_months, reveal_lag) -> np.nd
     Parameters
     ----------
     model_file : str
-        The model's file in this folder, such as champion.py.
+        The model's file in this folder, such as challenger.py.
     data : pd.DataFrame
         Every day at /data, oldest first: what read_data() returns.
     target : str

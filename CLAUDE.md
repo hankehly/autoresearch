@@ -118,8 +118,9 @@ The lessons are meant to carry over to real problems like these.
 - The brief is two files joined each turn: the task's `agent/program.md`, which must have a
   `{rules}` line, and `agent/rules.md`. Both are filled in with `str.format`: a brace meant
   to reach the agent as text must be doubled (`{{`), and a misspelt name stops the turn.
-- Ruff and pyright skip each task's `agent/model.py` and `state/history/`: the agent writes
-  those. Never format or edit a file in a task's `state/`: it is the record.
+- Ruff and pyright skip each task's `agent/model.py`, `agent/challenger.py` and
+  `state/history/`: the agent writes those. Never format or edit a file in a task's
+  `state/`: it is the record.
 
 ## How Hank likes explanations
 When using math or formulas, give a plain-English interpretation, a small numeric example

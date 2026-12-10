@@ -165,6 +165,14 @@ def test_a_command_given_a_missing_misspelt_or_impossible_setting_stops_with_one
     assert name in stopped.stderr
 
 
+def test_run_is_gone_explore_takes_its_place(tmp_path):
+    # issue #60: exploration is the only kind of turn, and no turn spends a try
+    refused = run("loop.py", "run", "1", "--task", str(tmp_path))
+    assert refused.returncode != 0
+    assert "invalid choice: 'run'" in refused.stderr
+    assert "explore" in refused.stderr  # argparse lists the commands there are
+
+
 def test_build_is_the_one_command_of_the_loop_that_takes_no_task():
     built = run("loop.py", "build")
     assert built.returncode == 0, built.stderr[-300:]
@@ -178,7 +186,7 @@ def test_build_is_the_one_command_of_the_loop_that_takes_no_task():
 # `git show 90dedb9:tests/test_task.py`. This is the SHA-256 of the brief the two make now,
 # with the dates of the as-of date 2025-12 filled in. A change to either file changes it: if
 # the change was meant, put the new number here, which the test's failure prints.
-BRIEF_SHA256 = "34a10086852600bf3909a722b06fb39bbcb84dea184dbb59340e7c02b00d8000"
+BRIEF_SHA256 = "fb67da3c9cbd94d4397d287c355be9bc5e7a71f27eeabc37fcf255c06f76ed31"
 
 
 def test_the_towns_brief_with_the_loops_rules_put_in_is_the_brief_issue_60_wrote(

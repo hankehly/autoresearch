@@ -616,7 +616,7 @@ def check_reply(reported, measured) -> str:
     return "ok"
 
 
-def copy_submission(work, candidate) -> bool:
+def copy_candidate(work, candidate) -> bool:
     """Bring back the agent's model.py, but only if it's a plain file.
 
     A shortcut (symlink) would be followed here on your Mac, so it could point at any file.
@@ -802,7 +802,7 @@ def turn(task, t, agent, judge) -> None:
 
     # 3. bring back model.py, delete the workspace, and save the turn in the task's state/history/
     candidate = task.history / f"turn_{t}.py"
-    if not copy_submission(work, candidate):  # only model.py comes back
+    if not copy_candidate(work, candidate):  # only model.py comes back
         shutil.copy(challenger, candidate)  # no plain model.py: the same as changing nothing
     shutil.rmtree(work)
     # the whole response, not picked fields: a run that fails has "errors" where "result" would be
@@ -938,10 +938,9 @@ def advance(task, judge, to=None) -> None:
     # the three files an advance writes, as they were. Empty until just before the first write
     before = {}
     try:
-        found = periods(task, new, judge)  # the measuring writes nothing,
-        practice = practice_mae(
-            task, task.challenger, new, judge
-        )  # so cut short here, nothing to put back
+        # the measuring writes nothing, so cut short here, there is nothing to put back
+        found = periods(task, new, judge)
+        practice = practice_mae(task, task.challenger, new, judge)
         print(
             f"as-of date {old} -> {new}: "
             + ", ".join(

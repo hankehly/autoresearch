@@ -21,8 +21,8 @@
     as it was.
   - `crashed`: `model.py` failed when the loop ran it.
   - `no change`, `invalid reply`: there was nothing to measure.
-  - `KEPT`, `thrown away`: a person compared a model with the champion on months you never
-    see. `KEPT` made it the champion.
+  - `KEPT`, `thrown away`: the judge compared a model with the champion on months you never
+    see, when a person asked it to. `KEPT` made it the champion.
   - `advanced`: not a turn and not an idea. New months of data arrived, so your data, the
     practice period and the judge's period all moved forward. The row holds the
     challenger's MAE on the new practice period.

@@ -16,10 +16,10 @@ period.
 
 This file knows the two formats, the verdicts and what each one means, and how to answer the
 questions the loop asks of the ledger: who is the champion, who is the challenger, which
-turn number comes next, what the try count is. It never starts the judge and never reads a task's state/as_of.txt, and it
-is handed the path of the ledger it works on. The loop hands it the
-as-of date, the validation period's length and the confidence level as plain values, so everything here
-can be checked from a few rows of text, with no data store and no Docker.
+turn number comes next, what the try count is. It never starts the judge and never reads a
+task's state/as_of.txt, and it is handed the path of the ledger it works on. The loop hands
+it the as-of date, the validation period's length and challenge_pct as plain values, so
+everything here can be checked from a few rows of text, with no data store and no Docker.
 
 Only read() and add() touch a file, and both are given its path. Every other function takes
 the rows that read() returns.
@@ -390,12 +390,13 @@ def agent_copy(rows, challenge_pct, unit) -> str:
     str
         The text of the agent's ledger: two comment lines, a header line and one line per row.
     """
-    own = challenger(rows)
-    # the challenger's newest practice MAE: after an advance, the one in the advance's row
-    later = rows[next(i for i, row in enumerate(rows) if row is own) :]
-    measured = [row for row in later if row is own or row["verdict"] == ADVANCED][-1]
+    # the challenger's newest practice MAE: the one in its own row, or in a later advance's
+    # row, which measured it again. The newest row of either kind holds it
+    measured = [
+        row for row in rows if VERDICTS[row["verdict"]]["challenger"] or row["verdict"] == ADVANCED
+    ][-1]
     lines = [
-        f"# Challenger: turn {own['turn']}, practice MAE {measured['practice']} {unit}",
+        f"# Challenger: turn {challenger(rows)['turn']}, practice MAE {measured['practice']} {unit}",
         f"# To replace the challenger, a candidate needs a win share of at least {challenge_pct}%"
         " over the practice bootstrap resamples.",
         "\t".join(AGENT_COLUMNS),

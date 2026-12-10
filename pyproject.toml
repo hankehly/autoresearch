@@ -32,7 +32,8 @@ dev = [
 # Pyright reads the code without running it and reports a value used as the wrong type: a
 # number treated as a table, something that may be None used as if it never were.
 # Of a task, only its scripts are read: its champion, its challenger and its history are the
-# agent's code (as with ruff, below). The path needs both stars: with `tasks/*/scripts` pyright reads no file.
+# agent's code (as with ruff, below). The path needs both stars: with `tasks/*/scripts`
+# pyright reads no file.
 include = [
     "loop.py", "ledger.py", "store.py", "settings.py", "judge", "agent", "docker",
     "tasks/**/scripts", "tests",
