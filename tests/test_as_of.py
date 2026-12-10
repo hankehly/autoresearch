@@ -407,7 +407,7 @@ def test_the_judge_stops_with_one_line_if_the_store_has_no_month_before_the_prac
 
 # --- A stand-in for the agent, and what the tests read of the task -------------------------
 
-PRACTICE = ("practice_champion", "practice", "practice_wins")
+PRACTICE = ("practice_against", "practice", "practice_wins")
 VALIDATION = ("val_mae", "win_pct", "bar_pct")
 
 
@@ -598,8 +598,8 @@ def test_both_rows_so_far_record_the_as_of_date_they_were_measured_under(turn_1)
 
 
 def test_the_agents_copy_has_the_as_of_column_too(turn_1):
-    assert turn_1["agent_ledger"][3].split("\t")[:2] == ["turn", "as_of"]
-    assert turn_1["agent_ledger"][5].split("\t")[:2] == ["1", "2025-12"]
+    assert turn_1["agent_ledger"][3].split("\t")[:3] == ["turn", "event", "as_of"]
+    assert turn_1["agent_ledger"][5].split("\t")[:3] == ["1", "explore", "2025-12"]
 
 
 def test_the_brief_in_the_workspace_has_its_dates_filled_in(turn_1):
@@ -800,6 +800,11 @@ def test_advance_one_advanced_row_with_no_turn_number_under_the_new_as_of_date(a
     assert len(rows) == 3
 
 
+def test_advance_its_row_is_the_advance_event_measured_against_nothing(advanced_to_2026_06):
+    row = advanced_to_2026_06["rows"][-1]
+    assert cells(row, "event", "against", "confirmation") == ["advance", "-", "-"]
+
+
 def test_advance_the_row_holds_the_champions_scores_on_the_new_practice_and_validation_periods(
     advanced_to_2026_06,
 ):
@@ -830,7 +835,7 @@ def test_agents_copy_the_top_lines_give_the_champions_new_practice_score_and_a_t
 def test_agents_copy_the_advanced_row_shows_the_new_practice_score_and_no_validation_number(
     advanced_to_2026_06,
 ):
-    assert advanced_to_2026_06["agent_ledger"][-1].split("\t")[3:7] == [
+    assert advanced_to_2026_06["agent_ledger"][-1].split("\t")[5:9] == [
         "-",
         "2.97",
         "-",

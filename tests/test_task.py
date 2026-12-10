@@ -247,6 +247,16 @@ STANDARD_TERMS = [
 ]
 
 
+# And the ledger gained the event and against columns, and practice_champion became
+# practice_against (issue #58): the brief names them.
+LEDGER_COLUMNS = [
+    (
+        "  (`practice_against`, `practice`, `practice_wins`), and `against` names the turn of the\n  champion it was measured against. `event` says what a row records: `start` for the\n  baseline, `explore` for a turn, `advance` for an advance. From the judge's period it shows\n  the verdict and nothing else:\n",
+        "  (`practice_champion`, `practice`, `practice_wins`). From the judge's period it shows the\n  verdict and nothing else:\n",
+    ),
+]
+
+
 def test_the_towns_brief_with_the_loops_rules_put_in_is_the_brief_the_agent_always_had(
     task, filled_store
 ):
@@ -255,7 +265,7 @@ def test_the_towns_brief_with_the_loops_rules_put_in_is_the_brief_the_agent_alwa
     assert brief.count(WHAT_A_MODEL_IS_HANDED) == 1
     old = brief.replace(SETTINGS_JSON_BULLET, "")
     old = old.replace(WHAT_A_MODEL_IS_HANDED, WHAT_A_MODEL_WAS_HANDED)
-    for now, before in STANDARD_TERMS:
+    for now, before in LEDGER_COLUMNS + STANDARD_TERMS:
         assert old.count(now) == 1, now
         old = old.replace(now, before)
     assert hashlib.sha256(old.encode()).hexdigest() == OLD_BRIEF_SHA256

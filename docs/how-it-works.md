@@ -66,9 +66,13 @@ cited by number are in `docs/findings.md`.
   number from the validation period. Verdicts: `KEPT` and `thrown away` were judged and count
   as tries; `dropped on practice` (changed, but not submitted or under `SUBMIT_PCT`),
   `no change`, `crashed` and `invalid reply` weren't and don't. `reply_check` in the full ledger says whether the
-  agent's practice numbers matched the loop's. `margin`, the full ledger's last column,
-  is the margin of error of a judged idea's MAE change (below). It is measured on the
-  validation period, so the agent's copy has no such column. A new column goes last, so a
+  agent's practice numbers matched the loop's. `margin` is the margin of error of a judged
+  idea's MAE change (below). It is measured on the validation period, so the agent's copy
+  has no such column. After it come `event` (`start`, `explore` or `advance`: what the row
+  records), `against` (on a turn's row, the champion's turn, whose practice MAE is in
+  `practice_against`, called `practice_champion` before issue #58) and `confirmation` (`-`
+  until the loop confirms, `docs/adr/0005`). The agent's copy shows `event` and `against`
+  but not `confirmation`. A new column goes last, so a
   row written before it existed is a row with one cell fewer, which `read()` gives a `-`.
   The first time a row is added to such a ledger, `add()` brings the header line up to date
   and leaves the old rows as they were written. Every row records the as-of date it was

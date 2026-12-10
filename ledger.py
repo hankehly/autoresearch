@@ -32,7 +32,9 @@ COLUMNS = [
     "turn",
     "as_of",
     "idea",
-    "practice_champion",
+    # the practice MAE of the model named in `against`, the one the row's model was measured
+    # against. It was called practice_champion before issue #58, in the same place
+    "practice_against",
     "practice",
     "practice_wins",
     "val_mae",
@@ -47,13 +49,23 @@ COLUMNS = [
     # goes last: a row written before it existed is then a row with one cell fewer, which
     # read() gives a "-", so no old row is written again.
     "margin",
+    # What the row records (docs/adr/0005): START, EXPLORE or ADVANCE, below.
+    "event",
+    # The turn of the model the row's model was measured against: on a turn's row, the
+    # champion's. "-" on the other rows.
+    "against",
+    # A confirmation's number, shared by its two rows. "-" until the loop confirms.
+    "confirmation",
 ]
-# The agent's ledger: the same rows without the four validation columns and reply_check.
+# The agent's ledger: the same rows without the four validation columns, reply_check and
+# confirmation, in an order that puts what a row records next to its turn.
 AGENT_COLUMNS = [
     "turn",
+    "event",
     "as_of",
     "idea",
-    "practice_champion",
+    "against",
+    "practice_against",
     "practice",
     "practice_wins",
     "verdict",
@@ -69,6 +81,11 @@ NO_CHANGE = "no change"  # model.py came back as the champion, or did not come b
 CRASHED = "crashed"  # model.py failed in the loop's practice run or in the judge's run
 INVALID_REPLY = "invalid reply"  # the agent's reply did not fit the schema
 ADVANCED = "advanced"  # the row an advance adds: the champion, measured again
+
+# The events: what a row records, in its event column. The baseline's row has the event START,
+# the same word as its verdict. A row written before the event column has a "-" there.
+EXPLORE = "explore"  # a turn: the agent explored an idea
+ADVANCE = "advance"  # an advance of the as-of date
 
 # What each verdict means.
 #   try       the judge compared the idea with the champion on the validation period, so the
