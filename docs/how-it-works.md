@@ -98,7 +98,11 @@ cited by number are in `docs/findings.md`.
   but not `confirmation`. A new column goes last, so a row written before it existed is a
   row with fewer cells, which `read()` gives a `-` in each.
   The first time a row is added to such a ledger, `add()` brings the header line up to date
-  and leaves the old rows as they were written. Every row records the as-of date it was
+  and leaves the old rows as they were written, byte for byte. It does that in one atomic
+  step: the new header, the old rows and the new row go to a temporary file beside the
+  ledger, which then replaces it whole (`replace_whole()`), so a crash or Ctrl-C leaves the
+  old file or the new one, never a ledger cut short. The town's ledger gets its new header
+  this way on its first `explore`. Every row records the as-of date it was
   measured under (`as_of`); old rows are never measured again. An `advanced` row is added by
   `loop.py advance`: it has no turn number, is not a try, and holds the challenger's
   practice MAE under the new as-of date, with `-` in `against`, `practice_against` and every

@@ -21,10 +21,12 @@ task's state/as_of.txt, and it is handed the path of the ledger it works on. The
 it the as-of date, the validation period's length and challenge_pct as plain values, so
 everything here can be checked from a few rows of text, with no data store and no Docker.
 
-Only read() and add() touch a file, and both are given its path. Every other function takes
-the rows that read() returns.
+Only read() and add() touch a file (add() through replace_whole()), and both are given its
+path. Every other function takes the rows that read() returns.
 """
 
+import os
+import tempfile
 from pathlib import Path
 
 # The full ledger's columns. as_of is the as-of date a row was measured under. Rows with
@@ -138,8 +140,11 @@ def add(path, turn, as_of, idea, verdict, **cells) -> dict[str, str]:
 
     If the file does not exist yet, the header line is written first, so a new ledger gets
     its header and its first row together. If the file is a ledger from before the newest
-    columns existed, its header line is brought up to date first, and its rows are left as
-    they were written.
+    columns existed, its header line is brought up to date, and its rows are left as they
+    were written, byte for byte. That is one atomic step: the new header, the old rows and
+    the new row are written to a temporary file beside the ledger, which then replaces it
+    whole (os.replace()). So a crash or Ctrl-C leaves either the old file or the new one,
+    never a ledger cut short. A ledger already up to date gets its row appended.
 
     Parameters
     ----------
@@ -174,13 +179,42 @@ def add(path, turn, as_of, idea, verdict, **cells) -> dict[str, str]:
     row = {column: " ".join(str(cells.get(column, "-")).split()) or "-" for column in COLUMNS}
     path = Path(path)
     header = "\t".join(COLUMNS) + "\n"
+    line = "\t".join(row.values()) + "\n"
     written = path.read_text() if path.exists() else ""  # the ledger so far
     if written and not written.startswith(header):
         # a ledger from before the newest columns: today's header line over its rows as they are
-        path.write_text(header + written.split("\n", 1)[1])
+        replace_whole(path, header + written.split("\n", 1)[1] + line)
+        return row
     with path.open("a") as file:
-        file.write(("" if written else header) + "\t".join(row.values()) + "\n")
+        file.write(("" if written else header) + line)
     return row
+
+
+def replace_whole(path, text) -> None:
+    """Replace a file's text in one atomic step, so it is never left half written.
+
+    The text goes to a temporary file in the same folder, is flushed to disk, and then
+    takes the file's place with os.replace(), which swaps the two at once. If anything stops
+    it before the swap, the temporary file is removed and the file is as it was.
+
+    Parameters
+    ----------
+    path : Path
+        The file.
+    text : str
+        Its new text.
+    """
+    descriptor, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    try:
+        os.chmod(temporary, path.stat().st_mode)  # the file's own permissions, not mkstemp's
+        with os.fdopen(descriptor, "w") as file:
+            file.write(text)
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(temporary, path)
+    except BaseException:  # an error, or Ctrl-C: the file was never touched
+        Path(temporary).unlink(missing_ok=True)
+        raise
 
 
 def champions(rows) -> list[dict[str, str]]:
@@ -396,7 +430,8 @@ def agent_copy(rows, challenge_pct, unit) -> str:
         row for row in rows if VERDICTS[row["verdict"]]["challenger"] or row["verdict"] == ADVANCED
     ][-1]
     lines = [
-        f"# Challenger: turn {challenger(rows)['turn']}, practice MAE {measured['practice']} {unit}",
+        f"# Challenger: turn {challenger(rows)['turn']},"
+        f" practice MAE {measured['practice']} {unit}",
         f"# To replace the challenger, a candidate needs a win share of at least {challenge_pct}%"
         " over the practice bootstrap resamples.",
         "\t".join(AGENT_COLUMNS),

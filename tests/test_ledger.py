@@ -459,6 +459,32 @@ def test_a_new_row_in_an_old_ledger_brings_the_header_line_up_to_date(old_ledger
     assert [row["margin"] for row in ledger.read(old_ledger)] == ["-", "-", "0.087"]
 
 
+def test_bringing_an_old_header_up_to_date_is_one_atomic_step_so_a_failure_leaves_the_file_whole(
+    old_ledger, monkeypatch
+):
+    # the file is replaced whole, never truncated and rewritten: if the swap fails, as a
+    # crash or Ctrl-C at that moment would, the record is exactly as it was
+    before = old_ledger.read_bytes()
+
+    def swap_fails(source, target) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(ledger.os, "replace", swap_fails)
+    with pytest.raises(KeyboardInterrupt):
+        ledger.add(old_ledger, 2, "2025-12", "an idea", "no change")
+    assert old_ledger.read_bytes() == before
+    assert sorted(path.name for path in old_ledger.parent.iterdir()) == ["ledger.tsv"]
+
+
+def test_an_old_header_brought_up_to_date_keeps_every_old_row_byte_for_byte(old_ledger):
+    before = old_ledger.read_text().splitlines()
+    ledger.add(old_ledger, 2, "2025-12", "an idea", "no change")
+    after = old_ledger.read_text().splitlines()
+    assert after[0] == "\t".join(ledger.COLUMNS)
+    assert after[1:-1] == before[1:]
+    assert sorted(path.name for path in old_ledger.parent.iterdir()) == ["ledger.tsv"]
+
+
 # --- The event, against and confirmation columns (issue #58) -------------------------------
 # A full ledger as the loop wrote it before them: its practice_against was then called
 # practice_champion. The baseline, a kept idea, an idea thrown away, an advance.
