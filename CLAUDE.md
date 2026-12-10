@@ -11,7 +11,7 @@ new detail goes into one of them.
 | `docs/open-threads.md` | What is undecided or unproven | Before proposing new work |
 | `docs/working-notes.md` | Setup, the token, the proxy's log, each test file and what it guards, the code checks in full | Setting up, running the loop, or when a test or a check fails |
 | `docs/research.md` | Published work on agent research loops, with sources | Design questions about leakage, overfitting or reward hacking |
-| `GLOSSARY.md`, `docs/adr/` | The project's words, and the reasons behind four decisions | Naming something, or revisiting a decision |
+| `GLOSSARY.md`, `docs/adr/` | The project's words, and the reasons behind five decisions | Naming something, or revisiting a decision |
 
 ## Goal
 Hank wants AI agents to run the iterative research and model-building for predictive

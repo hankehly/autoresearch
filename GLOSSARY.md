@@ -40,14 +40,37 @@ forecast of each day's peak.
 _Avoid_: benchmark, baseline, target
 
 **Champion**:
-The best model so far: the last idea the judge kept, or the baseline if none has been kept.
-_Avoid_: current model, best model
+The model the judge kept last, or the baseline if none has been kept. Only a confirmation
+changes it.
+_Avoid_: current model, best model, production model
+
+**Challenger**:
+The model exploration builds on. Every turn starts from it, and a candidate replaces it when
+it beats it on the practice period. It starts as a copy of the champion. It may hold several
+ideas, none of them proven on the validation period.
+_Avoid_: working model, exploratory champion, staging model
+
+**Candidate**:
+The model one turn produced: the challenger with the turn's idea in it.
+_Avoid_: submission, proposal
 
 ### The loop
 
 **Turn**:
-One agent's work on one idea, from reading the brief to the verdict on what it changed.
+One agent's work on one idea, from reading the brief to the verdict on its candidate.
 _Avoid_: run, iteration, round, experiment
+
+**Exploration**:
+Turns that each score a candidate against the challenger on the practice period alone. No
+turn of exploration is a try, and none reads the validation period.
+_Avoid_: search, research run
+
+**Confirmation**:
+A comparison of the challenger with the champion on the validation period, started by a
+person. It is a try. If the judge keeps the challenger, it becomes the champion. A
+challenger thrown away at a confirmation shows that the model as a whole was not proven
+better, not that any idea in it is wrong.
+_Avoid_: submission, promotion, validation run
 
 **Batch**:
 The turns run one after another with no person stepping in between them. No rule depends
@@ -57,7 +80,8 @@ _Avoid_: night, session, run, bundle
 ### The ledger
 
 **Ledger**:
-The record of the research: the baseline's row, one row per turn, and one row per advance.
+The record of the research: the baseline's row, and one row per turn, per confirmation and
+per advance.
 It holds every score.
 _Avoid_: log, history, journal
 
@@ -67,7 +91,7 @@ from the validation period.
 _Avoid_: public ledger, summary
 
 **Verdict**:
-What a ledger row says became of the idea, for example `KEPT` or `thrown away`.
+What a ledger row says became of a model, for example `new challenger` or `KEPT`.
 _Avoid_: decision, status, result
 
 ### Scoring
@@ -102,7 +126,8 @@ does not make keeping a false positive much more likely.
 _Avoid_: rising bar, bar raise
 
 **Try**:
-An idea the judge compared with the champion on the validation period.
+A model the judge compared with the champion on the validation period: each confirmation,
+and, in the ledger's older rows, each idea an agent submitted.
 _Avoid_: attempt, submission, test
 
 **Try count**:
@@ -111,7 +136,8 @@ A try counts for less as the months it was judged on leave that period.
 _Avoid_: k, number of ideas
 
 **Bundle**:
-Several ideas submitted together as one try.
+A model holding several ideas, judged as one try. A challenger that has gathered more than
+one idea since the champion is one.
 _Avoid_: batch, stack, combination
 
 **Margin of error**:
@@ -141,11 +167,12 @@ The months before the practice period. Every model learns from them and nothing 
 _Avoid_: warm-up
 
 **Practice period**:
-The months whose answers the agent has, where it scores its own ideas before submitting one.
+The months whose answers the agent has, where each candidate is scored against the challenger.
 _Avoid_: dev set
 
 **Validation period**:
-The months the judge scores to decide whether an idea is kept. The agent never has them.
+The months the judge scores at a confirmation. The agent never has them, and nothing else
+scores them.
 _Avoid_: dev, scored year, test set
 
 **Holdout period**:
