@@ -61,8 +61,8 @@ batch has been run on it yet (`tasks/tepco/README.md`).
                              forecasts and the list of public holidays, and adds every
                              whole month the store lacks
                   check.py   the by-hand check: checks the store, measures the champion's
-                             MAE on the practice and validation periods, and prints the
-                             MAE of TEPCO's own forecast on the same days
+                             MAE on the practice period, and prints the MAE of TEPCO's
+                             own forecast on the same days
     agent/      what every task's agent is shown: practice.py (measures a change on the practice
                 period, and shows a crash) and rules.md (the loop's rules: the agent's files,
                 how it is judged, the steps of a turn). Each turn the loop puts the rules
@@ -187,8 +187,19 @@ sandbox is shown a month after the as-of date, until a person runs
 `uv run loop.py advance --task tasks/town` between batches. That moves the as-of date to the store's newest month, so all four periods
 move forward by the same number of months. With `--to MONTH` it moves to that month instead,
 one the store holds, and leaves the later months for later advances. It first measures the champion on the new practice
-and validation periods, then writes the new date and adds one `advanced` row to the ledgers.
-It changes no model and measures nothing on the holdout period.
+period, then writes the new date and adds one `advanced` row to the ledgers.
+It changes no model and measures nothing on the validation or holdout period.
+
+Only judging an idea scores the validation period (`docs/adr/0005`). Each command scores:
+
+| Command | Period it scores |
+|---|---|
+| `run`, for an idea that is judged | Practice, then validation |
+| `run`, for any other idea | Practice |
+| `start`, the baseline's first row (`run` and `advance` do it on a task with no ledger) | Practice |
+| `advance` | Practice |
+| `holdout` | Holdout |
+| `tasks/tepco/scripts/check.py` | Practice |
 
 The periods must not move while ideas are being judged: the keep rule counts tries against
 one validation period and compares each idea with a champion measured on it
@@ -210,7 +221,7 @@ Needs Docker Desktop (running), Claude Code and [uv](https://docs.astral.sh/uv/)
     claude setup-token                # once: a login token the agent sandbox can use
     export CLAUDE_CODE_OAUTH_TOKEN=<the token it prints>
     uv run loop.py run 5 --task tasks/town     # five agent turns
-    uv run loop.py holdout --task tasks/town   # measure the holdout MAE once, at the end
+    uv run loop.py holdout --task tasks/town   # measure the holdout MAE once, at the end (the holdout period only)
     uv run tasks/town/scripts/ingest.py --through 2026-06 --task tasks/town   # later: new months arrive in the store
     uv run loop.py advance --task tasks/town   # by hand, between batches: move the as-of date to the store's newest month
     uv run loop.py advance --to 2026-03 --task tasks/town   # or only as far as a month the store holds
@@ -219,7 +230,7 @@ Needs Docker Desktop (running), Claude Code and [uv](https://docs.astral.sh/uv/)
     uv run tasks/town/scripts/loop_sim.py advance   # the same 300 ideas over 12 batches with advances (about 16 minutes)
     uv run tasks/town/scripts/bundle_sim.py         # whether ten small changes add up when submitted together (about 30 seconds)
     uv run tasks/tepco/scripts/fetch.py --task tasks/tepco   # build the TEPCO task's store from published files, or add the months that have ended since (about 60 downloads the first time)
-    uv run tasks/tepco/scripts/check.py --task tasks/tepco   # check the TEPCO task by hand: its store, and its champion's MAEs beside TEPCO's own forecast's (about 10 seconds)
+    uv run tasks/tepco/scripts/check.py --task tasks/tepco   # check the TEPCO task by hand: its store, and its champion's practice MAE beside TEPCO's own forecast's (about 10 seconds)
 
 Every command that works on a task stops with one line if `--task` is left out, or names a
 folder that is not there. `build` and the two simulations work on no task: the simulations

@@ -74,7 +74,8 @@ cited by number are in `docs/findings.md`.
   and leaves the old rows as they were written. Every row records the as-of date it was
   measured under (`as_of`); old rows are never measured again. An `advanced` row is added by
   `loop.py advance`: it has no turn number, is not a try, and holds the champion's practice
-  and validation MAEs under the new as-of date. The top line of the agent's copy uses the
+  MAE under the new as-of date, with `-` in every validation column. The baseline's `start`
+  row has `-` there too. The top line of the agent's copy uses the
   champion's newest practice MAE, and the second gives the try count (to two decimals)
   with the confidence level the next idea must reach.
 - Data store (`store.py`; each task's `data/`, not in git). One folder per month in the
@@ -102,9 +103,9 @@ cited by number are in `docs/findings.md`.
   (`agent/model.py`, the average of the last 7 peaks a model knows) and an as-of date
   (`state/as_of.txt`). Two batches have been run on it (finding 10).
   `uv run tasks/tepco/scripts/check.py --task tasks/tepco` is its by-hand check after a
-  change to the framework. It checks the store, asks the judge for the champion's MAEs on
-  the practice and validation periods, and prints the MAE of TEPCO's forecast on
-  the same days. That forecast is the task's reference: the script reads it on the Mac, from
+  change to the framework. It checks the store, asks the judge for the champion's MAE on
+  the practice period, and prints the MAE of TEPCO's forecast on the same days. It never
+  scores the validation period: on real data only judging an idea may (`docs/adr/0005`). That forecast is the task's reference: the script reads it on the Mac, from
   `data/reference/`, and writes nothing. The first results are in `tasks/tepco/README.md`.
 - Isolation (`docker/`). The host runs only code a human wrote (`loop.py`, `judge.py`) and
   holds the whole data store. The agent works in the agent sandbox, a container that sees
@@ -209,22 +210,36 @@ cited by number are in `docs/findings.md`.
 
   The lag is not recorded with a ledger, as the period lengths are: nothing stops a command
   if it is changed under a ledger that has rows (`docs/open-threads.md`).
-- `loop.py advance`, by hand, between batches: measures the champion on the practice and
-  validation periods of the store's newest month (one month on or many), then moves the
+- What each command scores. On a task's data, only judging an idea may score the
+  validation period (`docs/adr/0005`). Each command below is handed its judge, as a turn
+  is, and `tests/test_loop.py` and `tests/test_as_of.py` hand `start`, `advance` and
+  `holdout` one that writes down every question, to show that none asks about the
+  validation period.
+
+  | Command | Period it scores | What it writes |
+  |---|---|---|
+  | `run`, an idea that is judged | Practice, then validation | The turn's row, with its validation numbers |
+  | `run`, any other idea | Practice | The turn's row |
+  | `start`, the baseline (run by `run` or `advance` on a task with no ledger) | Practice | The `start` row, `-` in every validation column |
+  | `advance` | Practice, under the new as-of date | The `advanced` row, `-` in every validation column |
+  | `holdout` | Holdout | Nothing: it prints each model's holdout MAE |
+  | The TEPCO task's `check.py` | Practice | Nothing: it prints the champion's MAE beside TEPCO's forecast's |
+- `loop.py advance`, by hand, between batches: measures the champion on the practice
+  period of the store's newest month (one month on or many), then moves the
   as-of date there and adds the `advanced` row. `advance --to MONTH` moves to a month of the
   store's short of the newest instead. The months after it stay unspent: no sandbox is shown
   them, and a later advance can move into them. So a task whose store already holds years
   can start at an early as-of date and spend its months a few at a time, each advance
   replacing some validation months and lowering the confidence level. A month not in the
   store, or not later than the as-of date, is refused before anything is written. It changes
-  no model and scores nothing on the holdout period. The tries from before it then count for
+  no model and scores nothing on the validation or holdout period. The tries from before it then count for
   less (the try count, below), so the confidence level falls a little. An advance happens
   whole or not at all. While the champion is measured nothing has been written, so an
   advance cut short there (the champion can't be measured, a timeout, Ctrl-C) leaves nothing
   to undo. While it writes its three files, about a second, a cut puts the as-of date and
   both ledgers back. With nothing newer in the store it stops. `loop.py reset` puts the
   as-of date back to the one in the ledger's `start` row and leaves the store alone.
-  `loop.py holdout` prints each model's validation MAE measured now, beside its holdout MAE.
+  `loop.py holdout` prints each kept model's holdout MAE, and no validation MAE.
 - Keep rule: draw 10,000 bootstrap resamples of the scored weeks (52 in 12 months). An idea
   must reach a win share of at least 1 - 5% / (try count + 1), its confidence level (95% for
   the 1st idea, 99.5% for the 10th, 99.95% for the 100th), which keeps the expected number

@@ -369,7 +369,7 @@ def started(renamed) -> dict[str, str]:
     printed = {}
     for name, command in (("start", loop.start), ("holdout", loop.holdout)):
         with contextlib.redirect_stdout(io.StringIO()) as out:
-            command(renamed)
+            command(renamed, loop.judge)
         printed[name] = out.getvalue()
     return printed | {"agent_ledger": renamed.agent_ledger.read_text()}
 
@@ -379,8 +379,8 @@ def test_the_agent_ledger_gives_the_champions_practice_score_in_the_tasks_unit(s
 
 
 def test_the_loop_prints_its_scores_in_the_tasks_unit(started):
-    # the baseline's practice and validation scores, as the start's row prints them
-    assert "5.656 GWh" in started["start"] and "5.782 GWh" in started["start"]
+    # the baseline's practice score, as the start's row prints it
+    assert "5.656 GWh" in started["start"]
     assert "MAE in GWh" in started["holdout"]
     assert "MWh" not in started["start"] + started["holdout"]
 
@@ -505,7 +505,7 @@ def lengths_changed(make_task) -> loop.Task:
     task = make_task("fixed")
     task.champion.write_text(CODES["baseline"].replace("TARGET", "load"))
     with contextlib.redirect_stdout(io.StringIO()):
-        loop.start(task)
+        loop.start(task, loop.judge)
     town = task.settings_file.read_text()
     assert town.count("holdout_months = 6\n") == 1
     task.settings_file.write_text(town.replace("holdout_months = 6\n", "holdout_months = 3\n"))
@@ -536,7 +536,9 @@ def started_again(refused, lengths_changed) -> subprocess.CompletedProcess:
     reset = loop_py(lengths_changed, "reset")
     assert reset.returncode == 0, reset.stderr[-300:]
     with contextlib.redirect_stdout(io.StringIO()):
-        loop.start(loop.Task(lengths_changed.folder))  # read again: its settings file changed
+        loop.start(
+            loop.Task(lengths_changed.folder), loop.judge
+        )  # read again: its settings file changed
     return loop_py(lengths_changed, "holdout")
 
 
@@ -552,7 +554,7 @@ def test_a_command_refuses_lengths_other_than_the_ledger_was_started_under_and_n
 
 def test_after_a_reset_the_research_starts_again_under_the_new_lengths(started_again):
     assert started_again.returncode == 0, started_again.stderr[-300:]
-    assert "validation is 2024-10 to 2025-09, holdout is 2025-10 to 2025-12" in started_again.stdout
+    assert "holdout is 2025-10 to 2025-12" in started_again.stdout
 
 
 @pytest.fixture(scope="module")
@@ -572,7 +574,7 @@ def from_before(make_task) -> loop.Task:
     task = make_task("before")
     task.champion.write_text(CODES["baseline"].replace("TARGET", "load"))
     with contextlib.redirect_stdout(io.StringIO()):
-        loop.start(task)
+        loop.start(task, loop.judge)
     task.lengths_file.unlink()  # as a ledger started before the record existed has none
     return task
 

@@ -12,11 +12,10 @@ It does three things:
 
     1. checks the store: every month from its first to its last is there, each month
        folder holds one row for each of its days, and no cell is empty
-    2. measures the MAE of the champion, the task's agent/model.py, on the practice and
-       validation periods under the task's as-of date. The judge does the measuring, in the
-       model sandbox, as it does for a turn. Until an idea is kept, the champion is the
-       baseline
-    3. prints, beside each MAE, the MAE of TEPCO's own forecast of the peak on the same days
+    2. measures the MAE of the champion, the task's agent/model.py, on the practice period
+       under the task's as-of date. The judge does the measuring, in the model sandbox, as
+       it does for a turn. Until an idea is kept, the champion is the baseline
+    3. prints, beside it, the MAE of TEPCO's own forecast of the peak on the same days
 
 TEPCO's forecast is the task's reference: what a professional forecast achieves. It is read
 here from data/reference/, beside the store and outside it, so no sandbox is ever shown it
@@ -24,7 +23,9 @@ and no model can use it. It is each forecast's last revision, made on the day it
 so it may hold up to a day more information than a model has. A model at or near its level
 is doing very well (tasks/tepco/README.md).
 
-The holdout period is not scored here: it is scored once, at the end, by `loop.py holdout`.
+Only the practice period is scored here. On a real task's data, only judging an idea may
+score the validation period (docs/adr/0005), and the holdout period is scored once, at the
+end, by `loop.py holdout`.
 """
 
 import argparse
@@ -166,22 +167,21 @@ if __name__ == "__main__":
     as_of = loop.read_as_of(task)
     found = loop.periods(task, as_of)
     loop.build(["model-sandbox"])  # the one image a score needs
-    scores = loop.champion_scores(task, as_of)
+    champion = loop.champion_practice(task, as_of, loop.judge)
 
     # 3. TEPCO's forecast, on the same days
+    months = found["practice"]
+    try:
+        reference = reference_miss(task.named, months, target)
+    except ValueError as error:
+        sys.exit(f"TEPCO's forecast cannot be scored: {error}.")
     print(f"As-of date {as_of}. MAE in {unit}, lower is better:")
     print(f"{'period':<12}{'months':<20}{'days':>5}{'champion':>10}{'TEPCO forecast':>16}")
-    month_of = days["date"].dt.strftime("%Y-%m")
-    for name, period in [("practice", "practice"), ("validation", "val")]:
-        months = found[period]
-        try:
-            reference = reference_miss(task.named, months, target)
-        except ValueError as error:
-            sys.exit(f"TEPCO's forecast cannot be scored: {error}.")
-        print(
-            f"{name:<12}{months[0] + ' to ' + months[-1]:<20}{month_of.isin(months).sum():>5}"
-            f"{scores[period]:>10.3f}{'-' if reference is None else format(reference, '.3f'):>16}"
-        )
+    days_in = days["date"].dt.strftime("%Y-%m").isin(months).sum()
+    print(
+        f"{'practice':<12}{months[0] + ' to ' + months[-1]:<20}{days_in:>5}"
+        f"{champion:>10.3f}{'-' if reference is None else format(reference, '.3f'):>16}"
+    )
     print(
         "The champion is the task's agent/model.py: the baseline until an idea is kept. "
         "TEPCO's forecast is the reference, read from beside the store and never an input. "
