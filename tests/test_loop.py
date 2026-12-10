@@ -747,12 +747,14 @@ def test_start_the_baseline_row_has_no_validation_number(started):
     assert cells(started.row, *VALIDATION, "margin") == ["-", "-", "-", "-"]
 
 
-def test_start_asks_the_judge_nothing_on_the_validation_period(started, scores_validation):
+def test_start_asks_the_judge_nothing_on_the_validation_period(started, on_validation):
     assert started.asked, "start() was handed the recording judge, so it asked it something"
-    assert [question for question in started.asked if scores_validation(question)] == []
+    assert on_validation(started.asked) == []
 
 
-def test_start_scores_the_baseline_on_the_practice_period_and_asks_for_the_next_bar(task, started):
+def test_start_measures_the_baseline_on_the_practice_period_and_asks_for_the_next_confidence_level(
+    task, started
+):
     assert started.asked == [
         ("score", "practice", task.champion, "--as-of", "2025-12"),
         ("bar", 1.0),

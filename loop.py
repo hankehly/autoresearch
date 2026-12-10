@@ -681,8 +681,8 @@ def log(task, turn, as_of, idea, verdict, judge=judge, **cells) -> None:
     verdict : str
         One of the verdicts in ledger.py.
     judge : Callable[..., dict]
-        Who is asked for the next bar: judge() unless a command hands over the judge it
-        was handed.
+        Who is asked for the next idea's confidence level: judge() unless a command hands
+        over the judge it was handed.
     **cells
         The row's other columns, by name.
     """
@@ -702,7 +702,7 @@ def log(task, turn, as_of, idea, verdict, judge=judge, **cells) -> None:
     )
 
 
-def champion_practice(task, as_of, judge) -> float:
+def champion_practice_mae(task, as_of, judge) -> float:
     """Measure a task's champion, its agent/model.py, on the practice period.
 
     Only judging an idea may score the validation period (docs/adr/0005), so this never
@@ -745,12 +745,12 @@ def start(task, judge) -> None:
     task : Task
         The task. Its champion is the baseline: no idea has been kept yet.
     judge : Callable[..., dict]
-        Asked every question start() puts, the score and the next bar: judge(), or a test's
-        stand-in.
+        Asked every question start() puts, the baseline's MAE and the next idea's confidence
+        level: judge(), or a test's stand-in.
     """
     as_of = read_as_of(task)
     # the baseline is the champion until an idea is kept
-    practice = champion_practice(task, as_of, judge)
+    practice = champion_practice_mae(task, as_of, judge)
     task.history.mkdir(exist_ok=True)
     shutil.copy(task.champion, task.history / "turn_0.py")
     record_lengths(task)  # the lengths the ledger is started under: fixed until reset()
@@ -895,7 +895,7 @@ def advance(task, judge, to=None) -> None:
 
     The four periods move with the as-of date, by whole months: one or many, depending on
     the month moved to. The champion is measured on the new practice period only, and one
-    `advanced` row in the ledgers records its score. That row is not a try, and has no
+    `advanced` row in the ledgers records its MAE. That row is not a try, and has no
     validation number: only judging an idea may score the validation period
     (docs/adr/0005). No model changes, no old row is measured again, and nothing is scored
     on the holdout period. The tries from before the advance now count for less
@@ -910,8 +910,8 @@ def advance(task, judge, to=None) -> None:
     task : Task
         The task. No other task's as-of date or ledgers change.
     judge : Callable[..., dict]
-        Asked every question advance() puts, the periods, the score and the next bar:
-        judge(), or a test's stand-in. A start() it needs first is handed it too.
+        Asked every question advance() puts, the periods, the champion's MAE and the next
+        idea's confidence level: judge(), or a test's stand-in. A start() it needs first is handed it too.
     to : str | None
         The month to move to, written year-month. It must be in the store and later than
         the as-of date. None moves to the store's newest month.
@@ -945,7 +945,7 @@ def advance(task, judge, to=None) -> None:
     before = {}
     try:
         found = periods(task, new, judge)  # the measuring writes nothing,
-        practice = champion_practice(task, new, judge)  # so cut short here, nothing to put back
+        practice = champion_practice_mae(task, new, judge)  # so cut short here, nothing to put back
         print(
             f"as-of date {old} -> {new}: "
             + ", ".join(
@@ -986,7 +986,7 @@ def holdout(task, judge) -> None:
     task : Task
         The task.
     judge : Callable[..., dict]
-        Asked every question holdout() puts, the periods and each score: judge(), or a
+        Asked every question holdout() puts, the periods and each model's MAE: judge(), or a
         test's stand-in.
     """
     as_of = read_as_of(task)

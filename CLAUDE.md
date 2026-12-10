@@ -41,19 +41,9 @@ The lessons are meant to carry over to real problems like these.
   measures it itself. If the agent submitted it and its win share over practice bootstrap
   resamples reached `SUBMIT_PCT` (90%), `judge/judge.py` compares it with the champion on
   the validation period, in the model sandbox, and it is kept or thrown away.
-- What each command scores (`docs/adr/0005`): on a task's data, only judging an idea may
-  score the validation period.
-
-  | Command | Period it scores |
-  |---|---|
-  | A judged idea in `run` | Practice, then validation |
-  | `start` (the baseline's row) | Practice |
-  | `advance` (the champion's `advanced` row) | Practice |
-  | `holdout` | Holdout |
-  | The TEPCO task's `check.py` | Practice |
-
-  `start`, `advance` and `holdout` are handed their judge, as a turn is, so a test can hand
-  them one that writes down every question.
+- On a task's data, only judging an idea may measure the validation period (`docs/adr/0005`):
+  `start`, `advance` and the TEPCO check measure practice only, `holdout` the holdout only.
+  `docs/how-it-works.md` has the table of what each command measures.
 - Two ledgers (`ledger.py`), both in the task's folder: `state/ledger.tsv` is the full record.
   `agent/ledger.tsv` is the agent's copy, with no number from the validation period.
 - The task's `state/as_of.txt` holds the as-of date, and only `loop.py` reads it. The judge is told the date

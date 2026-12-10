@@ -810,7 +810,7 @@ def test_advance_one_advanced_row_with_no_turn_number_under_the_new_as_of_date(a
     assert len(rows) == 3
 
 
-def test_advance_the_row_holds_the_champions_score_on_the_new_practice_period(
+def test_advance_the_row_holds_the_champions_mae_on_the_new_practice_period(
     advanced_to_2026_06,
 ):
     # 2.970
@@ -824,17 +824,17 @@ def test_advance_the_row_has_no_validation_number(advanced_to_2026_06):
 
 
 def test_advance_asks_the_judge_nothing_on_the_validation_period(
-    advanced_to_2026_06, scores_validation
+    advanced_to_2026_06, on_validation
 ):
     asked = advanced_to_2026_06["asked"]
     assert asked, "advance() was handed the recording judge, so it asked it something"
-    assert [question for question in asked if scores_validation(question)] == []
+    assert on_validation(asked) == []
 
 
-def test_advance_asks_for_the_new_periods_the_champions_practice_score_and_the_next_bar(
+def test_advance_asks_for_the_new_periods_the_champions_practice_mae_and_the_next_confidence_level(
     advanced_to_2026_06, task
 ):
-    # the next bar: turn 1's try counts 6/12 by now, so the next idea is number 1.5
+    # the next confidence level: turn 1's try counts 6/12 by now, so the next idea is number 1.5
     assert advanced_to_2026_06["asked"] == [
         ("periods", "--as-of", "2026-06"),
         ("score", "practice", task.champion, "--as-of", "2026-06"),
@@ -1071,7 +1071,7 @@ def test_advance_after_one_more_month_as_of_txt_reads_2026_07(advanced_to_2026_0
     assert advanced_to_2026_07["as_of"] == "2026-07\n"
 
 
-def test_its_row_holds_the_champions_practice_score_one_month_on_and_no_validation_number(
+def test_its_row_holds_the_champions_practice_mae_one_month_on_and_no_validation_number(
     advanced_to_2026_07,
 ):
     # 2.917
@@ -1131,7 +1131,7 @@ def holdout_printed(task, advanced_to_2026_07, recording_judge) -> dict:
     return {"printed": printed.getvalue(), "asked": asked}
 
 
-def test_holdout_the_baseline_and_the_kept_model_each_with_its_holdout_score_and_nothing_else(
+def test_holdout_the_baseline_and_the_kept_model_each_with_its_holdout_mae_and_nothing_else(
     holdout_printed,
 ):
     table = {
@@ -1142,7 +1142,7 @@ def test_holdout_the_baseline_and_the_kept_model_each_with_its_holdout_score_and
     assert table == {"turn 0": ["5.88"], "turn 1": ["2.72"]}
 
 
-def test_holdout_prints_no_validation_column_or_score(holdout_printed):
+def test_holdout_prints_no_validation_column_or_mae(holdout_printed):
     printed = holdout_printed["printed"]
     header = next(line for line in printed.splitlines() if line.startswith("model"))
     assert header.split()[-1] == "holdout"
@@ -1158,15 +1158,13 @@ def test_holdout_it_says_which_months_the_holdout_period_holds_and_names_no_vali
     assert "validation" not in printed
 
 
-def test_holdout_asks_the_judge_nothing_on_the_validation_period(
-    holdout_printed, scores_validation
-):
+def test_holdout_asks_the_judge_nothing_on_the_validation_period(holdout_printed, on_validation):
     asked = holdout_printed["asked"]
     assert asked, "holdout() was handed the recording judge, so it asked it something"
-    assert [question for question in asked if scores_validation(question)] == []
+    assert on_validation(asked) == []
 
 
-def test_holdout_asks_for_the_periods_and_each_models_holdout_score(holdout_printed, task):
+def test_holdout_asks_for_the_periods_and_each_models_holdout_mae(holdout_printed, task):
     assert holdout_printed["asked"] == [
         ("periods", "--as-of", "2026-07"),
         ("score", "holdout", task.history / "turn_0.py", "--as-of", "2026-07"),

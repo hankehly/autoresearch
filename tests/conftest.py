@@ -169,29 +169,27 @@ def recording_judge() -> Callable[[list[tuple]], Callable[..., dict]]:
     return make
 
 
-def on_validation(question) -> bool:
-    """Say whether a question to the judge scores the validation period.
+@pytest.fixture(scope="session")
+def on_validation() -> Callable[[list[tuple]], list[tuple]]:
+    """Give a test a way to pick out the questions to the judge that measure the validation period.
 
     Only judging an idea may (docs/adr/0005): "compare", or "score" with the period "val".
 
-    Parameters
-    ----------
-    question : tuple
-        The command, then what followed it, as recording_judge() writes it down.
-
     Returns
     -------
-    bool
-        True if the question scores the validation period.
+    Callable[[list[tuple]], list[tuple]]
+        `on_validation(asked)`: the questions in asked, as recording_judge() writes them
+        down, that measure the validation period. Empty if there are none.
     """
-    command, *args = question
-    return command == "compare" or (command == "score" and args[0] == "val")
 
+    def pick(asked) -> list[tuple]:
+        return [
+            (command, *args)
+            for command, *args in asked
+            if command == "compare" or (command == "score" and args[0] == "val")
+        ]
 
-@pytest.fixture(scope="session")
-def scores_validation() -> Callable[[tuple], bool]:
-    """Give a test on_validation(): whether a question to the judge scores the validation period."""
-    return on_validation
+    return pick
 
 
 @pytest.fixture(scope="module")

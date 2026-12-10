@@ -536,9 +536,8 @@ def started_again(refused, lengths_changed) -> subprocess.CompletedProcess:
     reset = loop_py(lengths_changed, "reset")
     assert reset.returncode == 0, reset.stderr[-300:]
     with contextlib.redirect_stdout(io.StringIO()):
-        loop.start(
-            loop.Task(lengths_changed.folder), loop.judge
-        )  # read again: its settings file changed
+        # the task is read again: its settings file changed
+        loop.start(loop.Task(lengths_changed.folder), loop.judge)
     return loop_py(lengths_changed, "holdout")
 
 

@@ -105,7 +105,8 @@ cited by number are in `docs/findings.md`.
   `uv run tasks/tepco/scripts/check.py --task tasks/tepco` is its by-hand check after a
   change to the framework. It checks the store, asks the judge for the champion's MAE on
   the practice period, and prints the MAE of TEPCO's forecast on the same days. It never
-  scores the validation period: on real data only judging an idea may (`docs/adr/0005`). That forecast is the task's reference: the script reads it on the Mac, from
+  measures the validation period: on real data only judging an idea may (`docs/adr/0005`).
+  That forecast is the task's reference: the script reads it on the Mac, from
   `data/reference/`, and writes nothing. The first results are in `tasks/tepco/README.md`.
 - Isolation (`docker/`). The host runs only code a human wrote (`loop.py`, `judge.py`) and
   holds the whole data store. The agent works in the agent sandbox, a container that sees
@@ -210,19 +211,19 @@ cited by number are in `docs/findings.md`.
 
   The lag is not recorded with a ledger, as the period lengths are: nothing stops a command
   if it is changed under a ledger that has rows (`docs/open-threads.md`).
-- What each command scores. On a task's data, only judging an idea may score the
+- What each command measures. On a task's data, only judging an idea may measure the
   validation period (`docs/adr/0005`). Each command below is handed its judge, as a turn
   is, and `tests/test_loop.py` and `tests/test_as_of.py` hand `start`, `advance` and
   `holdout` one that writes down every question, to show that none asks about the
   validation period.
 
-  | Command | Period it scores | What it writes |
+  | Command | Period it measures | What it writes |
   |---|---|---|
   | `run`, an idea that is judged | Practice, then validation | The turn's row, with its validation numbers |
   | `run`, any other idea | Practice | The turn's row |
   | `start`, the baseline (run by `run` or `advance` on a task with no ledger) | Practice | The `start` row, `-` in every validation column |
   | `advance` | Practice, under the new as-of date | The `advanced` row, `-` in every validation column |
-  | `holdout` | Holdout | Nothing: it prints each model's holdout MAE |
+  | `holdout` | Holdout | Nothing: it prints the holdout MAE of the baseline and of each kept model |
   | The TEPCO task's `check.py` | Practice | Nothing: it prints the champion's MAE beside TEPCO's forecast's |
 - `loop.py advance`, by hand, between batches: measures the champion on the practice
   period of the store's newest month (one month on or many), then moves the
@@ -232,14 +233,15 @@ cited by number are in `docs/findings.md`.
   can start at an early as-of date and spend its months a few at a time, each advance
   replacing some validation months and lowering the confidence level. A month not in the
   store, or not later than the as-of date, is refused before anything is written. It changes
-  no model and scores nothing on the validation or holdout period. The tries from before it then count for
+  no model and measures nothing on the validation or holdout period. The tries from before it then count for
   less (the try count, below), so the confidence level falls a little. An advance happens
   whole or not at all. While the champion is measured nothing has been written, so an
   advance cut short there (the champion can't be measured, a timeout, Ctrl-C) leaves nothing
   to undo. While it writes its three files, about a second, a cut puts the as-of date and
   both ledgers back. With nothing newer in the store it stops. `loop.py reset` puts the
   as-of date back to the one in the ledger's `start` row and leaves the store alone.
-  `loop.py holdout` prints each kept model's holdout MAE, and no validation MAE.
+  `loop.py holdout` prints the holdout MAE of the baseline and of each kept model, and no
+  validation MAE.
 - Keep rule: draw 10,000 bootstrap resamples of the scored weeks (52 in 12 months). An idea
   must reach a win share of at least 1 - 5% / (try count + 1), its confidence level (95% for
   the 1st idea, 99.5% for the 10th, 99.95% for the 100th), which keeps the expected number

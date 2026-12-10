@@ -190,16 +190,8 @@ one the store holds, and leaves the later months for later advances. It first me
 period, then writes the new date and adds one `advanced` row to the ledgers.
 It changes no model and measures nothing on the validation or holdout period.
 
-Only judging an idea scores the validation period (`docs/adr/0005`). Each command scores:
-
-| Command | Period it scores |
-|---|---|
-| `run`, for an idea that is judged | Practice, then validation |
-| `run`, for any other idea | Practice |
-| `start`, the baseline's first row (`run` and `advance` do it on a task with no ledger) | Practice |
-| `advance` | Practice |
-| `holdout` | Holdout |
-| `tasks/tepco/scripts/check.py` | Practice |
+Only judging an idea measures the validation period (`docs/adr/0005`). `docs/how-it-works.md`
+has the table of what each command measures.
 
 The periods must not move while ideas are being judged: the keep rule counts tries against
 one validation period and compares each idea with a champion measured on it
@@ -221,7 +213,7 @@ Needs Docker Desktop (running), Claude Code and [uv](https://docs.astral.sh/uv/)
     claude setup-token                # once: a login token the agent sandbox can use
     export CLAUDE_CODE_OAUTH_TOKEN=<the token it prints>
     uv run loop.py run 5 --task tasks/town     # five agent turns
-    uv run loop.py holdout --task tasks/town   # measure the holdout MAE once, at the end (the holdout period only)
+    uv run loop.py holdout --task tasks/town   # measure the holdout MAE once, at the end
     uv run tasks/town/scripts/ingest.py --through 2026-06 --task tasks/town   # later: new months arrive in the store
     uv run loop.py advance --task tasks/town   # by hand, between batches: move the as-of date to the store's newest month
     uv run loop.py advance --to 2026-03 --task tasks/town   # or only as far as a month the store holds

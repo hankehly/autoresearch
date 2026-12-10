@@ -167,7 +167,7 @@ if __name__ == "__main__":
     as_of = loop.read_as_of(task)
     found = loop.periods(task, as_of)
     loop.build(["model-sandbox"])  # the one image a score needs
-    champion = loop.champion_practice(task, as_of, loop.judge)
+    champion_mae = loop.champion_practice_mae(task, as_of, loop.judge)
 
     # 3. TEPCO's forecast, on the same days
     months = found["practice"]
@@ -180,7 +180,7 @@ if __name__ == "__main__":
     days_in = days["date"].dt.strftime("%Y-%m").isin(months).sum()
     print(
         f"{'practice':<12}{months[0] + ' to ' + months[-1]:<20}{days_in:>5}"
-        f"{champion:>10.3f}{'-' if reference is None else format(reference, '.3f'):>16}"
+        f"{champion_mae:>10.3f}{'-' if reference is None else format(reference, '.3f'):>16}"
     )
     print(
         "The champion is the task's agent/model.py: the baseline until an idea is kept. "
