@@ -1112,7 +1112,8 @@ def test_no_margin_of_error_reaches_a_later_turns_workspace(turns):
 
 
 def test_after_14_turns_the_agents_copy_has_one_row_per_turn_with_the_verdicts(turns):
-    verdicts = [line.split("\t")[8] for line in turns[14].agent_ledger[4:]]
+    verdict = ledger.AGENT_COLUMNS.index("verdict")
+    verdicts = [line.split("\t")[verdict] for line in turns[14].agent_ledger[4:]]
     assert verdicts == (
         ["start", "KEPT", "dropped on practice"]
         + ["invalid reply"] * 6
@@ -1133,9 +1134,11 @@ def test_no_row_is_a_confirmation_yet(turns):
 
 
 def test_the_agents_copy_shows_each_rows_event_and_against_too(turns):
-    assert [
-        line.split("\t")[:2] + line.split("\t")[4:5] for line in turns[14].agent_ledger[4:7]
-    ] == [
+    rows = [
+        dict(zip(ledger.AGENT_COLUMNS, line.split("\t"), strict=True))
+        for line in turns[14].agent_ledger[4:7]
+    ]
+    assert [cells(row, "turn", "event", "against") for row in rows] == [
         ["0", "start", "-"],
         ["1", "explore", "0"],
         ["2", "explore", "1"],

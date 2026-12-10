@@ -72,8 +72,8 @@ cited by number are in `docs/findings.md`.
   records), `against` (on a turn's row, the champion's turn, whose practice MAE is in
   `practice_against`, called `practice_champion` before issue #58) and `confirmation` (`-`
   until the loop confirms, `docs/adr/0005`). The agent's copy shows `event` and `against`
-  but not `confirmation`. A new column goes last, so a
-  row written before it existed is a row with one cell fewer, which `read()` gives a `-`.
+  but not `confirmation`. A new column goes last, so a row written before it existed is a
+  row with fewer cells, which `read()` gives a `-` in each.
   The first time a row is added to such a ledger, `add()` brings the header line up to date
   and leaves the old rows as they were written. Every row records the as-of date it was
   measured under (`as_of`); old rows are never measured again. An `advanced` row is added by

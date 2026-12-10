@@ -835,7 +835,10 @@ def test_agents_copy_the_top_lines_give_the_champions_new_practice_score_and_a_t
 def test_agents_copy_the_advanced_row_shows_the_new_practice_score_and_no_validation_number(
     advanced_to_2026_06,
 ):
-    assert advanced_to_2026_06["agent_ledger"][-1].split("\t")[5:9] == [
+    row = dict(
+        zip(ledger.AGENT_COLUMNS, advanced_to_2026_06["agent_ledger"][-1].split("\t"), strict=True)
+    )
+    assert cells(row, *PRACTICE, "verdict") == [
         "-",
         "2.97",
         "-",
