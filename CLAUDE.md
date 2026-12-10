@@ -41,6 +41,9 @@ The lessons are meant to carry over to real problems like these.
   measures it itself. If the agent submitted it and its win share over practice bootstrap
   resamples reached `SUBMIT_PCT` (90%), `judge/judge.py` compares it with the champion on
   the validation period, in the model sandbox, and it is kept or thrown away.
+- On a task's data, only judging an idea may measure the validation period (`docs/adr/0005`):
+  `start`, `advance` and the TEPCO check measure practice only, `holdout` the holdout only.
+  `docs/how-it-works.md` has the table of what each command measures.
 - Two ledgers (`ledger.py`), both in the task's folder: `state/ledger.tsv` is the full record.
   `agent/ledger.tsv` is the agent's copy, with no number from the validation period.
 - The task's `state/as_of.txt` holds the as-of date, and only `loop.py` reads it. The judge is told the date
@@ -70,7 +73,8 @@ The lessons are meant to carry over to real problems like these.
   `uv run tasks/tepco/scripts/fetch.py --task tasks/tepco`. No test may download anything.
 - After a change to the framework, check the TEPCO task by hand:
   `uv run tasks/tepco/scripts/check.py --task tasks/tepco` (about 10 s, no network). It
-  gives the champion's MAE beside TEPCO's forecast's and writes nothing. No test does this.
+  gives the champion's MAE on the practice period beside TEPCO's forecast's, and writes
+  nothing. No test does this.
 - The agent's login token is in `.env` (git-ignored). Never print it.
 - Before a commit: `uv run ruff check`, `uv run ruff format`, `uv run pyright`.
 - All the tests: `uv run pytest` (about 3.5 minutes). Run the file for what you changed first:

@@ -22,8 +22,11 @@ checks in full. `CLAUDE.md` has the short version.
 - After a change to the framework, check the TEPCO task by hand, with Docker running:
   `uv run tasks/tepco/scripts/check.py --task tasks/tepco` (about 10 seconds; no token, and no
   network once the model sandbox's image is built). It is the one place the framework meets real data outside a batch, and no test
-  takes its place: the automatic tests run the loop and the judge on the town only.
-  Compare what it prints with the table of first results in `tasks/tepco/README.md`. While
+  takes its place: the automatic tests run the loop and the judge on the town only. It
+  prints the champion's MAE on the practice period only, beside TEPCO's forecast's: on real
+  data only judging an idea may score the validation period (`docs/adr/0005`).
+  Compare what it prints with the practice row of the first results in
+  `tasks/tepco/README.md`. While
   the champion is the baseline and the as-of date is 2026-11, a different MAE after a
   change to the judge's walk, the runner or the store means the change moved an MAE. It
   writes nothing, so it is safe between turns.

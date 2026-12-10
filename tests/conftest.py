@@ -143,6 +143,55 @@ def filled_store(task) -> None:
     fill(task)
 
 
+@pytest.fixture(scope="session")
+def recording_judge() -> Callable[[list[tuple]], Callable[..., dict]]:
+    """Give a test a judge that writes down every question it is asked, then answers it truly.
+
+    A command that is handed its judge, as start(), advance() and holdout() are, can be
+    handed this one in loop.judge()'s place. The answers are the real judge's, so the
+    command does what it always does, and the test can read which questions it asked.
+
+    Returns
+    -------
+    Callable[[list[tuple]], Callable[..., dict]]
+        `recording_judge(asked)`: a judge that adds each question to the list asked, as the
+        command, then what followed it, and passes it on to loop.judge(). The task the
+        question was about is left out.
+    """
+
+    def make(asked) -> Callable[..., dict]:
+        def judge(task, command, *args) -> dict:
+            asked.append((command, *args))
+            return loop.judge(task, command, *args)
+
+        return judge
+
+    return make
+
+
+@pytest.fixture(scope="session")
+def on_validation() -> Callable[[list[tuple]], list[tuple]]:
+    """Give a test a way to pick out the questions to the judge that measure the validation period.
+
+    Only judging an idea may (docs/adr/0005): "compare", or "score" with the period "val".
+
+    Returns
+    -------
+    Callable[[list[tuple]], list[tuple]]
+        `on_validation(asked)`: the questions in asked, as recording_judge() writes them
+        down, that measure the validation period. Empty if there are none.
+    """
+
+    def pick(asked) -> list[tuple]:
+        return [
+            (command, *args)
+            for command, *args in asked
+            if command == "compare" or (command == "score" and args[0] == "val")
+        ]
+
+    return pick
+
+
 @pytest.fixture(scope="module")
 def make_task(tmp_path_factory) -> Iterator[Callable[..., loop.Task]]:
     """Give a test file a way to make more tasks of its own, each under other settings.

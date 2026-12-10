@@ -75,15 +75,19 @@ seconds and uses no network.
 | Step | What it does | If it goes wrong |
 |---|---|---|
 | 1 | Checks the store: every month from the first to the last is there, each month folder holds one row for each of its days, in order, every month has the newest month's columns, and no cell is empty | It stops with one line that names the month or the day |
-| 2 | Measures the MAE of the champion, `agent/model.py`, on the practice and validation periods. The judge measures it in the model sandbox, as it does for a turn. Until an idea is kept, the champion is the baseline | It stops with the judge's one line |
-| 3 | Prints, beside each MAE, the MAE of TEPCO's own forecast on the same days. It reads the forecast from `data/reference/` | It prints `-` for a period the forecast does not cover: the forecast starts at 2022-04 |
+| 2 | Measures the MAE of the champion, `agent/model.py`, on the practice period. The judge measures it in the model sandbox, as it does for a turn. Until an idea is kept, the champion is the baseline | It stops with the judge's one line |
+| 3 | Prints, beside it, the MAE of TEPCO's own forecast on the same days. It reads the forecast from `data/reference/` | It prints `-` if the forecast does not cover the period: the forecast starts at 2022-04 |
 
-It downloads nothing: run `fetch.py` first if a month has ended since the last run. It does
-not measure the holdout MAE.
+It downloads nothing: run `fetch.py` first if a month has ended since the last run. It
+measures neither the validation nor the holdout MAE: on real data only judging an idea may
+score the validation period (`docs/adr/0005`), and `loop.py holdout` scores the holdout
+period once, at the end.
 
 ## First results
 
-Measured on 2026-12-06 with the command above, under the as-of date 2025-11. Each number is
+Measured on 2026-12-06 with the command above, under the as-of date 2025-11. The command
+then scored the validation period too. It no longer does (`docs/adr/0005`), so it now
+prints the practice row alone. Each number is
 an MAE in GW, and lower is better.
 
 | Period | Months | Days | Baseline | TEPCO's forecast |

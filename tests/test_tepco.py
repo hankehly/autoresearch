@@ -819,7 +819,7 @@ def test_the_brief_says_a_model_knows_peaks_only_up_to_two_days_before_the_predi
     assert "two days before the predicted day" in BRIEF.read_text()
 
 
-# --- The by-hand check: the store, the champion's scores and TEPCO's forecast beside them ----------
+# --- The by-hand check: the store, the champion's practice score and TEPCO's forecast beside it ---
 # tasks/tepco/scripts/check.py. Its two plain functions are checked here, on stores written
 # into the test. The whole command is run by hand, on the real store: it needs Docker.
 

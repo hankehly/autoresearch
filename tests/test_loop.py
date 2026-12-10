@@ -13,8 +13,12 @@ judge the right way and reads its answers. On the other 12 turns the judge is a 
 too: it gives fixed, made-up answers, and it stops the test if a turn asks a question it
 should not. Those turns prove the loop's own rules: which verdict and which ledger row
 follow from a reply and the judge's numbers. They do not prove the judge, which the first
-tests in this file do. Whatever a turn is handed, loop.start() and loop.log() ask the real
+tests in this file do. Whatever a turn is handed, brief() and loop.log() ask the real
 judge for the periods and the bar: neither question needs the model sandbox.
+
+loop.start() is handed a judge too: one that writes down each question and passes it on to
+the real judge. So the tests can show that it scores the baseline on the practice period
+only, never on the validation period (docs/adr/0005).
 
 The task's as-of date is 2025-12, so the scores expected here stay right after the town's
 own has advanced. About 1 minute.
@@ -441,7 +445,7 @@ def after(task, workspace=None, asked=None, printed="") -> After:
 
 
 @pytest.fixture(scope="module")
-def started(task, filled_store) -> After:
+def started(task, filled_store, recording_judge) -> After:
     """Start the research on the test file's task, from the baseline.
 
     Parameters
@@ -450,15 +454,19 @@ def started(task, filled_store) -> After:
         The test file's task, which has no champion yet.
     filled_store : None
         The town's data, which the judge reads.
+    recording_judge : Callable
+        The fixture in conftest.py: a real judge that writes down each question.
 
     Returns
     -------
     After
-        What loop.start() left behind: the baseline's row, as turn 0.
+        What loop.start() left behind: the baseline's row, as turn 0, and the questions it
+        asked the judge.
     """
     task.champion.write_text(BASELINE)
-    loop.start(task)
-    return after(task)
+    asked = []
+    loop.start(task, recording_judge(asked))
+    return after(task, asked=asked)
 
 
 def reply(
@@ -733,15 +741,30 @@ def test_start_the_baselines_row_is_the_start_event_measured_against_nothing(sta
     assert cells(started.row, "event", "against", "confirmation") == ["start", "-", "-"]
 
 
-def test_start_the_baseline_row_has_its_as_of_date_its_practice_score_and_its_validation_score(
-    started,
-):
-    assert cells(started.row, "turn", "as_of", "practice", "val_mae", "verdict") == [
+def test_start_the_baseline_row_has_its_as_of_date_and_its_practice_score(started):
+    assert cells(started.row, "turn", "as_of", "practice", "verdict") == [
         "0",
         "2025-12",
         "5.656",
-        "5.782",
         "start",
+    ]
+
+
+def test_start_the_baseline_row_has_no_validation_number(started):
+    assert cells(started.row, *VALIDATION, "margin") == ["-", "-", "-", "-"]
+
+
+def test_start_asks_the_judge_nothing_on_the_validation_period(started, on_validation):
+    assert started.asked, "start() was handed the recording judge, so it asked it something"
+    assert on_validation(started.asked) == []
+
+
+def test_start_measures_the_baseline_on_the_practice_period_and_asks_for_the_next_confidence_level(
+    task, started
+):
+    assert started.asked == [
+        ("score", "practice", task.champion, "--as-of", "2025-12"),
+        ("bar", 1.0),
     ]
 
 
@@ -1082,9 +1105,10 @@ def test_turn_14_the_bar_stays_where_turn_12_left_it(turns):
 # --- After 14 turns: nothing from the validation period has reached the agent ----------
 
 # every validation score, win share and margin of error the judge gave above: the real judge
-# for the baseline and turn 1, the stand-in for turn 12. Turn 1's margin is not typed in
-# here: the tests below read it from the full ledger.
-VAL_NUMBERS = ["5.782", "2.915", "4.5", "60.0", "1.375"]
+# for turn 1, the stand-in for turn 12. The baseline has none: start() never scores the
+# validation period. Turn 1's margin is not typed in here: the tests below read it from the
+# full ledger.
+VAL_NUMBERS = ["2.915", "4.5", "60.0", "1.375"]
 
 
 def test_only_a_judged_idea_has_a_margin_of_error_and_only_it_gets_the_line(turns):

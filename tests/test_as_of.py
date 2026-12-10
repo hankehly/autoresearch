@@ -8,6 +8,10 @@ and the model sandbox are the real ones. Only the agent
 is replaced: a stand-in that changes model.py and returns a reply, as Claude Code would, so
 no login token is needed. About 1 minute.
 
+An advance and the holdout are each handed a judge, as a turn is. Where a test reads which
+questions one asked, it is handed a judge that writes each down and passes it on to the real
+one, so the test can show that neither scores the validation period (docs/adr/0005).
+
 The sections follow one store and one as-of date through time, step by step, as a person
 would: make_data.py, a turn, six months arrive, an advance, a turn, one more month arrives,
 another advance, a turn, the holdout, a reset, and an advance to a chosen month. Each step is a fixture that asks for the step
@@ -473,7 +477,7 @@ def stops(action, *args) -> str:
     action : Callable
         What to run.
     *args
-        What to hand it: for loop.advance, the task.
+        What to hand it: for loop.advance, the task and the judge.
 
     Returns
     -------
@@ -573,7 +577,7 @@ def turn_1(task, judge_stopped) -> dict:
         "template", the task's own brief, agent/program.md in its folder.
     """
     task.champion.write_text(BASELINE)
-    loop.start(task)
+    loop.start(task, loop.judge)
     row, brief = play(task, REGRESSION)
     return {
         "row": row,
@@ -701,7 +705,7 @@ def advances_cut_short(six_months_arrived, task) -> dict:
     dict
         "before", the three files an advance writes, as they were. "crashed", the line the
         first advance stopped with, and "after_crashed", the three files after it.
-        "measured_under", the as-of date the second advance asked for the champion's scores
+        "measured_under", the as-of date the second advance asked for the champion's score
         under, "as_of_file_then", what the as-of file said at that moment, and
         "after_measuring", the three files after it. "after_interrupted", the three files
         after the third.
@@ -709,24 +713,25 @@ def advances_cut_short(six_months_arrived, task) -> dict:
     seen: dict[str, Any] = {"before": files_an_advance_writes(task)}
 
     task.champion.write_text(CRASHES)
-    seen["crashed"] = stops(loop.advance, task)
+    seen["crashed"] = stops(loop.advance, task, loop.judge)
     seen["after_crashed"] = files_an_advance_writes(task)
     task.champion.write_text(REGRESSION)
 
-    def interrupted_while_measuring(task, as_of) -> dict[str, float]:
-        """Stands in for loop.champion_scores() when Ctrl-C arrives while the champion is measured."""
-        seen["measured_under"] = as_of
+    def interrupted_while_measuring(task, command, *args) -> dict:
+        """Stands in for loop.judge(): Ctrl-C arrives while the champion is scored."""
+        if command != "score":
+            return loop.judge(task, command, *args)
+        seen["measured_under"] = args[-1]  # the as-of date: the last of what follows "score"
         seen["as_of_file_then"] = task.as_of_file.read_text()
         raise KeyboardInterrupt
 
-    with pytest.MonkeyPatch.context() as patch, pytest.raises(KeyboardInterrupt):
-        patch.setattr(loop, "champion_scores", interrupted_while_measuring)
-        loop.advance(task)
+    with pytest.raises(KeyboardInterrupt):
+        loop.advance(task, interrupted_while_measuring)
     seen["after_measuring"] = files_an_advance_writes(task)
 
     with pytest.MonkeyPatch.context() as patch, pytest.raises(KeyboardInterrupt):
         patch.setattr(ledger, "agent_copy", interrupted)
-        loop.advance(task)
+        loop.advance(task, loop.judge)
     seen["after_interrupted"] = files_an_advance_writes(task)
     return seen
 
@@ -757,7 +762,7 @@ def test_an_advance_interrupted_while_it_writes_the_ledgers_leaves_the_as_of_dat
 
 
 @pytest.fixture(scope="module")
-def advanced_to_2026_06(advances_cut_short, task) -> dict:
+def advanced_to_2026_06(advances_cut_short, task, recording_judge) -> dict:
     """Advance: loop.advance(), with the store reaching 2026-06.
 
     Parameters
@@ -766,16 +771,21 @@ def advanced_to_2026_06(advances_cut_short, task) -> dict:
         The step before: the as-of date is still 2025-12, and the champion is the regression.
     task : loop.Task
         The test file's task.
+    recording_judge : Callable
+        The fixture in conftest.py: a real judge that writes down each question.
 
     Returns
     -------
     dict
-        "stopped", the line the advance stopped with ("" if it ran to the end); "as_of", the
-        text of the as-of file; "periods", what `judge.py periods` printed; "rows", the full
-        ledger; "agent_ledger", the lines of the agent's copy; and "champion", the task's agent/model.py.
+        "stopped", the line the advance stopped with ("" if it ran to the end); "asked", the
+        questions it asked the judge; "as_of", the text of the as-of file; "periods", what
+        `judge.py periods` printed; "rows", the full ledger; "agent_ledger", the lines of the
+        agent's copy; and "champion", the task's agent/model.py.
     """
-    stopped = stops(loop.advance, task)
+    asked = []
+    stopped = stops(loop.advance, task, recording_judge(asked))
     return {
+        "asked": asked,
         "stopped": stopped,
         "as_of": task.as_of_file.read_text(),
         "periods": periods(task, loop.read_as_of(task)),
@@ -805,12 +815,36 @@ def test_advance_its_row_is_the_advance_event_measured_against_nothing(advanced_
     assert cells(row, "event", "against", "confirmation") == ["advance", "-", "-"]
 
 
-def test_advance_the_row_holds_the_champions_scores_on_the_new_practice_and_validation_periods(
+def test_advance_the_row_holds_the_champions_mae_on_the_new_practice_period(
     advanced_to_2026_06,
 ):
-    # 2.970 and 2.768
+    # 2.970
     row = advanced_to_2026_06["rows"][-1]
-    assert (float(row["practice"]), float(row["val_mae"])) == EXPECTED["2026-06"]["regression"][:2]
+    assert float(row["practice"]) == EXPECTED["2026-06"]["regression"][0]
+
+
+def test_advance_the_row_has_no_validation_number(advanced_to_2026_06):
+    row = advanced_to_2026_06["rows"][-1]
+    assert cells(row, "val_mae", "win_pct", "bar_pct", "margin") == ["-", "-", "-", "-"]
+
+
+def test_advance_asks_the_judge_nothing_on_the_validation_period(
+    advanced_to_2026_06, on_validation
+):
+    asked = advanced_to_2026_06["asked"]
+    assert asked, "advance() was handed the recording judge, so it asked it something"
+    assert on_validation(asked) == []
+
+
+def test_advance_asks_for_the_new_periods_the_champions_practice_mae_and_the_next_confidence_level(
+    advanced_to_2026_06, task
+):
+    # the next confidence level: turn 1's try counts 6/12 by now, so the next idea is number 1.5
+    assert advanced_to_2026_06["asked"] == [
+        ("periods", "--as-of", "2026-06"),
+        ("score", "practice", task.champion, "--as-of", "2026-06"),
+        ("bar", 1.5),
+    ]
 
 
 def test_advance_old_rows_are_not_measured_again(advanced_to_2026_06, turn_1):
@@ -883,7 +917,7 @@ def turn_2(advanced_to_2026_06, task, tmp_path_factory) -> dict:
         "practice": {words[0].rstrip(":"): float(words[1]) for words in lines},
         "row": row,
         "brief": brief,
-        "second_advance": stops(loop.advance, task),
+        "second_advance": stops(loop.advance, task, loop.judge),
         "as_of": task.as_of_file.read_text(),
         "rows": ledger.read(task.ledger),
     }
@@ -1029,7 +1063,7 @@ def advanced_to_2026_07(one_more_month_arrived, task) -> dict:
         text of the as-of file; "advanced_row", the row the advance added; "agent_ledger_top",
         the first line of the agent's copy; and "row", turn 3's row.
     """
-    stopped = stops(loop.advance, task)
+    stopped = stops(loop.advance, task, loop.judge)
     seen = {
         "stopped": stopped,
         "as_of": task.as_of_file.read_text(),
@@ -1045,11 +1079,13 @@ def test_advance_after_one_more_month_as_of_txt_reads_2026_07(advanced_to_2026_0
     assert advanced_to_2026_07["as_of"] == "2026-07\n"
 
 
-def test_its_row_holds_the_champions_scores_on_the_periods_one_month_on(advanced_to_2026_07):
-    # 2.917 and 2.807
+def test_its_row_holds_the_champions_practice_mae_one_month_on_and_no_validation_number(
+    advanced_to_2026_07,
+):
+    # 2.917
     row = advanced_to_2026_07["advanced_row"]
-    assert cells(row, "as_of", "verdict") == ["2026-07", "advanced"]
-    assert (float(row["practice"]), float(row["val_mae"])) == EXPECTED["2026-07"]["regression"][:2]
+    assert cells(row, "as_of", "verdict", "val_mae") == ["2026-07", "advanced", "-"]
+    assert float(row["practice"]) == EXPECTED["2026-07"]["regression"][0]
 
 
 def test_agents_copy_the_top_line_follows_the_newest_advance(advanced_to_2026_07):
@@ -1076,11 +1112,11 @@ def test_turn_1s_try_counts_5_12_by_then_so_the_bar_is_96_47_pct(advanced_to_202
     assert cells(advanced_to_2026_07["row"], *VALIDATION) == ["2.812", "44.65", "96.47"]
 
 
-# --- loop.holdout(task): the holdout period of the as-of date, with validation measured now ------
+# --- loop.holdout(task): the holdout period of the as-of date, and no other ---------------------
 
 
 @pytest.fixture(scope="module")
-def holdout_printed(task, advanced_to_2026_07) -> str:
+def holdout_printed(task, advanced_to_2026_07, recording_judge) -> dict:
     """Run loop.holdout() under the as-of date 2026-07.
 
     Parameters
@@ -1089,31 +1125,59 @@ def holdout_printed(task, advanced_to_2026_07) -> str:
         The test file's task.
     advanced_to_2026_07 : dict
         The step before: the as-of date is 2026-07, and one idea has been kept.
+    recording_judge : Callable
+        The fixture in conftest.py: a real judge that writes down each question.
 
     Returns
     -------
-    str
-        What loop.holdout() printed.
+    dict
+        "printed", what loop.holdout() printed, and "asked", the questions it asked the judge.
     """
-    printed = io.StringIO()
+    printed, asked = io.StringIO(), []
     with contextlib.redirect_stdout(printed):
-        loop.holdout(task)
-    return printed.getvalue()
+        loop.holdout(task, recording_judge(asked))
+    return {"printed": printed.getvalue(), "asked": asked}
 
 
-def test_holdout_the_baseline_and_the_kept_model_each_with_its_validation_score_measured_now_and_its_holdout_score(
+def test_holdout_the_baseline_and_the_kept_model_each_with_its_holdout_mae_and_nothing_else(
     holdout_printed,
 ):
     table = {
-        line.split(":")[0]: line.split()[-2:]
-        for line in holdout_printed.splitlines()
+        line.split(":")[0]: line.split()[-1:]
+        for line in holdout_printed["printed"].splitlines()
         if line.startswith("turn ")
     }
-    assert table == {"turn 0": ["5.80", "5.88"], "turn 1": ["2.81", "2.72"]}
+    assert table == {"turn 0": ["5.88"], "turn 1": ["2.72"]}
 
 
-def test_holdout_it_says_which_months_those_are(holdout_printed):
-    assert "validation is 2025-02 to 2026-01, holdout is 2026-02 to 2026-07" in holdout_printed
+def test_holdout_prints_no_validation_column_or_mae(holdout_printed):
+    printed = holdout_printed["printed"]
+    header = next(line for line in printed.splitlines() if line.startswith("model"))
+    assert header.split()[-1] == "holdout"
+    assert "val" not in header
+    assert "5.80" not in printed and "2.81" not in printed  # each model's validation MAE
+
+
+def test_holdout_it_says_which_months_the_holdout_period_holds_and_names_no_validation_months(
+    holdout_printed,
+):
+    printed = holdout_printed["printed"]
+    assert "holdout is 2026-02 to 2026-07" in printed
+    assert "validation" not in printed
+
+
+def test_holdout_asks_the_judge_nothing_on_the_validation_period(holdout_printed, on_validation):
+    asked = holdout_printed["asked"]
+    assert asked, "holdout() was handed the recording judge, so it asked it something"
+    assert on_validation(asked) == []
+
+
+def test_holdout_asks_for_the_periods_and_each_models_holdout_mae(holdout_printed, task):
+    assert holdout_printed["asked"] == [
+        ("periods", "--as-of", "2026-07"),
+        ("score", "holdout", task.history / "turn_0.py", "--as-of", "2026-07"),
+        ("score", "holdout", task.history / "turn_1.py", "--as-of", "2026-07"),
+    ]
 
 
 # --- loop.reset(task): back to the as-of date in the start row; the store keeps its months -------
@@ -1125,7 +1189,7 @@ def after_reset(holdout_printed, task) -> dict:
 
     Parameters
     ----------
-    holdout_printed : str
+    holdout_printed : dict
         The step before: the as-of date is 2026-07.
     task : loop.Task
         The test file's task.
@@ -1189,13 +1253,13 @@ def advanced_with_no_ledger(after_reset, task) -> dict:
     """
     task.champion.write_text(CRASHES)
     seen = {
-        "crashed": stops(loop.advance, task),
+        "crashed": stops(loop.advance, task, loop.judge),
         "left_behind": [path.name for path in (task.ledger, task.agent_ledger) if path.exists()],
         "as_of_after_crashed": task.as_of_file.read_text(),
     }
     task.champion.write_text(BASELINE)
 
-    seen["stopped"] = stops(loop.advance, task)
+    seen["stopped"] = stops(loop.advance, task, loop.judge)
     seen["rows"] = ledger.read(task.ledger)
     loop.reset(task)
     seen["as_of_after_reset"] = task.as_of_file.read_text()
@@ -1218,8 +1282,8 @@ def test_advance_with_no_ledger_the_baselines_start_row_is_measured_under_2025_1
         cells(row, "turn", "as_of", "verdict", "practice", "val_mae")
         for row in advanced_with_no_ledger["rows"]
     ] == [
-        ["0", "2025-12", "start", "5.656", "5.782"],
-        ["-", "2026-07", "advanced", "5.65", "5.801"],
+        ["0", "2025-12", "start", "5.656", "-"],
+        ["-", "2026-07", "advanced", "5.65", "-"],
     ]
 
 
@@ -1255,7 +1319,8 @@ def advanced_to_a_chosen_month(advanced_with_no_ledger, task) -> dict:
     """
     seen: dict[str, Any] = {
         "refused": {
-            month: stops(loop.advance, task, month) for month in ("2025-12", "2025-11", "2026-08")
+            month: stops(loop.advance, task, loop.judge, month)
+            for month in ("2025-12", "2025-11", "2026-08")
         },
         "command_line": run(task, "loop.py", "advance", "--to", "2026-08"),
         "left_behind": [path.name for path in (task.ledger, task.agent_ledger) if path.exists()],
@@ -1263,10 +1328,10 @@ def advanced_to_a_chosen_month(advanced_with_no_ledger, task) -> dict:
     }
     printed = io.StringIO()
     with contextlib.redirect_stdout(printed):
-        loop.advance(task, "2026-03")
+        loop.advance(task, loop.judge, "2026-03")
     seen["printed"] = printed.getvalue()
     seen["as_of_chosen"] = task.as_of_file.read_text()
-    seen["stopped_newest"] = stops(loop.advance, task)
+    seen["stopped_newest"] = stops(loop.advance, task, loop.judge)
     seen["rows"] = ledger.read(task.ledger)
     loop.reset(task)
     seen["as_of_after_reset"] = task.as_of_file.read_text()

@@ -350,7 +350,38 @@ def need_same_lengths(task) -> None:
         )
 
 
-def periods(task, as_of) -> dict:
+def judge(task, *args) -> dict:
+    """Run the judge as a process of its own, on one task, and read its answer.
+
+    Parameters
+    ----------
+    task : Task
+        The task. The judge is told its folder, where it reads the settings and the data
+        store.
+    *args
+        The judge's command and what follows it, as on the command line: for example
+        `judge(task, "practice", champion, candidate, "--as-of", as_of)`. Every command but
+        `bar` needs the as-of date: the judge never looks it up.
+
+    Returns
+    -------
+    dict
+        What the judge printed, a JSON object. If the judge failed, `{"error": ...}` with
+        the last line of its error text.
+    """
+    run = subprocess.run(
+        [sys.executable, str(JUDGE / "judge.py"), *map(str, args), "--task", str(task.folder)],
+        capture_output=True,
+        text=True,
+        timeout=900,
+    )
+    if run.returncode != 0:
+        lines = run.stderr.strip().splitlines()
+        return {"error": lines[-1] if lines else "judge failed"}
+    return json.loads(run.stdout)
+
+
+def periods(task, as_of, judge=judge) -> dict:
     """Ask the judge for a task's periods, which it counts back from an as-of date.
 
     Parameters
@@ -360,6 +391,8 @@ def periods(task, as_of) -> dict:
     as_of : str
         The as-of date, written as year-month. It need not be the one in the task's
         state/as_of.txt: advance() asks about the date it is about to move to.
+    judge : Callable[..., dict]
+        Who is asked: judge() unless a command hands over the judge it was handed.
 
     Returns
     -------
@@ -605,37 +638,6 @@ def copy_submission(work, candidate) -> bool:
     return True
 
 
-def judge(task, *args) -> dict:
-    """Run the judge as a process of its own, on one task, and read its answer.
-
-    Parameters
-    ----------
-    task : Task
-        The task. The judge is told its folder, where it reads the settings and the data
-        store.
-    *args
-        The judge's command and what follows it, as on the command line: for example
-        `judge(task, "practice", champion, candidate, "--as-of", as_of)`. Every command but
-        `bar` needs the as-of date: the judge never looks it up.
-
-    Returns
-    -------
-    dict
-        What the judge printed, a JSON object. If the judge failed, `{"error": ...}` with
-        the last line of its error text.
-    """
-    run = subprocess.run(
-        [sys.executable, str(JUDGE / "judge.py"), *map(str, args), "--task", str(task.folder)],
-        capture_output=True,
-        text=True,
-        timeout=900,
-    )
-    if run.returncode != 0:
-        lines = run.stderr.strip().splitlines()
-        return {"error": lines[-1] if lines else "judge failed"}
-    return json.loads(run.stdout)
-
-
 def try_count(task, as_of) -> float:
     """Work out a task's try count under an as-of date. The bar rises with this number.
 
@@ -659,7 +661,7 @@ def try_count(task, as_of) -> float:
     return ledger.try_count(ledger.read(task.ledger), as_of, validation_months)
 
 
-def log(task, turn, as_of, idea, verdict, **cells) -> None:
+def log(task, turn, as_of, idea, verdict, judge=judge, **cells) -> None:
     """Add a row to a task's full ledger and print it, then rewrite the agent's copy.
 
     cells are the row's other columns by name; those left out show as "-". Every row records
@@ -678,6 +680,9 @@ def log(task, turn, as_of, idea, verdict, **cells) -> None:
         The idea, in a few words.
     verdict : str
         One of the verdicts in ledger.py.
+    judge : Callable[..., dict]
+        Who is asked for the next idea's confidence level: judge() unless a command hands
+        over the judge it was handed.
     **cells
         The row's other columns, by name.
     """
@@ -697,51 +702,55 @@ def log(task, turn, as_of, idea, verdict, **cells) -> None:
     )
 
 
-def champion_scores(task, as_of) -> dict[str, float]:
-    """Measure a task's champion, its agent/model.py, on the practice and validation periods.
+def champion_practice_mae(task, as_of, judge) -> float:
+    """Measure a task's champion, its agent/model.py, on the practice period.
 
-    It writes nothing, so advance() can measure under a date it has not moved to yet.
+    Only judging an idea may score the validation period (docs/adr/0005), so this never
+    does. It writes nothing, so advance() can measure under a date it has not moved to yet.
 
     Parameters
     ----------
     task : Task
         The task.
     as_of : str
-        The as-of date the two periods are counted back from, written as year-month.
+        The as-of date the practice period is counted back from, written as year-month.
+    judge : Callable[..., dict]
+        Who does the measuring: judge(), or a test's stand-in.
 
     Returns
     -------
-    dict[str, float]
-        Its MAE on each, in the task's unit: {"practice": ..., "val": ...}.
+    float
+        Its MAE on the practice period, in the task's unit.
 
     Raises
     ------
     SystemExit
-        If the judge can't score it on one of them.
+        If the judge can't score it.
     """
-    scores = {
-        period: judge(task, "score", period, task.champion, "--as-of", as_of)
-        for period in ("practice", "val")
-    }
-    errors = [score["error"] for score in scores.values() if "error" in score]
-    if errors:
-        sys.exit(f"The champion could not be measured: {errors[0]}")
-    return {period: score["mae"] for period, score in scores.items()}
+    score = judge(task, "score", "practice", task.champion, "--as-of", as_of)
+    if "error" in score:
+        sys.exit(f"The champion could not be measured: {score['error']}")
+    return score["mae"]
 
 
-def start(task) -> None:
+def start(task, judge) -> None:
     """Start a task's research from the baseline.
 
     Save it as turn 0 and write its row, the first, to both ledgers. The baseline is measured
-    before the ledger is made, so if it can't be measured, no half-made ledger is left behind.
+    on the practice period only, so its row has no validation number. It is measured before
+    the ledger is made, so if it can't be measured, no half-made ledger is left behind.
 
     Parameters
     ----------
     task : Task
         The task. Its champion is the baseline: no idea has been kept yet.
+    judge : Callable[..., dict]
+        Asked every question start() puts, the baseline's MAE and the next idea's confidence
+        level: judge(), or a test's stand-in.
     """
     as_of = read_as_of(task)
-    scores = champion_scores(task, as_of)  # the baseline is the champion until an idea is kept
+    # the baseline is the champion until an idea is kept
+    practice = champion_practice_mae(task, as_of, judge)
     task.history.mkdir(exist_ok=True)
     shutil.copy(task.champion, task.history / "turn_0.py")
     record_lengths(task)  # the lengths the ledger is started under: fixed until reset()
@@ -751,8 +760,8 @@ def start(task) -> None:
         as_of,
         "baseline: average of the last 7 days",
         ledger.START,
-        practice=scores["practice"],
-        val_mae=scores["val"],
+        judge,
+        practice=practice,
         event=ledger.START,
     )
 
@@ -879,7 +888,7 @@ def turn(task, t, agent, judge) -> None:
     )
 
 
-def advance(task, to=None) -> None:
+def advance(task, judge, to=None) -> None:
     """Move a task's as-of date forward: to a month chosen, or to the newest month in its data store.
 
     The months up to the new date become part of the research. Run it by hand, between
@@ -888,11 +897,12 @@ def advance(task, to=None) -> None:
     rest for later advances.
 
     The four periods move with the as-of date, by whole months: one or many, depending on
-    the month moved to. The champion is measured on the new practice and validation
-    periods, and one `advanced` row in the ledgers records the two scores. That row is not a
-    try. No model changes, no old row is measured again, and nothing is scored on the
-    holdout period. The tries from before the advance now count for less (try_count()), so
-    the bar on top of the agent's ledger eases a little.
+    the month moved to. The champion is measured on the new practice period only, and one
+    `advanced` row in the ledgers records its MAE. That row is not a try, and has no
+    validation number: only judging an idea may score the validation period
+    (docs/adr/0005). No model changes, no old row is measured again, and nothing is scored
+    on the holdout period. The tries from before the advance now count for less
+    (try_count()), so the bar on top of the agent's ledger eases a little.
 
     The champion is measured first, under the new date, while as_of.txt still holds the old
     one: the judge is told the date, so nothing has to be written to ask. Only then are the
@@ -902,6 +912,9 @@ def advance(task, to=None) -> None:
     ----------
     task : Task
         The task. No other task's as-of date or ledgers change.
+    judge : Callable[..., dict]
+        Asked every question advance() puts, the periods, the champion's MAE and the next
+        idea's confidence level: judge(), or a test's stand-in. A start() it needs first is handed it too.
     to : str | None
         The month to move to, written year-month. It must be in the store and later than
         the as-of date. None moves to the store's newest month.
@@ -929,14 +942,13 @@ def advance(task, to=None) -> None:
             f"Can't advance to {new}: the as-of date is {old}, and an advance only moves forward."
         )
     if not task.ledger.exists():
-        start(
-            task
-        )  # as `run` does: the baseline's row records the as-of date the research started under
+        # as `run` does: the baseline's row records the as-of date the research started under
+        start(task, judge)
     # the three files an advance writes, as they were. Empty until just before the first write
     before = {}
     try:
-        found = periods(task, new)  # the measuring writes nothing,
-        scores = champion_scores(task, new)  # so cut short here, there is nothing to put back
+        found = periods(task, new, judge)  # the measuring writes nothing,
+        practice = champion_practice_mae(task, new, judge)  # so cut short here, nothing to put back
         print(
             f"as-of date {old} -> {new}: "
             + ", ".join(
@@ -954,8 +966,8 @@ def advance(task, to=None) -> None:
             new,
             f"as-of date advanced from {old} to {new}: the champion (turn {champion['turn']}) measured again",
             ledger.ADVANCED,
-            practice=scores["practice"],
-            val_mae=scores["val"],
+            judge,
+            practice=practice,
             event=ledger.ADVANCE,
         )
     except BaseException:  # the champion can't be measured, a timeout or Ctrl-C
@@ -966,32 +978,29 @@ def advance(task, to=None) -> None:
         raise
 
 
-def holdout(task) -> None:
+def holdout(task, judge) -> None:
     """Score a task's baseline and every kept model on the holdout period.
 
-    The holdout period is the newest months, which no decision about any idea has used.
-    Beside each holdout score goes the model's validation score, measured now on the current
-    validation period: the val_mae in an old ledger row may come from other months.
+    The holdout period is the newest months, which no decision about any idea has used. Only
+    the holdout period is scored: only judging an idea may score the validation period
+    (docs/adr/0005).
 
     Parameters
     ----------
     task : Task
         The task.
+    judge : Callable[..., dict]
+        Asked every question holdout() puts, the periods and each model's MAE: judge(), or a
+        test's stand-in.
     """
     as_of = read_as_of(task)
-    found = periods(task, as_of)
-    print(
-        f"as-of date {as_of}: validation is {found['val'][0]} to {found['val'][-1]}, "
-        f"holdout is {found['holdout'][0]} to {found['holdout'][-1]}"
-    )
-    print(f"{'model, MAE in ' + task.settings['unit']:<58}{'val':>6}{'holdout':>9}")
+    found = periods(task, as_of, judge)
+    print(f"as-of date {as_of}: holdout is {found['holdout'][0]} to {found['holdout'][-1]}")
+    print(f"{'model, MAE in ' + task.settings['unit']:<58}{'holdout':>9}")
     for r in ledger.champions(ledger.read(task.ledger)):
         model = task.history / f"turn_{r['turn']}.py"
-        val_mae, holdout_mae = (
-            judge(task, "score", period, model, "--as-of", as_of)["mae"]
-            for period in ("val", "holdout")
-        )
-        print(f"{'turn ' + r['turn'] + ': ' + r['idea']:<58.58}{val_mae:>6.2f}{holdout_mae:>9.2f}")
+        holdout_mae = judge(task, "score", "holdout", model, "--as-of", as_of)["mae"]
+        print(f"{'turn ' + r['turn'] + ': ' + r['idea']:<58.58}{holdout_mae:>9.2f}")
 
 
 def reset(task) -> None:
@@ -1063,17 +1072,17 @@ if __name__ == "__main__":
         build()
         start_proxy()
         if not task.ledger.exists():
-            start(task)
+            start(task, judge)
         last = ledger.last_turn(ledger.read(task.ledger))
         for t in range(last + 1, last + 1 + asked.turns):
             turn(task, t, run_agent, judge)
     elif asked.command == "advance":
         store.need(task.store, task.settings["target"])
         build()
-        advance(task, asked.to)
+        advance(task, judge, asked.to)
     elif asked.command == "holdout":
         store.need(task.store, task.settings["target"])
         build()
-        holdout(task)
+        holdout(task, judge)
     elif asked.command == "reset":
         reset(task)
