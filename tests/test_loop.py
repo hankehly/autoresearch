@@ -1145,6 +1145,17 @@ class Explored:
     reset: tuple[str, str]
 
 
+# The top of an agent's copy as the loop wrote it before issue #60: the champion, the try
+# count with the judge's confidence level, and the old practice gate.
+STALE_AGENT_LEDGER = (
+    "# Champion: turn 0, practice MAE 5.656 MWh\n"
+    "# Try count: 12.00. Confidence level for the next idea: a win share of 99.62%"
+    " over the judge's bootstrap resamples.\n"
+    "# To be judged, an idea needs a win share of at least 90% over the practice bootstrap"
+    " resamples.\n"
+)
+
+
 def explore_once(task, model_code, practice) -> After:
     """Run `explore 1` on a task, with a stand-in agent and a stand-in judge.
 
@@ -1188,6 +1199,8 @@ def explored(make_task) -> Explored:
     task = make_task("explore")
     task.champion.write_text(BASELINE)
     first = explore_once(task, REGRESSION, SMALL_GAIN)  # no ledger yet: it starts one first
+    # the agent's copy as the loop wrote it before issue #60, as the town's still is
+    task.agent_ledger.write_text(STALE_AGENT_LEDGER)
     second = explore_once(task, WITH_YESTERDAY, NO_GAIN)
     turns = [row["turn"] for row in ledger.read(task.ledger)]
 
@@ -1223,6 +1236,14 @@ def test_improvements_carry_across_two_explore_runs(explored):
         "1",
         "dropped on practice",
     ]
+
+
+def test_a_turn_hands_the_agent_a_fresh_copy_of_the_ledger_whatever_the_old_one_said(explored):
+    # an agent's copy from before the challenger existed: the turn rewrites it from the full
+    # ledger and the task's settings first, so the agent never reads the old confidence level
+    top = explored.second.workspace_ledger.splitlines()[:2]
+    assert top == ["# Challenger: turn 1, practice MAE 4.0 MWh", THRESHOLD]
+    assert "Confidence level" not in explored.second.workspace_ledger
 
 
 def test_the_next_turn_number_follows_the_ledgers_highest(explored):

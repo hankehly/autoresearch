@@ -628,6 +628,24 @@ def copy_candidate(work, candidate) -> bool:
     return True
 
 
+def write_agent_ledger(task) -> None:
+    """Write a task's agent ledger afresh from its full ledger and its settings.
+
+    The agent reads the two lines on top as what it must beat: the challenger, and
+    challenge_pct. So the copy is written from the newest of both, never trusted as it was
+    left: a copy written by an older loop, or before challenge_pct was changed, would tell
+    the agent the wrong thing.
+
+    Parameters
+    ----------
+    task : Task
+        The task. Its full ledger exists.
+    """
+    rows = ledger.read(task.ledger)
+    unit = task.settings["unit"]
+    task.agent_ledger.write_text(ledger.agent_copy(rows, task.settings["challenge_pct"], unit))
+
+
 def log(task, turn, as_of, idea, verdict, **cells) -> None:
     """Add a row to a task's full ledger and print it, then rewrite the agent's copy.
 
@@ -657,9 +675,7 @@ def log(task, turn, as_of, idea, verdict, **cells) -> None:
         f" win share {row['practice_wins']}% | {verdict}",
         flush=True,
     )
-    task.agent_ledger.write_text(
-        ledger.agent_copy(ledger.read(task.ledger), task.settings["challenge_pct"], unit)
-    )
+    write_agent_ledger(task)
 
 
 def practice_mae(task, model, as_of, judge) -> float:
@@ -791,6 +807,7 @@ def turn(task, t, agent, judge) -> None:
     shutil.copy(AGENT_FOLDER / "practice.py", work / "practice.py")  # the same for every task
     write_settings(task, work)  # the settings practice.py needs, as values
     shutil.copy(challenger, work / "model.py")  # the agent changes the challenger
+    write_agent_ledger(task)  # afresh: the copy on disk may be older than the settings
     shutil.copy(task.agent_ledger, work / "ledger.tsv")
     (work / "program.md").write_text(brief(task, as_of))  # the loop's rules and the dates put in
 
