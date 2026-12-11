@@ -133,15 +133,11 @@ batch has been run on it yet (`tasks/tepco/README.md`).
 
 ## One turn of the loop
 
-![One turn: the agent's files are copied to a throwaway workspace, the agent changes model.py and replies, the loop measures the change on the practice period, a submitted change whose win share over the practice bootstrap resamples is at least 90% goes to the judge, which keeps it or throws it away, every outcome is written to the full ledger, and the next turn's agent reads a copy without the validation columns](docs/research-loop.drawio.png)
+![One turn: the agent's files are copied to a throwaway workspace with the challenger as model.py, the agent changes model.py and replies, the loop measures the candidate against the challenger on the practice period, a candidate whose win share over the practice bootstrap resamples is at least challenge_pct (90%) becomes the new challenger and otherwise the challenger stays, every outcome is written to the full ledger, and the next turn's agent reads a copy without the validation columns. No turn reads the validation or holdout period or changes the champion](docs/research-loop.drawio.png)
 
 The diagram is a `.drawio.png`: it displays as an image and also opens for editing in draw.io.
-It shows a turn as it was before issue #60, when a submitted idea went to the judge at once.
-Today a turn explores (`docs/adr/0005`): the agent's workspace gets the challenger as
-`model.py`, the loop measures the candidate against the challenger on the practice period,
-and a candidate whose win share reaches the task's `challenge_pct` (90% for the town)
-becomes the new challenger. No turn goes to the judge on the validation period, and no turn
-changes the champion.
+A turn explores (`docs/adr/0005`): it builds a challenger on the practice period only. No
+turn goes to the judge on the validation period, and no turn changes the champion.
 
 ## Who sees which months
 
