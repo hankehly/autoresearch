@@ -243,7 +243,7 @@ def test_the_model_sandboxs_newest_month_is_the_one_before_the_first_scored_mont
 
 def test_hand_off_no_model_py_nothing_comes_back(tmp_path):
     kept = tmp_path / "kept.py"
-    assert loop.copy_submission(tmp_path, kept) is False
+    assert loop.copy_candidate(tmp_path, kept) is False
     assert not kept.exists()
 
 
@@ -251,14 +251,14 @@ def test_hand_off_a_shortcut_is_refused(tmp_path):
     kept = tmp_path / "kept.py"
     (tmp_path / "elsewhere.txt").write_text("some other file on your Mac")
     (tmp_path / "model.py").symlink_to(tmp_path / "elsewhere.txt")
-    assert loop.copy_submission(tmp_path, kept) is False
+    assert loop.copy_candidate(tmp_path, kept) is False
     assert not kept.exists()
 
 
 def test_hand_off_a_plain_model_py_comes_back(tmp_path):
     kept = tmp_path / "kept.py"
     (tmp_path / "model.py").write_text("# a plain model.py\n")
-    assert loop.copy_submission(tmp_path, kept) is True
+    assert loop.copy_candidate(tmp_path, kept) is True
     assert kept.read_text() == "# a plain model.py\n"
 
 

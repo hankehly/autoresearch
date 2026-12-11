@@ -183,7 +183,7 @@ def baseline(tmp_path_factory) -> Path:
             "--as-of",
             "2025-12",
         ],
-        ["loop.py", "run", "1"],
+        ["loop.py", "explore", "1"],
         ["loop.py", "holdout"],
         ["loop.py", "advance"],
     ],

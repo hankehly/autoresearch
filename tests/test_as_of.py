@@ -8,6 +8,11 @@ and the model sandbox are the real ones. Only the agent
 is replaced: a stand-in that changes model.py and returns a reply, as Claude Code would, so
 no login token is needed. About 1 minute.
 
+Each turn explores (docs/adr/0005): a candidate that beats the challenger on the practice
+period becomes the new challenger, and nothing a turn does changes the champion. So an
+advance measures the challenger, and the holdout scores the baseline alone: no idea is
+kept until a confirmation keeps one.
+
 An advance and the holdout are each handed a judge, as a turn is. Where a test reads which
 questions one asked, it is handed a judge that writes each down and passes it on to the real
 one, so the test can show that neither scores the validation period (docs/adr/0005).
@@ -416,8 +421,7 @@ VALIDATION = ("val_mae", "win_pct", "bar_pct")
 
 
 def play(task, model_code) -> tuple[dict[str, str], str]:
-    """Run a task's next turn. The stand-in agent writes model_code over model.py and asks for
-    it to be judged.
+    """Run a task's next exploration turn. The stand-in agent writes model_code over model.py.
 
     Parameters
     ----------
@@ -442,7 +446,6 @@ def play(task, model_code) -> tuple[dict[str, str], str]:
                 "idea": "an idea worth trying",
                 "lesson": "What this turn taught me.",
                 "practice": None,
-                "submit": True,
             }
         }
 
@@ -502,7 +505,7 @@ def agent_ledger(task) -> list[str]:
     Returns
     -------
     list[str]
-        Its lines: three comment lines, the column names, then one line per row.
+        Its lines: two comment lines, the column names, then one line per row.
     """
     return task.agent_ledger.read_text().splitlines()
 
@@ -510,7 +513,7 @@ def agent_ledger(task) -> list[str]:
 def in_agent_sandbox(task, work, *command) -> str:
     """Run a command in an agent sandbox with the agent's months at /data and no network.
     Its workspace holds practice.py, the settings.json the loop writes, the regression as
-    champion.py and WITH_YESTERDAY as model.py.
+    challenger.py and WITH_YESTERDAY as model.py.
 
     Parameters
     ----------
@@ -531,7 +534,7 @@ def in_agent_sandbox(task, work, *command) -> str:
     work.chmod(0o755)
     shutil.copy(ROOT / "agent" / "practice.py", work / "practice.py")
     loop.write_settings(task, work)
-    (work / "champion.py").write_text(REGRESSION)
+    (work / "challenger.py").write_text(REGRESSION)
     (work / "model.py").write_text(WITH_YESTERDAY)
     ran = subprocess.run(
         [
@@ -588,12 +591,14 @@ def turn_1(task, judge_stopped) -> dict:
     }
 
 
-def test_turn_1_under_2025_12_the_regression_is_kept_with_the_scores_it_always_had(turn_1):
+def test_turn_1_under_2025_12_the_regression_is_the_new_challenger_with_the_score_it_always_had(
+    turn_1,
+):
     assert cells(turn_1["row"], "turn", "verdict", "practice", "val_mae") == [
         "1",
-        "KEPT",
+        "new challenger",
         "3.036",
-        "2.915",
+        "-",
     ]
 
 
@@ -602,8 +607,8 @@ def test_both_rows_so_far_record_the_as_of_date_they_were_measured_under(turn_1)
 
 
 def test_the_agents_copy_has_the_as_of_column_too(turn_1):
-    assert turn_1["agent_ledger"][3].split("\t")[:3] == ["turn", "event", "as_of"]
-    assert turn_1["agent_ledger"][5].split("\t")[:3] == ["1", "explore", "2025-12"]
+    assert turn_1["agent_ledger"][2].split("\t")[:3] == ["turn", "event", "as_of"]
+    assert turn_1["agent_ledger"][4].split("\t")[:3] == ["1", "explore", "2025-12"]
 
 
 def test_the_brief_in_the_workspace_has_its_dates_filled_in(turn_1):
@@ -612,7 +617,8 @@ def test_the_brief_in_the_workspace_has_its_dates_filled_in(turn_1):
     assert "`/data` holds 2023-01 to 2024-06" in brief
     assert "practice period, 2023-07 to 2024-06" in brief
     assert "/data/month=2023-01/part.parquet" in brief
-    assert "over the 12 months" in brief
+    assert "on the 12 months after your data ends" in brief
+    assert "of their 52 weeks" in brief
     assert [line for line in brief.splitlines() if "{" in line] == []  # no {name} is left unfilled
 
 
@@ -632,7 +638,7 @@ def six_months_arrived(task, turn_1) -> dict:
     task : loop.Task
         The test file's task.
     turn_1 : dict
-        The step before: one kept idea, under the as-of date 2025-12.
+        The step before: one new challenger, under the as-of date 2025-12.
 
     Returns
     -------
@@ -689,9 +695,9 @@ def files_an_advance_writes(task) -> list[bytes]:
 
 @pytest.fixture(scope="module")
 def advances_cut_short(six_months_arrived, task) -> dict:
-    """Try three advances that can't finish: one whose champion crashes, one interrupted
-    while the champion is measured, and one interrupted while it writes the ledgers. The
-    champion is the regression again afterwards.
+    """Try three advances that can't finish: one whose challenger crashes, one interrupted
+    while the challenger is measured, and one interrupted while it writes the ledgers. The
+    challenger is the regression again afterwards.
 
     Parameters
     ----------
@@ -705,20 +711,20 @@ def advances_cut_short(six_months_arrived, task) -> dict:
     dict
         "before", the three files an advance writes, as they were. "crashed", the line the
         first advance stopped with, and "after_crashed", the three files after it.
-        "measured_under", the as-of date the second advance asked for the champion's score
+        "measured_under", the as-of date the second advance asked for the challenger's score
         under, "as_of_file_then", what the as-of file said at that moment, and
         "after_measuring", the three files after it. "after_interrupted", the three files
         after the third.
     """
     seen: dict[str, Any] = {"before": files_an_advance_writes(task)}
 
-    task.champion.write_text(CRASHES)
+    task.challenger.write_text(CRASHES)
     seen["crashed"] = stops(loop.advance, task, loop.judge)
     seen["after_crashed"] = files_an_advance_writes(task)
-    task.champion.write_text(REGRESSION)
+    task.challenger.write_text(REGRESSION)
 
     def interrupted_while_measuring(task, command, *args) -> dict:
-        """Stands in for loop.judge(): Ctrl-C arrives while the champion is scored."""
+        """Stands in for loop.judge(): Ctrl-C arrives while the challenger is scored."""
         if command != "score":
             return loop.judge(task, command, *args)
         seen["measured_under"] = args[-1]  # the as-of date: the last of what follows "score"
@@ -736,7 +742,7 @@ def advances_cut_short(six_months_arrived, task) -> dict:
     return seen
 
 
-def test_an_advance_that_cant_measure_the_champion_stops_and_leaves_the_as_of_date_and_the_ledger_as_they_were(
+def test_an_advance_that_cant_measure_the_challenger_stops_and_leaves_the_as_of_date_and_the_ledger_as_they_were(
     advances_cut_short,
 ):
     assert "could not be measured" in advances_cut_short["crashed"]
@@ -744,7 +750,7 @@ def test_an_advance_that_cant_measure_the_champion_stops_and_leaves_the_as_of_da
     assert advances_cut_short["after_crashed"] == advances_cut_short["before"]
 
 
-def test_an_advance_measures_the_champion_under_the_new_date_while_the_as_of_file_still_holds_the_old_one(
+def test_an_advance_measures_the_challenger_under_the_new_date_while_the_as_of_file_still_holds_the_old_one(
     advances_cut_short,
 ):
     assert advances_cut_short["measured_under"] == "2026-06"
@@ -768,7 +774,7 @@ def advanced_to_2026_06(advances_cut_short, task, recording_judge) -> dict:
     Parameters
     ----------
     advances_cut_short : dict
-        The step before: the as-of date is still 2025-12, and the champion is the regression.
+        The step before: the as-of date is still 2025-12, and the challenger is the regression.
     task : loop.Task
         The test file's task.
     recording_judge : Callable
@@ -780,7 +786,8 @@ def advanced_to_2026_06(advances_cut_short, task, recording_judge) -> dict:
         "stopped", the line the advance stopped with ("" if it ran to the end); "asked", the
         questions it asked the judge; "as_of", the text of the as-of file; "periods", what
         `judge.py periods` printed; "rows", the full ledger; "agent_ledger", the lines of the
-        agent's copy; and "champion", the task's agent/model.py.
+        agent's copy; "champion", the task's agent/model.py; and "challenger", its
+        agent/challenger.py.
     """
     asked = []
     stopped = stops(loop.advance, task, recording_judge(asked))
@@ -792,6 +799,7 @@ def advanced_to_2026_06(advances_cut_short, task, recording_judge) -> dict:
         "rows": ledger.read(task.ledger),
         "agent_ledger": agent_ledger(task),
         "champion": task.champion.read_text(),
+        "challenger": task.challenger.read_text(),
     }
 
 
@@ -815,7 +823,7 @@ def test_advance_its_row_is_the_advance_event_measured_against_nothing(advanced_
     assert cells(row, "event", "against", "confirmation") == ["advance", "-", "-"]
 
 
-def test_advance_the_row_holds_the_champions_mae_on_the_new_practice_period(
+def test_advance_the_row_holds_the_challengers_mae_on_the_new_practice_period(
     advanced_to_2026_06,
 ):
     # 2.970
@@ -836,14 +844,12 @@ def test_advance_asks_the_judge_nothing_on_the_validation_period(
     assert on_validation(asked) == []
 
 
-def test_advance_asks_for_the_new_periods_the_champions_practice_mae_and_the_next_confidence_level(
+def test_advance_asks_for_the_new_periods_and_the_challengers_practice_mae_and_nothing_else(
     advanced_to_2026_06, task
 ):
-    # the next confidence level: turn 1's try counts 6/12 by now, so the next idea is number 1.5
     assert advanced_to_2026_06["asked"] == [
         ("periods", "--as-of", "2026-06"),
-        ("score", "practice", task.champion, "--as-of", "2026-06"),
-        ("bar", 1.5),
+        ("score", "practice", task.challenger, "--as-of", "2026-06"),
     ]
 
 
@@ -851,18 +857,19 @@ def test_advance_old_rows_are_not_measured_again(advanced_to_2026_06, turn_1):
     assert advanced_to_2026_06["rows"][:2] == turn_1["rows"]
 
 
-def test_advance_the_champions_model_is_unchanged(advanced_to_2026_06):
-    assert advanced_to_2026_06["champion"] == REGRESSION
+def test_advance_neither_model_changes(advanced_to_2026_06):
+    assert (advanced_to_2026_06["champion"], advanced_to_2026_06["challenger"]) == (
+        BASELINE,
+        REGRESSION,
+    )
 
 
-def test_agents_copy_the_top_lines_give_the_champions_new_practice_score_and_a_try_count_of_one_half(
+def test_agents_copy_the_top_lines_give_the_challengers_new_practice_score_and_the_threshold(
     advanced_to_2026_06,
 ):
-    # turn 1's try was judged on 2024-07 to 2025-06. Six of those twelve months are still in the
-    # validation period, so it counts 6/12. The advance itself is not a try
     assert advanced_to_2026_06["agent_ledger"][:2] == [
-        "# Champion: turn 1, practice MAE 2.97 MWh",
-        "# Try count: 0.50. Confidence level for the next idea: a win share of 96.67% over the judge's bootstrap resamples.",
+        "# Challenger: turn 1, practice MAE 2.97 MWh",
+        "# To replace the challenger, a candidate needs a win share of at least 90% over the practice bootstrap resamples.",
     ]
 
 
@@ -878,7 +885,7 @@ def test_agents_copy_the_advanced_row_shows_the_new_practice_score_and_no_valida
         "-",
         "advanced",
     ]
-    assert "2.768" not in "\n".join(advanced_to_2026_06["agent_ledger"])
+    assert "2.768" not in "\n".join(advanced_to_2026_06["agent_ledger"])  # its validation MAE
 
 
 # --- After the advance: the agent and the judge work on the new periods --------------------
@@ -908,7 +915,7 @@ def turn_2(advanced_to_2026_06, task, tmp_path_factory) -> dict:
     """
     months = sorted(in_agent_sandbox(task, tmp_path_factory.mktemp("agent"), "ls", "/data").split())
     printed = in_agent_sandbox(
-        task, tmp_path_factory.mktemp("agent"), "python", "practice.py", "champion.py", "model.py"
+        task, tmp_path_factory.mktemp("agent"), "python", "practice.py", "challenger.py", "model.py"
     )
     lines = [line.split() for line in printed.splitlines() if ":" in line]
     row, brief = play(task, WITH_YESTERDAY)
@@ -930,14 +937,14 @@ def test_the_agent_sandbox_holds_data_through_2024_12_24_months_from_2023_01(tur
 
 def test_practice_py_scores_the_newest_12_months_of_that_data(turn_2):
     # 2024-01 to 2024-12: 2.970 against 2.922, won 86.18%
-    assert turn_2["practice"] == {"champion_mae": 2.97, "model_mae": 2.922, "wins_pct": 86.18}
+    assert turn_2["practice"] == {"challenger_mae": 2.97, "model_mae": 2.922, "wins_pct": 86.18}
 
 
 def test_a_turn_after_the_advance_its_row_is_turn_2_under_the_as_of_date_2026_06(turn_2):
     assert cells(turn_2["row"], "turn", "as_of") == ["2", "2026-06"]
 
 
-def test_that_turn_the_loop_measured_the_same_practice_numbers_as_practice_py_too_few_wins_to_be_judged(
+def test_that_turn_the_loop_measured_the_same_practice_numbers_as_practice_py_too_few_wins_to_replace_the_challenger(
     turn_2,
 ):
     assert cells(turn_2["row"], *PRACTICE, "verdict", *VALIDATION) == [
@@ -1042,7 +1049,7 @@ def test_model_sandbox_under_2026_06_its_newest_month_is_the_one_before_the_peri
     assert one_more_month_arrived["model_sandbox_newest"][period] == newest
 
 
-# --- The next advance moves one month, and ideas are judged on the new validation period ----
+# --- The next advance moves one month, and candidates are measured on the new practice period ----
 
 
 @pytest.fixture(scope="module")
@@ -1079,7 +1086,7 @@ def test_advance_after_one_more_month_as_of_txt_reads_2026_07(advanced_to_2026_0
     assert advanced_to_2026_07["as_of"] == "2026-07\n"
 
 
-def test_its_row_holds_the_champions_practice_mae_one_month_on_and_no_validation_number(
+def test_its_row_holds_the_challengers_practice_mae_one_month_on_and_no_validation_number(
     advanced_to_2026_07,
 ):
     # 2.917
@@ -1089,27 +1096,28 @@ def test_its_row_holds_the_champions_practice_mae_one_month_on_and_no_validation
 
 
 def test_agents_copy_the_top_line_follows_the_newest_advance(advanced_to_2026_07):
-    assert advanced_to_2026_07["agent_ledger_top"] == "# Champion: turn 1, practice MAE 2.917 MWh"
+    assert advanced_to_2026_07["agent_ledger_top"] == "# Challenger: turn 1, practice MAE 2.917 MWh"
 
 
-def test_a_turn_under_2026_07_the_same_idea_now_wins_95_17_pct_on_practice_so_it_is_judged(
+def test_a_turn_under_2026_07_the_same_idea_now_wins_95_17_pct_on_practice_so_it_is_the_new_challenger(
     advanced_to_2026_07,
 ):
-    # judged on the validation period 2025-02 to 2026-01
     assert cells(advanced_to_2026_07["row"], "turn", "as_of", *PRACTICE, "verdict") == [
         "3",
         "2026-07",
         "2.917",
         "2.846",
         "95.17",
-        "thrown away",
+        "new challenger",
     ]
 
 
-def test_turn_1s_try_counts_5_12_by_then_so_the_bar_is_96_47_pct(advanced_to_2026_07):
-    # seven of its twelve validation months have left, so the idea is judged as number 1 + 5/12
-    # and must reach a win share of 1 - 5% / 1.4167 = 96.47%
-    assert cells(advanced_to_2026_07["row"], *VALIDATION) == ["2.812", "44.65", "96.47"]
+def test_that_turn_scored_nothing_on_the_validation_period_and_no_turn_was_a_try(
+    advanced_to_2026_07, task
+):
+    # the try count fading after an advance is in tests/test_ledger.py's table
+    assert cells(advanced_to_2026_07["row"], *VALIDATION) == ["-", "-", "-"]
+    assert ledger.try_count(ledger.read(task.ledger), "2026-07", 12) == 0
 
 
 # --- loop.holdout(task): the holdout period of the as-of date, and no other ---------------------
@@ -1124,7 +1132,7 @@ def holdout_printed(task, advanced_to_2026_07, recording_judge) -> dict:
     task : loop.Task
         The test file's task.
     advanced_to_2026_07 : dict
-        The step before: the as-of date is 2026-07, and one idea has been kept.
+        The step before: the as-of date is 2026-07, and no idea has been kept.
     recording_judge : Callable
         The fixture in conftest.py: a real judge that writes down each question.
 
@@ -1139,15 +1147,14 @@ def holdout_printed(task, advanced_to_2026_07, recording_judge) -> dict:
     return {"printed": printed.getvalue(), "asked": asked}
 
 
-def test_holdout_the_baseline_and_the_kept_model_each_with_its_holdout_mae_and_nothing_else(
-    holdout_printed,
-):
+def test_holdout_the_baseline_alone_with_its_holdout_mae_and_nothing_else(holdout_printed):
+    # exploration kept no idea, so the baseline is the only champion there has been
     table = {
         line.split(":")[0]: line.split()[-1:]
         for line in holdout_printed["printed"].splitlines()
         if line.startswith("turn ")
     }
-    assert table == {"turn 0": ["5.88"], "turn 1": ["2.72"]}
+    assert table == {"turn 0": ["5.88"]}
 
 
 def test_holdout_prints_no_validation_column_or_mae(holdout_printed):
@@ -1155,7 +1162,7 @@ def test_holdout_prints_no_validation_column_or_mae(holdout_printed):
     header = next(line for line in printed.splitlines() if line.startswith("model"))
     assert header.split()[-1] == "holdout"
     assert "val" not in header
-    assert "5.80" not in printed and "2.81" not in printed  # each model's validation MAE
+    assert "5.80" not in printed  # the baseline's validation MAE
 
 
 def test_holdout_it_says_which_months_the_holdout_period_holds_and_names_no_validation_months(
@@ -1176,7 +1183,6 @@ def test_holdout_asks_for_the_periods_and_each_models_holdout_mae(holdout_printe
     assert holdout_printed["asked"] == [
         ("periods", "--as-of", "2026-07"),
         ("score", "holdout", task.history / "turn_0.py", "--as-of", "2026-07"),
-        ("score", "holdout", task.history / "turn_1.py", "--as-of", "2026-07"),
     ]
 
 
@@ -1197,8 +1203,8 @@ def after_reset(holdout_printed, task) -> dict:
     Returns
     -------
     dict
-        "as_of", the text of the as-of file; "newest", the store's newest month; "model",
-        the task's agent/model.py; and "left_behind", which of the ledgers, the record of the
+        "as_of", the text of the as-of file; "newest", the store's newest month; "model"
+        and "challenger", the task's agent/model.py and agent/challenger.py; and "left_behind", which of the ledgers, the record of the
         period lengths they were started under and the history folder still exist.
     """
     loop.reset(task)
@@ -1206,6 +1212,7 @@ def after_reset(holdout_printed, task) -> dict:
         "as_of": task.as_of_file.read_text(),
         "newest": store.months(task.store)[-1],
         "model": task.champion.read_text(),
+        "challenger": task.challenger.read_text(),
         "left_behind": [
             path.name
             for path in (task.ledger, task.agent_ledger, task.lengths_file, task.history)
@@ -1222,12 +1229,14 @@ def test_reset_the_store_still_holds_the_ingested_months(after_reset):
     assert after_reset["newest"] == "2026-07"
 
 
-def test_reset_the_baseline_is_back_and_the_ledgers_and_history_are_cleared(after_reset):
-    assert after_reset["model"] == BASELINE
+def test_reset_the_baseline_is_back_in_both_models_and_the_ledgers_and_history_are_cleared(
+    after_reset,
+):
+    assert after_reset["model"] == after_reset["challenger"] == BASELINE
     assert after_reset["left_behind"] == []
 
 
-# With no ledger yet, an advance starts one first, as `run` does, so the start row still
+# With no ledger yet, an advance starts one first, as `explore` does, so the start row still
 # records the as-of date the research started under. The baseline is measured before the
 # ledger is made, so a baseline that can't be measured leaves nothing half made.
 

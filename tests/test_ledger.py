@@ -35,11 +35,12 @@ def cells(row, *names) -> list[str]:
 # --- The verdicts, and what each one means ----------------------------------------------
 
 
-def test_there_are_eight_verdicts():
+def test_there_are_nine_verdicts():
     assert list(ledger.VERDICTS) == [
         "start",
         "KEPT",
         "thrown away",
+        "new challenger",
         "dropped on practice",
         "no change",
         "crashed",
@@ -59,6 +60,15 @@ def test_only_start_and_kept_make_a_champion():
     assert [verdict for verdict, means in ledger.VERDICTS.items() if means["champion"]] == [
         "start",
         "KEPT",
+    ]
+
+
+def test_only_start_kept_and_new_challenger_make_a_challenger():
+    # a kept idea is the champion, and the challenger too, until a candidate beats it
+    assert [verdict for verdict, means in ledger.VERDICTS.items() if means["challenger"]] == [
+        "start",
+        "KEPT",
+        "new challenger",
     ]
 
 
@@ -235,6 +245,80 @@ def test_the_research_started_under_the_as_of_date_in_the_baselines_row():
     assert ledger.start_as_of(FIVE_ROWS) == "2025-12"
 
 
+# --- The challenger: built up by exploration turns (issue #60) -------------------------------
+# The baseline, then four exploration turns: two candidates beat the challenger of their day,
+# one fell short and one crashed. Each row's `against` names the challenger it started from.
+EXPLORED = [
+    row(0, "start", practice="5.656", event="start"),
+    row(1, "new challenger", event="explore", against="0", practice="3.036", practice_wins="100.0"),
+    row(
+        2,
+        "dropped on practice",
+        event="explore",
+        against="1",
+        practice="3.05",
+        practice_wins="40.0",
+    ),
+    row("-", "advanced", as_of="2026-06", practice="2.97", event="advance"),
+    row(3, "new challenger", as_of="2026-06", event="explore", against="1", practice="2.88"),
+    row(4, "crashed", as_of="2026-06", event="explore", against="3"),
+]
+
+
+def test_the_challenger_is_the_baseline_until_a_candidate_beats_it():
+    assert ledger.challenger(EXPLORED[:1])["turn"] == "0"
+
+
+def test_the_challenger_is_the_newest_new_challenger_and_a_later_row_leaves_it():
+    assert ledger.challenger(EXPLORED[:3])["turn"] == "1"
+    assert ledger.challenger(EXPLORED)["turn"] == "3"
+
+
+def test_exploration_never_changes_the_champion():
+    assert ledger.champion(EXPLORED)["turn"] == "0"
+
+
+def test_a_kept_idea_is_the_challenger_too_until_a_candidate_beats_it():
+    # an old ledger's rows: no new challenger yet, so the champion is the challenger
+    assert ledger.challenger(FIVE_ROWS)["turn"] == "1"
+
+
+def test_following_against_rebuilds_a_challengers_lineage_back_to_the_champion():
+    # turn 3 started from turn 1, which started from the baseline
+    assert ledger.lineage(EXPLORED, "3") == ["3", "1", "0"]
+
+
+def test_a_lineage_stops_at_a_row_that_is_no_exploration_such_as_an_old_kept_idea():
+    # turn 1 of FIVE_ROWS was kept by an old turn, which the ledger counts as the champion
+    rows = [
+        *[{**r, "event": "-"} for r in FIVE_ROWS],  # as the town's old rows read
+        row(4, "new challenger", as_of="2026-06", event="explore", against="1"),
+        row(5, "new challenger", as_of="2026-06", event="explore", against="4"),
+    ]
+    assert ledger.lineage(rows, "5") == ["5", "4", "1"]
+
+
+def test_a_lineage_stops_at_a_kept_idea_whose_row_says_explore():
+    # run wrote a kept idea's row with event explore between issues #58 and #60, as turn 1
+    # of FIVE_ROWS: it made the champion, so the lineage ends there, not at the baseline
+    rows = [
+        *FIVE_ROWS,
+        row(4, "new challenger", as_of="2026-06", event="explore", against="1"),
+        row(5, "new challenger", as_of="2026-06", event="explore", against="4"),
+    ]
+    assert ledger.lineage(rows, "5") == ["5", "4", "1"]
+
+
+def test_exploration_counts_no_try():
+    assert ledger.try_count(EXPLORED, "2026-06", 12) == 0
+
+
+def test_the_next_turn_follows_the_highest_turn_number_not_the_newest_rows():
+    # a confirmation's rows will reuse their challenger's turn number (issue #56)
+    rows = [*EXPLORED, row(3, "thrown away", as_of="2026-06")]
+    assert ledger.last_turn(rows) == 4
+
+
 # --- The full ledger's file: add() and read() -------------------------------------------
 
 
@@ -386,6 +470,32 @@ def test_a_new_row_in_an_old_ledger_brings_the_header_line_up_to_date(old_ledger
     assert [row["margin"] for row in ledger.read(old_ledger)] == ["-", "-", "0.087"]
 
 
+def test_bringing_an_old_header_up_to_date_is_one_atomic_step_so_a_failure_leaves_the_file_whole(
+    old_ledger, monkeypatch
+):
+    # the file is replaced whole, never truncated and rewritten: if the swap fails, as a
+    # crash or Ctrl-C at that moment would, the record is exactly as it was
+    before = old_ledger.read_bytes()
+
+    def swap_fails(source, target) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(ledger.os, "replace", swap_fails)
+    with pytest.raises(KeyboardInterrupt):
+        ledger.add(old_ledger, 2, "2025-12", "an idea", "no change")
+    assert old_ledger.read_bytes() == before
+    assert sorted(path.name for path in old_ledger.parent.iterdir()) == ["ledger.tsv"]
+
+
+def test_an_old_header_brought_up_to_date_keeps_every_old_row_byte_for_byte(old_ledger):
+    before = old_ledger.read_text().splitlines()
+    ledger.add(old_ledger, 2, "2025-12", "an idea", "no change")
+    after = old_ledger.read_text().splitlines()
+    assert after[0] == "\t".join(ledger.COLUMNS)
+    assert after[1:-1] == before[1:]
+    assert sorted(path.name for path in old_ledger.parent.iterdir()) == ["ledger.tsv"]
+
+
 # --- The event, against and confirmation columns (issue #58) -------------------------------
 # A full ledger as the loop wrote it before them: its practice_against was then called
 # practice_champion. The baseline, a kept idea, an idea thrown away, an advance.
@@ -457,36 +567,36 @@ def test_a_new_row_in_a_ledger_from_before_the_event_column_leaves_its_rows_as_w
 
 # --- The agent's ledger -----------------------------------------------------------------
 
-AGENTS_COPY = ledger.agent_copy(
-    FIVE_ROWS, try_count=1.5, bar_pct=98.0, submit_pct=90, unit="MWh"
-).splitlines()
+AGENTS_COPY = ledger.agent_copy(FIVE_ROWS, challenge_pct=90, unit="MWh").splitlines()
 
 
-def test_the_agents_copy_starts_with_three_comment_lines():
-    assert AGENTS_COPY[:3] == [
-        # after an advance, the champion's practice score is the one in the advance's row
-        "# Champion: turn 1, practice MAE 2.97 MWh",
-        "# Try count: 1.50. Confidence level for the next idea: a win share of 98.0% over the judge's bootstrap resamples.",
-        "# To be judged, an idea needs a win share of at least 90% over the practice bootstrap resamples.",
+def test_the_agents_copy_starts_with_two_comment_lines_the_challenger_and_the_threshold():
+    assert AGENTS_COPY[:2] == [
+        # after an advance, the challenger's practice score is the one in the advance's row
+        "# Challenger: turn 1, practice MAE 2.97 MWh",
+        "# To replace the challenger, a candidate needs a win share of at least 90% over the practice bootstrap resamples.",
     ]
 
 
-def test_before_any_advance_the_champions_practice_score_is_the_one_in_its_own_row():
-    lines = ledger.agent_copy(FIVE_ROWS[:3], try_count=2, bar_pct=98.33, submit_pct=90, unit="MWh")
-    assert lines.splitlines()[:2] == [
-        "# Champion: turn 1, practice MAE 3.036 MWh",
-        "# Try count: 2.00. Confidence level for the next idea: a win share of 98.33% over the judge's bootstrap resamples.",
+def test_the_agents_copy_names_no_try_count_and_no_confidence_level():
+    assert [line for line in AGENTS_COPY if "Try count" in line or "Confidence" in line] == []
+
+
+def test_before_any_advance_the_challengers_practice_score_is_the_one_in_its_own_row():
+    lines = ledger.agent_copy(EXPLORED[:3], challenge_pct=85, unit="MWh").splitlines()
+    assert lines[:2] == [
+        "# Challenger: turn 1, practice MAE 3.036 MWh",
+        "# To replace the challenger, a candidate needs a win share of at least 85% over the practice bootstrap resamples.",
     ]
 
 
-def test_an_idea_kept_after_an_advance_brings_its_own_practice_score():
-    rows = [*FIVE_ROWS, row(4, "KEPT", as_of="2026-06", practice="2.91")]
-    lines = ledger.agent_copy(rows, try_count=2.5, bar_pct=98.57, submit_pct=90, unit="MWh")
-    assert lines.splitlines()[0] == "# Champion: turn 4, practice MAE 2.91 MWh"
+def test_a_new_challenger_after_an_advance_brings_its_own_practice_score():
+    lines = ledger.agent_copy(EXPLORED, challenge_pct=90, unit="GW").splitlines()
+    assert lines[0] == "# Challenger: turn 3, practice MAE 2.88 GW"
 
 
 def test_the_agents_copy_has_no_validation_column():
-    assert AGENTS_COPY[3].split("\t") == [
+    assert AGENTS_COPY[2].split("\t") == [
         "turn",
         "event",
         "as_of",
@@ -510,7 +620,7 @@ def test_the_agents_copy_holds_no_number_from_the_validation_period():
 
 
 def test_the_agents_copy_has_one_row_per_ledger_row_with_practice_numbers_and_the_verdict():
-    assert [line.split("\t") for line in AGENTS_COPY[4:]] == [
+    assert [line.split("\t") for line in AGENTS_COPY[3:]] == [
         ["0", "start", "2025-12", "-", "-", "-", "5.656", "-", "start", "-"],
         [
             "1",
@@ -553,6 +663,4 @@ def test_the_agents_copy_has_one_row_per_ledger_row_with_practice_numbers_and_th
 
 
 def test_the_agents_copy_ends_with_a_new_line():
-    assert ledger.agent_copy(
-        FIVE_ROWS, try_count=1.5, bar_pct=98.0, submit_pct=90, unit="MWh"
-    ).endswith("\n")
+    assert ledger.agent_copy(FIVE_ROWS, challenge_pct=90, unit="MWh").endswith("\n")

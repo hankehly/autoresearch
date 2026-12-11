@@ -49,7 +49,7 @@ def run(*command) -> subprocess.CompletedProcess:
 # Every command that works on a task, each with everything it needs but the task.
 
 COMMANDS = [
-    ["loop.py", "run", "1"],
+    ["loop.py", "explore", "1"],
     ["loop.py", "advance"],
     ["loop.py", "holdout"],
     ["loop.py", "reset"],
@@ -107,10 +107,24 @@ BROKEN = {
         TOWNS_SETTINGS.replace("reveal_lag = 1", "reveal_lag = 1.5"),
         "reveal_lag",
     ),
+    # the practice win share a candidate needs to replace the challenger (issue #60)
+    "a missing challenge_pct": (
+        TOWNS_SETTINGS.replace("challenge_pct = 90\n", ""),
+        "challenge_pct",
+    ),
+    "a misspelt challenge_pct": (
+        TOWNS_SETTINGS.replace("challenge_pct = 90", "challenge_pc = 90"),
+        "challenge_pc",
+    ),
+    # a win share is a share of resamples: above 100% none could reach it
+    "a challenge_pct above 100": (
+        TOWNS_SETTINGS.replace("challenge_pct = 90", "challenge_pct = 101"),
+        "challenge_pct",
+    ),
 }
 
 
-def test_the_towns_settings_are_load_in_mwh_periods_of_6_12_and_12_months_and_a_reveal_lag_of_1():
+def test_the_towns_settings_are_load_in_mwh_periods_of_6_12_and_12_months_a_reveal_lag_of_1_and_a_challenge_pct_of_90():
     # what the judge and the practice script had typed in before tasks had settings files
     assert settings.read(ROOT / "tasks" / "town") == {
         "target": "load",
@@ -119,6 +133,7 @@ def test_the_towns_settings_are_load_in_mwh_periods_of_6_12_and_12_months_and_a_
         "validation_months": 12,
         "practice_months": 12,
         "reveal_lag": 1,
+        "challenge_pct": 90,
     }
 
 
@@ -150,125 +165,88 @@ def test_a_command_given_a_missing_misspelt_or_impossible_setting_stops_with_one
     assert name in stopped.stderr
 
 
+def test_run_is_gone_explore_takes_its_place(tmp_path):
+    # issue #60: exploration is the only kind of turn, and no turn spends a try
+    refused = run("loop.py", "run", "1", "--task", str(tmp_path))
+    assert refused.returncode != 0
+    assert "invalid choice: 'run'" in refused.stderr
+    assert "explore" in refused.stderr  # argparse lists the commands there are
+
+
 def test_build_is_the_one_command_of_the_loop_that_takes_no_task():
     built = run("loop.py", "build")
     assert built.returncode == 0, built.stderr[-300:]
 
 
-# --- The brief is two files, and joined they are the brief the agent always had ---------------
+# --- The brief is two files, and joined they are the brief issue #60 wrote ------------------------
 # The town's description is tasks/town/agent/program.md, and the loop's rules are
-# agent/rules.md. Before tasks were folders the two were one file, agent/program.md. This is
-# the SHA-256 of that file with the dates of the as-of date 2025-12 filled in. See it with:
-#
-#     git show 51ea0e9:agent/program.md | uv run python -c "import hashlib, sys; print(hashlib.sha256(
-#         sys.stdin.read().format(data_first='2023-01', data_last='2024-06',
-#         practice_first='2023-07', practice_last='2024-06', practice_months=12,
-#         validation_months=12).encode()).hexdigest())"
-OLD_BRIEF_SHA256 = "5f4974f611f2aa19f929f9a57c39c9853e777e7ee8c238cd7bd4114037f5945a"
-# Two parts are new since. Tasks got settings files, and the loop writes the ones practice.py
-# reads into the workspace (loop.write_settings()): the brief says what that file is.
-SETTINGS_JSON_BULLET = """\
-- `settings.json`: what `practice.py` knows about the task, written by the loop each turn.
-  `target` is the column a model predicts, `unit` the unit of the MAE,
-  `practice_months` the practice period's length and `reveal_lag` how many days before a
-  predicted day the model's history ends. Changing it changes only what `practice.py` prints.
-"""
-# And tasks got a reveal lag, so the brief's sentence on what fit() and predict() are handed
-# became one that is right for any lag. For the town's lag of 1 it says the same thing.
-WHAT_A_MODEL_IS_HANDED = """\
-`predict()` is called once per day, with
-the history up to the day before it and no later day, whatever the column. `fit()` is called
-before each month's first day, with that day's history.
-"""
-WHAT_A_MODEL_WAS_HANDED = """\
-`fit()` gets every day before the month;
-`predict()` is then called once per day. """
-
-# And the brief's words became the standard ones (GLOSSARY.md): MAE for the average miss,
-# win share and bootstrap resamples for the share of reshuffles won, confidence level for
-# the bar. Each pair is (the words now, the words before), as the town's brief fills them in.
-STANDARD_TERMS = [
-    (
-        "  period. `python practice.py champion.py model.py` prints both models' MAE (mean absolute\n  error, in MWh) and the win share: the share of 10,000 bootstrap resamples of the\n  practice period's weeks in which `model.py` has the lower MAE.\n",
-        "  period. `python practice.py champion.py model.py` prints both average misses (MWh) and\n  the share of 10,000 reshuffles of the practice period's weeks that `model.py` wins.\n",
-    ),
-    (
-        "  - `KEPT`: judged, and its win share reached the confidence level. It became the champion.\n  - `thrown away`: judged, and its win share fell short of the confidence level.\n  - `dropped on practice`: never judged, because the agent didn't submit it or its win share\n    on the practice period was too low.\n",
-        "  - `KEPT`: judged, and it cleared the bar. It became the champion.\n  - `thrown away`: judged, and it didn't clear the bar.\n  - `dropped on practice`: never judged, because the agent didn't submit it or it won too\n    few of the practice reshuffles.\n",
-    ),
-    (
-        "    MAE on the new practice period.\n",
-        "    score on the new practice period.\n",
-    ),
-    (
-        "  Only `KEPT` and `thrown away` are tries, and each try raises the confidence level the next\n  idea must reach.\n",
-        "  Only `KEPT` and `thrown away` raise the bar.\n",
-    ),
-    (
-        "  with the same `as_of`. Practice MAEs from rows with an older `as_of` than the newest\n",
-        "  with the same `as_of`. Practice scores from rows with an older `as_of` than the newest\n",
-    ),
-    (
-        "  The three lines on top give the champion with its practice MAE on today's practice\n  period, the try count with the confidence level the next idea must reach at the judge,\n  and the practice win share an idea needs to be judged.\n",
-        "  The three lines on top give the champion with its practice score on today's practice\n  period, the try count with the bar the next idea must clear at the judge, and the share\n  of practice reshuffles an idea must win to be judged.\n",
-    ),
-    (
-        "The score is the MAE, mean absolute error, in MWh (lower is better).\n",
-        "The score is the average miss in MWh (lower is better).\n",
-    ),
-    (
-        "Your change is kept only if it has the lower MAE in nearly all of 10,000 bootstrap\nresamples of the judge's 52 weeks: its win share must reach a confidence level that rises\nwith every idea the judge tests, a multiple-testing correction. The 1st must reach 95%, the\n10th 99.5%, the 100th 99.95%. Small tweaks rarely reach it, so aim to cut the MAE clearly.\n",
-        "Your change is kept only if it beats the current model in nearly all of 10,000\nreshuffles of the judge's 52 weeks. The bar rises with every idea the judge tests: the\n1st must win 95% of reshuffles, the 10th 99.5%, the 100th 99.95%. Small tweaks rarely\nclear it, so aim for clear gains.\n",
-    ),
-    (
-        "The confidence level also falls a little after each `advanced` row. By then the judge's\nperiod has moved on, so an idea judged before the row counts 1/12 less for each\n",
-        "The bar also eases a little after each `advanced` row. By then the judge's period has\nmoved on, so an idea judged before the row counts 1/12 less for each\n",
-    ),
-    (
-        "now, and the confidence level the next idea must reach.\n",
-        "now, and the bar the next idea must clear.\n",
-    ),
-    (
-        "   `model.py`'s win share reaches at least the share named on the third line of\n",
-        "   `model.py` wins at least the share of practice reshuffles named on the third line of\n",
-    ),
-    (
-        "   that isn't submitted is never judged, so it doesn't raise the confidence level.\n",
-        "   that isn't submitted is never judged, so it doesn't raise the bar.\n",
-    ),
-    (
-        "   A practice MAE is only a guide; the judge's period decides.\n",
-        "   A practice score is only a guide; the judge's period decides.\n",
-    ),
-    (
-        "3. If an idea won on practice but the judge threw it away, the drop in its MAE is either\n   real but too small to prove on the judge's period, or luck on the practice period. A\n   near-copy is scored on the same months until the next `advanced` row, so it will most\n   likely be thrown away too. Try a different idea.\n",
-        "3. If an idea won on practice but the judge threw it away, its gain is either real but too\n   small to prove on the judge's period, or luck on the practice period. A near-copy is\n   scored on the same months until the next `advanced` row, so it will most likely be\n   thrown away too. Try a different idea.\n",
-    ),
-]
+# agent/rules.md. Issue #60 rewrote the rules for exploration (docs/adr/0005): the agent beats
+# the challenger on practice and never submits. Until then a test here undid each change made
+# since the two files were one and compared the result with that file: see it with
+# `git show 90dedb9:tests/test_task.py`. This is the SHA-256 of the brief the two make now,
+# with the dates of the as-of date 2025-12 filled in. A change to either file changes it: if
+# the change was meant, put the new number here, which the test's failure prints.
+BRIEF_SHA256 = "fb67da3c9cbd94d4397d287c355be9bc5e7a71f27eeabc37fcf255c06f76ed31"
 
 
-# And the ledger gained the event and against columns, and practice_champion became
-# practice_against (issue #58): the brief names them.
-LEDGER_COLUMNS = [
-    (
-        "  (`practice_against`, `practice`, `practice_wins`), and `against` names the turn of the\n  champion it was measured against. `event` says what a row records: `start` for the\n  baseline, `explore` for a turn, `advance` for an advance. From the judge's period it shows\n  the verdict and nothing else:\n",
-        "  (`practice_champion`, `practice`, `practice_wins`). From the judge's period it shows the\n  verdict and nothing else:\n",
-    ),
-]
-
-
-def test_the_towns_brief_with_the_loops_rules_put_in_is_the_brief_the_agent_always_had(
+def test_the_towns_brief_with_the_loops_rules_put_in_is_the_brief_issue_60_wrote(
     task, filled_store
 ):
     brief = loop.brief(task, "2025-12")  # the test file's task holds a copy of the town's brief
-    assert brief.count(SETTINGS_JSON_BULLET) == 1
-    assert brief.count(WHAT_A_MODEL_IS_HANDED) == 1
-    old = brief.replace(SETTINGS_JSON_BULLET, "")
-    old = old.replace(WHAT_A_MODEL_IS_HANDED, WHAT_A_MODEL_WAS_HANDED)
-    for now, before in LEDGER_COLUMNS + STANDARD_TERMS:
-        assert old.count(now) == 1, now
-        old = old.replace(now, before)
-    assert hashlib.sha256(old.encode()).hexdigest() == OLD_BRIEF_SHA256
+    assert hashlib.sha256(brief.encode()).hexdigest() == BRIEF_SHA256
+
+
+@pytest.fixture(scope="module")
+def brief(task, filled_store) -> str:
+    """The town's brief with the loop's rules and the dates of the as-of date 2025-12 put in.
+
+    Parameters
+    ----------
+    task : loop.Task
+        The test file's task, which holds a copy of the town's brief.
+    filled_store : None
+        The town's data, which the judge counts the periods in.
+
+    Returns
+    -------
+    str
+        The brief, as an agent's workspace gets it.
+    """
+    return loop.brief(task, "2025-12")
+
+
+def test_the_brief_says_model_py_is_the_challenger_and_how_to_compare_with_it(brief):
+    assert "- `model.py`: the challenger, the model each turn starts from." in brief
+    assert "2. Copy `model.py` to `challenger.py`" in brief
+    assert "4. Run `python practice.py challenger.py model.py`" in brief
+
+
+def test_the_brief_asks_the_agent_to_beat_the_challenger_on_practice(brief):
+    assert "Your aim is to beat the challenger on the practice period." in brief
+
+
+def test_the_brief_never_asks_to_submit_or_names_a_confidence_level_or_the_try_count(brief):
+    lowered = brief.lower()
+    assert [
+        words for words in ("submit", "confidence level", "try count") if words in lowered
+    ] == []
+
+
+def test_the_brief_says_a_thrown_away_confirmation_proves_no_single_idea_wrong(brief):
+    assert "It does not show that any one idea in it is wrong." in brief
+    assert "Don't undo changes one by one" in brief
+
+
+def test_the_brief_has_no_line_limit_but_still_prefers_the_simpler_model(brief):
+    assert "60 lines" not in brief
+    assert "When two models score about the same, the simpler one wins." in brief
+
+
+def test_the_brief_drops_the_two_rules_about_retrying_thrown_away_ideas(brief):
+    rules = brief.split("## Rules\n")[1].split("\n## ")[0]
+    numbered = [line[:2] for line in rules.splitlines() if line[:1].isdigit()]
+    assert numbered == ["1.", "2.", "3."]
+    assert "retry" not in rules
 
 
 def test_the_loops_rules_are_in_the_brief_once_between_the_towns_data_and_its_ideas(

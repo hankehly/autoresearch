@@ -12,9 +12,12 @@ A folder is a task when it has this file (docs/adr/0004). The town's, tasks/town
                               known before the next day is predicted. 2 fits a prediction
                               that must be finished the day before, when that day's own
                               answer does not exist yet (daily_misses() in judge/judge.py)
+    challenge_pct = 90        the win share over the practice period's bootstrap resamples,
+                              in %, that a candidate needs to replace the challenger
+                              (docs/adr/0005). Fixed however many turns run
 
 Everything else is the same for every task, and not a setting: one row per day and one guess
-per row, months as folders, the score (the MAE, mean absolute error), the keep rule and the practice gate.
+per row, months as folders, the score (the MAE, mean absolute error) and the keep rule.
 
 The loop, the judge and a task's scripts read the file through read(), and a missing or
 misspelt setting stops each of them with one line. The practice script can't import this
@@ -28,7 +31,15 @@ from pathlib import Path
 
 FILE = "task.toml"
 # Every setting, and every one is needed.
-NAMES = ["target", "unit", "holdout_months", "validation_months", "practice_months", "reveal_lag"]
+NAMES = [
+    "target",
+    "unit",
+    "holdout_months",
+    "validation_months",
+    "practice_months",
+    "reveal_lag",
+    "challenge_pct",
+]
 # The period lengths: the settings the judge counts the periods with.
 LENGTHS = ["holdout_months", "validation_months", "practice_months"]
 
@@ -77,7 +88,8 @@ def read(named) -> dict:
     -------
     dict
         Each setting by its name, as NAMES lists them: "target" and "unit" are text, the
-        three lengths are whole numbers of months, and "reveal_lag" is a whole number of days.
+        three lengths are whole numbers of months, "reveal_lag" is a whole number of days, and
+        "challenge_pct" is a number of percent.
 
     Raises
     ------
@@ -109,6 +121,12 @@ def read(named) -> dict:
         sys.exit(
             f"{path}: reveal_lag must be a whole number of days, 1 or more, "
             f"not {found['reveal_lag']!r}."
+        )
+    pct = found["challenge_pct"]
+    # a share of resamples: at 0 any candidate would pass, and above 100 none could
+    if type(pct) not in (int, float) or not 0 < pct <= 100:
+        sys.exit(
+            f"{path}: challenge_pct must be a number of percent, above 0 and at most 100, not {pct!r}."
         )
     return found
 

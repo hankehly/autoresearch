@@ -19,3 +19,9 @@ practice_months = 12
 # By then TEPCO has posted the peak of the day before that, and no later one. So the newest
 # peak a model may know is from 2 days before the predicted day (README.md).
 reveal_lag = 2
+
+# The practice win share, in %, a candidate needs to replace the challenger: the share of the
+# practice period's bootstrap resamples in which its MAE is the lower one (docs/adr/0005). It
+# stays the same however many turns run. Unlike the judge's confidence level, it is a rule of
+# thumb, not a statistical guarantee.
+challenge_pct = 90

@@ -776,6 +776,7 @@ def test_the_tepco_tasks_settings_are_peak_in_gw_periods_of_6_12_and_12_months_a
         "validation_months": 12,
         "practice_months": 12,
         "reveal_lag": 2,
+        "challenge_pct": 90,
     }
 
 

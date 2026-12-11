@@ -4,7 +4,7 @@ Setup, the token, the proxy's log, each test file and what it guards, and the co
 checks in full. `CLAUDE.md` has the short version.
 
 - uv manages Python 3.12 and the packages (`pyproject.toml`, `uv.lock`). Run everything with
-  `uv run` (for example `uv run loop.py run 5 --task tasks/town`), not `python3`, and add packages with `uv add`.
+  `uv run` (for example `uv run loop.py explore 5 --task tasks/town`), not `python3`, and add packages with `uv add`.
   numpy, pandas and pyarrow are pinned to the sandboxes' versions: change them in
   `pyproject.toml` and both sandbox Dockerfiles together. scipy is only for the simulations.
 - A fresh checkout has no data: run `uv run tasks/town/scripts/make_data.py --task tasks/town` once. It
@@ -100,7 +100,7 @@ checks in full. `CLAUDE.md` has the short version.
   ruff's `src`. Three docker argument lists sit between `# fmt: off` and `# fmt: on`, so each
   setting keeps its reason beside it. The actions in `ci.yml` are pinned to commit hashes:
   to update one, change the hash and the version in the comment beside it.
-- Docker Desktop must be running. `uv run loop.py build` builds the three images (`run`,
+- Docker Desktop must be running. `uv run loop.py build` builds the three images (`explore`,
   `advance` and `holdout` do it first anyway); `uv run pytest tests/test_sandboxes.py` checks the isolation
   (about 30 s).
 - The three images have one name each on the Mac, whichever checkout built them. A test run
@@ -108,18 +108,19 @@ checks in full. `CLAUDE.md` has the short version.
   differ must not run tests at the same time: each replaces the other's images, and a test
   then fails now and then on the other checkout's runner. Seen on 2026-12-06, between the
   worktrees of issues #28 and #34.
-- The agent sandbox can't use the Mac's Keychain login, so `loop.py run` needs a token: run
+- The agent sandbox can't use the Mac's Keychain login, so `loop.py explore` needs a token: run
   `claude setup-token` once and `export CLAUDE_CODE_OAUTH_TOKEN=...` in the shell, or put
   `CLAUDE_CODE_OAUTH_TOKEN=...` in `.env` (git-ignored) and run
-  `uv run --env-file .env loop.py run N --task tasks/town`. The sandbox runs `claude -p --model sonnet` with
+  `uv run --env-file .env loop.py explore N --task tasks/town`. The sandbox runs `claude -p --model sonnet` with
   Claude Code 2.1.319. In the first real batch (turns 9 to 33) a turn cost $0.03 to $0.12,
   usually about $0.05 (Claude Code's own estimate, `total_cost_usd` in the task's `state/history/`).
 - The proxy stays up after a run; `docker exec autoresearch-agent-proxy cat /var/log/squid/access.log`
   lists every request the agent sent through it, until the next run or test run replaces
   the proxy. Attempts to go around the proxy fail without a trace.
 - `uv run loop.py reset --task tasks/town` returns to the baseline and to the as-of date the research started
-  under, and clears the ledger and history. It is also the way to change a task's period
-  lengths: `run`, `advance` and `holdout` refuse lengths other than the ledger was started
+  under, puts the baseline back into both the champion and the challenger, and clears the
+  ledger and history. It is also the way to change a task's period
+  lengths: `explore`, `advance` and `holdout` refuse lengths other than the ledger was started
   under, and say so in one line.
 - If you change a sandbox or the messages, run `tests/test_sandboxes.py`. Docker is a
   strong fence for an over-eager agent, not a guarantee against hostile code.
@@ -144,14 +145,19 @@ checks in full. `CLAUDE.md` has the short version.
   tasks/town/state/history/turn_1.py tasks/town/state/history/turn_33.py 16 --as-of 2025-12
   --task tasks/town` gives turn 33's MAE change of -0.068 and margin of 0.141 at its own
   confidence level, 99.69%.
-- If you change `turn()`, `log()` or the reply schema, run `tests/test_loop.py` (about 1
-  minute; a stand-in agent, no token needed). `turn()` is handed its agent and its judge. In
-  that file, turn 1 (kept) and turn 11 (a crash in the judge's run) are handed the real judge
-  and use the model sandbox. The other 12 turns are handed a stand-in judge with fixed,
-  made-up answers: they prove the loop's rules, not the judge. Turns 1 and 12 are the two
-  that are judged: the file checks that each prints its `MAE change ... ± ...` line and records
-  its margin of error in the full ledger, and that no margin is in the agent's ledger or
-  in any file of a later turn's workspace.
+- If you change `turn()`, `explore()`, `log()` or the reply schema, run `tests/test_loop.py`
+  (about 1 minute; a stand-in agent, no token needed). `turn()` and `explore()` are handed
+  their agent and their judge. In that file, turn 1 (a new challenger) and turn 10 (a crash
+  in the practice run) are handed the real judge, through one that writes down each
+  question, and use the model sandbox. The other 11 turns are handed a stand-in judge with
+  fixed, made-up answers: they prove the loop's rules, not the judge. The file checks that
+  a candidate at or above `challenge_pct` becomes the challenger and one below it doesn't,
+  that the agent's workspace `model.py` is the challenger, that no turn asks the judge
+  anything but `practice`, that the champion and the try count never change, and that
+  `against` rebuilds the challenger's lineage. Its last tests run `explore()` twice on a
+  task of their own, to show that the second run starts from the challenger the first
+  left, and that a missing `challenger.py` is made from the champion only when the ledger
+  names no other challenger.
 - `agent/practice.py` carries its own copy of the judge's walk and bootstrap resampling,
   typed out again, because no code the judge runs is ever in the agent's workspace (reasons
   in `docs/adr/0003`). It reads the target, the unit, the practice period's length and the
@@ -168,10 +174,11 @@ checks in full. `CLAUDE.md` has the short version.
 - If you change how a task is named on a command line, `Task` in `loop.py`, `store.of()`, or
   either file of the brief, run `tests/test_task.py` (about 10 s). It runs every command with
   no task, with a folder that is not there, with a folder that has no `task.toml` and with a
-  missing or misspelt setting or a reveal lag that is not a whole number of 1 or more, and
-  it holds the SHA-256 of the town's brief from before the brief was two files (the line on
-  `settings.json`, added since, is taken out first, and the sentence on what `fit()` and
-  `predict()` are handed is put back as it was before the reveal lag). It also reads every Python file git holds outside
+  missing or misspelt setting, a reveal lag that is not a whole number of 1 or more, or a
+  `challenge_pct` above 100, and it holds the SHA-256 of the town's brief as issue #60 wrote
+  it: a change to either file of the brief that is meant puts the new number there, which
+  the test's failure prints. It checks the brief has no `submit`, no confidence level, no
+  try count and no 60-line limit. It also reads every Python file git holds outside
   `tasks/` and `tests/`, and fails if one imports a task's script by name, or anything
   through the name `tasks`.
 - If you change the periods, `advance`, `reset`, `holdout` or the brief's templates, run
@@ -179,7 +186,7 @@ checks in full. `CLAUDE.md` has the short version.
   searches `loop.py`, `judge/`, `agent/`, `docker/` and each task's brief for written-out
   dates and fails if it finds one: write periods as rules there, and dates in ISO 8601 (`2025-12`) everywhere else.
 - If you change `settings.py`, or a place that uses a setting (the target, the unit, a
-  period length or the reveal lag), run `tests/test_settings.py` (about 1.5 minutes). It
+  period length, the reveal lag or `challenge_pct`), run `tests/test_settings.py` (about 1.5 minutes). It
   makes five more tasks with the town's generator: `renamed` (the target called `demand`, in
   GWh), `longer` (that, with periods of 3, 18 and 6 months), `lagged` (`renamed` with a
   reveal lag of 2), and two whose lag leaves one known day, or none, before the practice

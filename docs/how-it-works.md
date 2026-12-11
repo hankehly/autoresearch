@@ -11,9 +11,10 @@ cited by number are in `docs/findings.md`.
 
   | In the task's folder | What it is | Who reads it |
   |---|---|---|
-  | `task.toml` | The task's settings: the target column's name, the unit, the three period lengths and the reveal lag | The loop, the judge and the task's scripts, through `settings.py` |
+  | `task.toml` | The task's settings: the target column's name, the unit, the three period lengths, the reveal lag and `challenge_pct` | The loop, the judge and the task's scripts, through `settings.py` |
   | `agent/program.md` | The task's brief: what is predicted, and with what data | The loop, each turn |
   | `agent/model.py` | The champion | The loop, which hands its path to the judge to score |
+  | `agent/challenger.py` | The challenger: the model each exploration turn starts from (`docs/adr/0005`) | The loop, which copies it into each turn's workspace as `model.py` |
   | `agent/ledger.tsv` | The agent's copy of the ledger | The loop, each turn |
   | `state/` | The as-of date, the full ledger, the period lengths it was started under, the history | The loop only |
   | `data/store/` | The data store, not in git | The loop, the judge and the task's scripts, through `store.py` |
@@ -30,17 +31,34 @@ cited by number are in `docs/findings.md`.
   if one does. The tests are not searched: they run the town's scripts as programs, and
   `tests/test_tepco.py` imports the TEPCO task's `fetch.py` and `check.py`, to read made-up
   files and check made-up stores with them.
-- `loop.py run N --task tasks/town`: each turn puts the agent's five files in a temp folder
-  (`practice.py` with `settings.json`, and the task's brief, champion and ledger), where a
-  fresh `claude -p` agent reads `program.md` and `ledger.tsv`, changes only `model.py` and
-  scores it against the champion on the practice period with `practice.py`, which also shows
-  a crash. It finishes with a structured reply (idea, lesson, practice numbers, submit or
-  not), which the loop checks against `REPLY_SCHEMA` in `loop.py`. Only `model.py` comes
-  back. The loop measures it on the practice period itself (`judge.py practice`, in the
-  model sandbox). If the agent submitted it and the loop measured a win share of at least
-  `SUBMIT_PCT` (90%) over the practice period's bootstrap resamples, `judge/judge.py`
-  compares it with the champion on the validation period, and it is kept or thrown away. The
-  loop then prints the idea's MAE change with its margin of error (below).
+- `loop.py explore N --task tasks/town` (issue #60, `docs/adr/0005`): N exploration turns.
+  They build up the challenger, `agent/challenger.py`, using the practice period alone. No
+  turn is a try, no turn asks the judge about the validation period, and no turn changes the
+  champion. Each turn puts the agent's five files in a temp folder (`practice.py` with
+  `settings.json`, the task's brief and ledger, and the challenger as `model.py`), where a
+  fresh `claude -p` agent reads `program.md` and `ledger.tsv`, copies `model.py` to
+  `challenger.py`, changes `model.py` and scores the two with
+  `practice.py challenger.py model.py`, which also shows a crash. It finishes with a
+  structured reply (idea, lesson, practice numbers, and no `submit`), which the loop checks
+  against `REPLY_SCHEMA` in `loop.py`. Only `model.py` comes back: the candidate, saved to
+  the history as `turn_N.py`. The loop measures it against the challenger on the practice
+  period itself (`judge.py practice`, in the model sandbox):
+
+  | The loop measured | Verdict | The challenger |
+  |---|---|---|
+  | A win share of at least the task's `challenge_pct` (90% for the town and TEPCO) | `new challenger` | Replaced by the candidate |
+  | A lower win share | `dropped on practice` | Unchanged |
+  | A model that crashed, an unchanged model, or a reply the schema refuses | `crashed`, `no change`, `invalid reply` | Unchanged |
+
+  `challenge_pct` stays the same however many turns run. The row's `against` is the
+  challenger's turn, so following `against` back through exploration rows rebuilds a
+  challenger's lineage to the champion (`lineage()` in `ledger.py`). The next turn is the
+  ledger's highest turn number plus one, so a second `explore` carries on from the
+  challenger the first left. A task with no ledger is started first (`start`). A ledger
+  from before the challenger existed, such as the town's, gets its `challenger.py` made from
+  the champion on the first `explore` or `advance`; if the ledger names a challenger other
+  than the champion and the file is missing, the command stops and names the history file
+  to copy back. Nothing can change the champion until the confirmation (issue #62) lands.
 - The brief is two files, and both are templates: they name no date. The task's own,
   `agent/program.md` in its folder, has a line that reads `{rules}`. The loop's rules,
   `agent/rules.md`, are the same for every task and go where that line is. Each turn
@@ -50,38 +68,49 @@ cited by number are in `docs/findings.md`.
   and writes the result into the workspace as `program.md`. It uses Python's `str.format`,
   so a brace meant to reach the agent as text must be doubled (`{{`), and a misspelt name
   stops the turn. So does a task's brief with no `{rules}` line. `tests/test_task.py` holds
-  the SHA-256 of the town's brief as it was when it was one file, so the join can't change a
-  character unnoticed. Two parts are new since. The line on `settings.json` is taken out
-  before the check, and the sentence on what `fit()` and `predict()` are handed, rewritten
-  for the reveal lag, is put back as it was.
-- Two ledgers (`ledger.py`). That file holds both formats, the eight verdicts with what
+  the SHA-256 of the town's brief as issue #60 wrote it, so neither file can change a
+  character unnoticed: a change that is meant puts the new number there. The brief asks the
+  agent to beat the challenger on practice. It never names the try count or the confidence
+  level, so the judge's numbers can't steer the agent (finding 10), and it tells the agent
+  that a challenger thrown away at a confirmation proves no single idea wrong.
+- Two ledgers (`ledger.py`). That file holds both formats, the nine verdicts with what
   each one means (one table, `VERDICTS`), and the questions the loop asks of the ledger: the
-  champion, the newest turn, the try count. It never starts the judge and never reads
-  the task's `state/as_of.txt`: `loop.py` hands it the as-of date, the validation period's
-  length and the confidence level. `add()` stops on a verdict that is not in the table.
+  champion (the newest `start` or `KEPT` row), the challenger (the newest `start`, `KEPT` or
+  `new challenger` row), a challenger's lineage, the highest turn number, the try count. It
+  never starts the judge and never reads the task's `state/as_of.txt`: `loop.py` hands it
+  the as-of date, the validation period's length and `challenge_pct`. `add()` stops on a
+  verdict that is not in the table.
   The task's `state/ledger.tsv` is the full record, validation MAEs
   included, and the try count behind the confidence level comes from its verdicts and its `as_of`
   column. Its `agent/ledger.tsv` is the agent's
   copy, rewritten from it after every turn: practice numbers, verdict and lesson, and no
   number from the validation period. Verdicts: `KEPT` and `thrown away` were judged and count
-  as tries; `dropped on practice` (changed, but not submitted or under `SUBMIT_PCT`),
-  `no change`, `crashed` and `invalid reply` weren't and don't. `reply_check` in the full ledger says whether the
+  as tries (only old turns have them until the confirmation lands); `new challenger`,
+  `dropped on practice`, `no change`, `crashed` and `invalid reply` are exploration's and
+  don't. `reply_check` in the full ledger says whether the
   agent's practice numbers matched the loop's. `margin` is the margin of error of a judged
   idea's MAE change (below). It is measured on the validation period, so the agent's copy
   has no such column. After it come `event` (`start`, `explore` or `advance`: what the row
-  records), `against` (on a turn's row, the champion's turn, whose practice MAE is in
-  `practice_against`, called `practice_champion` before issue #58) and `confirmation` (`-`
+  records), `against` (on a turn's row, the challenger's turn it started from, whose
+  practice MAE is in `practice_against`, called `practice_champion` before issue #58; the
+  champion's on turns before issue #60) and `confirmation` (`-`
   until the loop confirms, `docs/adr/0005`). The agent's copy shows `event` and `against`
   but not `confirmation`. A new column goes last, so a row written before it existed is a
   row with fewer cells, which `read()` gives a `-` in each.
   The first time a row is added to such a ledger, `add()` brings the header line up to date
-  and leaves the old rows as they were written. Every row records the as-of date it was
+  and leaves the old rows as they were written, byte for byte. It does that in one atomic
+  step: the new header, the old rows and the new row go to a temporary file beside the
+  ledger, which then replaces it whole (`replace_whole()`), so a crash or Ctrl-C leaves the
+  old file or the new one, never a ledger cut short. The town's ledger gets its new header
+  this way on its first `explore`. Every row records the as-of date it was
   measured under (`as_of`); old rows are never measured again. An `advanced` row is added by
-  `loop.py advance`: it has no turn number, is not a try, and holds the champion's practice
-  MAE under the new as-of date, with `-` in every validation column. The baseline's `start`
-  row has `-` there too. The top line of the agent's copy uses the
-  champion's newest practice MAE, and the second gives the try count (to two decimals)
-  with the confidence level the next idea must reach.
+  `loop.py advance`: it has no turn number, is not a try, and holds the challenger's
+  practice MAE under the new as-of date, with `-` in `against`, `practice_against` and every
+  validation column (before issue #60 it held the champion's). The baseline's `start` row
+  has `-` in the validation columns too. The agent's copy has two lines on top: the
+  challenger's turn with its practice MAE (from its own row, or from the newest `advanced`
+  row if that is later), and the win share a candidate needs, `challenge_pct`. It shows no
+  try count and no confidence level.
 - Data store (`store.py`; each task's `data/`, not in git). One folder per month in the
   layout Spark writes: `tasks/town/data/store/month=2023-01/part.parquet`, columns `date`,
   `temp_forecast` and the target, `load`, as the town's settings name it. The loop, the
@@ -159,7 +188,7 @@ cited by number are in `docs/findings.md`.
   recorded depends on it: the loop measures every idea itself.
 
   The period lengths are fixed for a ledger. `start()` records them in the task's
-  `state/period_lengths.json` with the ledger's first row. `run`, `advance` and `holdout`
+  `state/period_lengths.json` with the ledger's first row. `explore`, `advance` and `holdout`
   stop with one line naming `reset` if the settings give other lengths, and `reset` deletes
   the record with the ledgers. A ledger started before the loop kept this record, such as
   the town's, gets one the first time one of those commands checks it: the lengths its
@@ -217,19 +246,18 @@ cited by number are in `docs/findings.md`.
   if it is changed under a ledger that has rows (`docs/open-threads.md`).
 - What each command measures. On a task's data, only judging an idea may measure the
   validation period (`docs/adr/0005`). Each command below is handed its judge, as a turn
-  is, and `tests/test_loop.py` and `tests/test_as_of.py` hand `start`, `advance` and
-  `holdout` one that writes down every question, to show that none asks about the
-  validation period.
+  is, and `tests/test_loop.py` and `tests/test_as_of.py` hand `start`, exploration turns,
+  `advance` and `holdout` one that writes down every question, to show that none asks about
+  the validation period. Until the confirmation (issue #62) lands, no command does.
 
   | Command | Period it measures | What it writes |
   |---|---|---|
-  | `run`, an idea that is judged | Practice, then validation | The turn's row, with its validation numbers |
-  | `run`, any other idea | Practice | The turn's row |
-  | `start`, the baseline (run by `run` or `advance` on a task with no ledger) | Practice | The `start` row, `-` in every validation column |
-  | `advance` | Practice, under the new as-of date | The `advanced` row, `-` in every validation column |
+  | `explore`, each turn | Practice: the candidate against the challenger | The turn's row, `-` in every validation column. On `new challenger`, the challenger file |
+  | `start`, the baseline (run by `explore` or `advance` on a task with no ledger) | Practice | The `start` row, `-` in every validation column, and the challenger file, a copy of the baseline |
+  | `advance` | Practice, under the new as-of date: the challenger | The `advanced` row, `-` in every validation column |
   | `holdout` | Holdout | Nothing: it prints the holdout MAE of the baseline and of each kept model |
   | The TEPCO task's `check.py` | Practice | Nothing: it prints the champion's MAE beside TEPCO's forecast's |
-- `loop.py advance`, by hand, between batches: measures the champion on the practice
+- `loop.py advance`, by hand, between batches: measures the challenger on the practice
   period of the store's newest month (one month on or many), then moves the
   as-of date there and adds the `advanced` row. `advance --to MONTH` moves to a month of the
   store's short of the newest instead. The months after it stay unspent: no sandbox is shown
@@ -239,11 +267,12 @@ cited by number are in `docs/findings.md`.
   store, or not later than the as-of date, is refused before anything is written. It changes
   no model and measures nothing on the validation or holdout period. The tries from before it then count for
   less (the try count, below), so the confidence level falls a little. An advance happens
-  whole or not at all. While the champion is measured nothing has been written, so an
-  advance cut short there (the champion can't be measured, a timeout, Ctrl-C) leaves nothing
+  whole or not at all. While the challenger is measured nothing has been written, so an
+  advance cut short there (the challenger can't be measured, a timeout, Ctrl-C) leaves nothing
   to undo. While it writes its three files, about a second, a cut puts the as-of date and
   both ledgers back. With nothing newer in the store it stops. `loop.py reset` puts the
-  as-of date back to the one in the ledger's `start` row and leaves the store alone.
+  as-of date back to the one in the ledger's `start` row, puts the baseline back into both
+  the champion and the challenger, and leaves the store alone.
   `loop.py holdout` prints the holdout MAE of the baseline and of each kept model, and no
   validation MAE.
 - Keep rule: draw 10,000 bootstrap resamples of the scored weeks (52 in 12 months). An idea
@@ -253,7 +282,8 @@ cited by number are in `docs/findings.md`.
 - Margin of error (issue #32; `margin_of_error()` in `judge/judge.py`; the word is in
   `GLOSSARY.md`). The verdict says kept or thrown away. The margin of error says how close
   the idea came, and whether the validation period is long enough for the task. For each
-  judged idea the loop prints one more line:
+  judged idea the loop printed one more line (since issue #60 no command judges an idea;
+  the confirmation, issue #62, will print it again):
 
       MAE change -0.068 ± 0.141 MWh at a 99.69% confidence level: thrown away
 

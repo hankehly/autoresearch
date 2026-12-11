@@ -1,32 +1,28 @@
 """The research loop, for one task: a folder such as tasks/town (docs/adr/0004).
 
-Each turn:
+The loop explores (docs/adr/0005). It builds up a challenger, agent/challenger.py beside the
+champion's agent/model.py, over many turns, using the practice period alone. No turn is a
+try, no turn reads the validation period, and no turn changes the champion. Each turn:
   1. put the agent's files in a fresh, empty workspace: practice.py from agent/ with the
-     settings it needs, and the task's own champion, ledger and brief, the brief with the
-     loop's rules and the dates put in
+     settings it needs, and the task's own challenger (as model.py), ledger and brief, the
+     brief with the loop's rules and the dates put in
   2. a fresh Claude Code session reads program.md + ledger.tsv and changes model.py. It works
      in the agent sandbox: a container that sees only that workspace and the months of the
      data store up to the end of the practice period, and reaches only Claude's API.
-     It finishes with a structured reply: its idea, a lesson, its practice numbers, submit or not
-  3. only model.py comes back, and the loop measures it against the champion on the practice
-     period itself (the judge does the measuring, in the model sandbox)
-  4. if the agent submitted it and its win share on the practice period reached SUBMIT_PCT,
-     the judge compares it with the champion on the validation period, at a confidence
-     level that rises with the try count, a multiple-testing correction (see try_count() in
-     ledger.py, and judge.py)
-  5. keep it (new champion) or throw it away, and write the verdict into both ledgers
-     (ledger.py knows their formats and what each verdict means). One more line is printed
-     for a judged idea, "MAE change -0.068 ± 0.141 MWh at a 99.69% confidence level:
-     thrown away": the MAE change (the idea's MAE minus the champion's, below zero when the
-     idea is better), and its margin of error, which is how much of it could be chance at
-     that confidence level
+     It finishes with a structured reply: its idea, a lesson and its practice numbers
+  3. only model.py comes back, the candidate, and the loop measures it against the
+     challenger on the practice period itself (the judge does the measuring, in the model
+     sandbox)
+  4. if its win share over the practice bootstrap resamples reached the task's
+     challenge_pct, it replaces the challenger. Either way the verdict goes into both
+     ledgers (ledger.py knows their formats and what each verdict means)
 
-    uv run loop.py run 5 --task tasks/town     # five more turns (continues from the ledger)
+    uv run loop.py explore 5 --task tasks/town # five more turns (continues from the ledger and the challenger)
     uv run loop.py advance --task tasks/town   # by hand, between batches: move the as-of date to the store's newest month
     uv run loop.py advance --to MONTH --task tasks/town   # or to a month the store holds, short of the newest
     uv run loop.py holdout --task tasks/town   # score the holdout period once, at the end
     uv run loop.py reset --task tasks/town     # back to the baseline, and to the as-of date the research started under
-    uv run loop.py build                       # build the Docker images (run, advance and holdout do this first anyway)
+    uv run loop.py build                       # build the Docker images (explore, advance and holdout do this first anyway)
 
 Every command but build works on one task and must be told which: there is no default task.
 The Task class below says where each part of a task sits in its folder.
@@ -97,7 +93,11 @@ class Task:
         The task's brief: what is predicted and with what data. brief() puts the loop's
         rules into it.
     champion : Path
-        The current best model. An idea that is kept is copied over it.
+        The current best model: the baseline, or a model the judge kept. Exploration never
+        changes it.
+    challenger : Path
+        The model each exploration turn starts from (docs/adr/0005). A candidate that beats
+        it on the practice period is copied over it.
     agent_ledger : Path
         The agent's copy of the ledger: rewritten from the full one after every row, without
         the validation columns.
@@ -134,6 +134,7 @@ class Task:
         self.agent = self.folder / "agent"
         self.brief = self.agent / "program.md"
         self.champion = self.agent / "model.py"
+        self.challenger = self.agent / "challenger.py"
         self.agent_ledger = self.agent / "ledger.tsv"
         self.state = self.folder / "state"
         self.as_of_file = self.state / "as_of.txt"
@@ -166,39 +167,27 @@ REPLY_SCHEMA = {
             "description": "One sentence: what this turn taught you",
         },
         "practice": {
-            "description": "What practice.py printed for champion.py vs model.py, or null if you couldn't run it",
+            "description": "What practice.py printed for challenger.py vs model.py, or null if you couldn't run it",
             "anyOf": [
                 {
                     "type": "object",
                     "properties": {
-                        "champion_mae": {"type": "number", "exclusiveMinimum": 0},
+                        "challenger_mae": {"type": "number", "exclusiveMinimum": 0},
                         "model_mae": {"type": "number", "exclusiveMinimum": 0},
                         "wins_pct": {"type": "number", "minimum": 0, "maximum": 100},
                     },
-                    "required": ["champion_mae", "model_mae", "wins_pct"],
+                    "required": ["challenger_mae", "model_mae", "wins_pct"],
                     "additionalProperties": False,
                 },
                 {"type": "null"},
             ],
         },
-        "submit": {
-            "type": "boolean",
-            "description": "true asks for model.py to be judged; false logs it as dropped on practice",
-        },
     },
-    "required": ["idea", "lesson", "practice", "submit"],
+    # no "submit": the loop measures every candidate against the challenger itself, and the
+    # agent aims at the challenger on practice, never at the judge (docs/adr/0005)
+    "required": ["idea", "lesson", "practice"],
     "additionalProperties": False,
 }
-
-# An idea goes to the judge only if its win share (in %) over the practice bootstrap
-# resamples reaches this, by the loop's own measurement. The agent is told the same: the loop
-# writes the number on top of the agent's ledger, and step 4 of the brief points there.
-# A win share of 90% means the MAE change is below zero by about 0.8 times its margin of
-# error at a 95% confidence level, whatever the units. That margin is 1.645 standard
-# deviations of a measured MAE change: in the town, where it is about 0.08 MWh, the MAE
-# change is about -0.064 MWh. So the same setting fits
-# a noisier or a quieter problem without retuning.
-SUBMIT_PCT = 90
 
 # The steps of a turn are in agent/rules.md, which brief() puts into the task's brief.
 PROMPT = "Read program.md and follow its steps. Finish with the structured reply."
@@ -616,7 +605,8 @@ def check_reply(reported, measured) -> str:
     if measured is None:
         return "-"  # nothing to compare with
     gaps = (
-        abs(reported["champion_mae"] - measured["champion_mae"]),  # in the task's unit
+        # the judge calls the first model it measures the champion: in a turn, the challenger
+        abs(reported["challenger_mae"] - measured["champion_mae"]),  # in the task's unit
         abs(reported["model_mae"] - measured["candidate_mae"]),
     )
     wins_gap = abs(reported["wins_pct"] - measured["win_pct"])  # in points
@@ -626,7 +616,7 @@ def check_reply(reported, measured) -> str:
     return "ok"
 
 
-def copy_submission(work, candidate) -> bool:
+def copy_candidate(work, candidate) -> bool:
     """Bring back the agent's model.py, but only if it's a plain file.
 
     A shortcut (symlink) would be followed here on your Mac, so it could point at any file.
@@ -638,35 +628,30 @@ def copy_submission(work, candidate) -> bool:
     return True
 
 
-def try_count(task, as_of) -> float:
-    """Work out a task's try count under an as-of date. The bar rises with this number.
+def write_agent_ledger(task) -> None:
+    """Write a task's agent ledger afresh from its full ledger and its settings.
 
-    The ledger does the counting (try_count() in ledger.py: a try counts for less as the
-    months it was judged on leave the validation period). The task's settings supply the one
-    other value it needs: the validation period's length.
+    The agent reads the two lines on top as what it must beat: the challenger, and
+    challenge_pct. So the copy is written from the newest of both, never trusted as it was
+    left: a copy written by an older loop, or before challenge_pct was changed, would tell
+    the agent the wrong thing.
 
     Parameters
     ----------
     task : Task
-        The task.
-    as_of : str
-        The as-of date, written as year-month.
-
-    Returns
-    -------
-    float
-        The try count. The next idea is judged as number try count + 1.
+        The task. Its full ledger exists.
     """
-    validation_months = task.settings["validation_months"]
-    return ledger.try_count(ledger.read(task.ledger), as_of, validation_months)
+    rows = ledger.read(task.ledger)
+    unit = task.settings["unit"]
+    task.agent_ledger.write_text(ledger.agent_copy(rows, task.settings["challenge_pct"], unit))
 
 
-def log(task, turn, as_of, idea, verdict, judge=judge, **cells) -> None:
+def log(task, turn, as_of, idea, verdict, **cells) -> None:
     """Add a row to a task's full ledger and print it, then rewrite the agent's copy.
 
     cells are the row's other columns by name; those left out show as "-". Every row records
     the as-of date it was measured under, as_of. The agent's copy is rewritten after every
-    row, so the champion, the try count and the bar on top of it are always the newest.
+    row, so the challenger on top of it is always the newest.
 
     Parameters
     ----------
@@ -680,9 +665,6 @@ def log(task, turn, as_of, idea, verdict, judge=judge, **cells) -> None:
         The idea, in a few words.
     verdict : str
         One of the verdicts in ledger.py.
-    judge : Callable[..., dict]
-        Who is asked for the next idea's confidence level: judge() unless a command hands
-        over the judge it was handed.
     **cells
         The row's other columns, by name.
     """
@@ -690,20 +672,14 @@ def log(task, turn, as_of, idea, verdict, judge=judge, **cells) -> None:
     unit = task.settings["unit"]
     print(
         f"turn {turn}: {row['idea']} | practice MAE {row['practice_against']} -> {row['practice']} {unit},"
-        f" win share {row['practice_wins']}% | validation MAE {row['val_mae']} {unit},"
-        f" win share {row['win_pct']}% (confidence level {row['bar_pct']}%) | {verdict}",
+        f" win share {row['practice_wins']}% | {verdict}",
         flush=True,
     )
-    count = try_count(task, as_of)
-    # the next idea is judged as number try count + 1
-    bar_pct = judge(task, "bar", count + 1)["bar_pct"]
-    task.agent_ledger.write_text(
-        ledger.agent_copy(ledger.read(task.ledger), count, bar_pct, SUBMIT_PCT, unit)
-    )
+    write_agent_ledger(task)
 
 
-def champion_practice_mae(task, as_of, judge) -> float:
-    """Measure a task's champion, its agent/model.py, on the practice period.
+def practice_mae(task, model, as_of, judge) -> float:
+    """Measure one of a task's models on the practice period.
 
     Only judging an idea may score the validation period (docs/adr/0005), so this never
     does. It writes nothing, so advance() can measure under a date it has not moved to yet.
@@ -712,6 +688,8 @@ def champion_practice_mae(task, as_of, judge) -> float:
     ----------
     task : Task
         The task.
+    model : Path
+        The model's file, such as the task's champion or challenger.
     as_of : str
         The as-of date the practice period is counted back from, written as year-month.
     judge : Callable[..., dict]
@@ -727,32 +705,66 @@ def champion_practice_mae(task, as_of, judge) -> float:
     SystemExit
         If the judge can't score it.
     """
-    score = judge(task, "score", "practice", task.champion, "--as-of", as_of)
+    score = judge(task, "score", "practice", model, "--as-of", as_of)
     if "error" in score:
-        sys.exit(f"The champion could not be measured: {score['error']}")
+        sys.exit(f"{model.name} could not be measured: {score['error']}")
     return score["mae"]
+
+
+def need_challenger(task) -> None:
+    """Make a task's challenger file from its champion, if the ledger allows it.
+
+    A ledger started before the challenger existed, such as the town's, names no challenger
+    but its champion: its challenger file is made as a copy of the champion. But if the
+    ledger names another challenger, a missing file means the challenger was lost, and
+    copying the champion would throw away what exploration built.
+
+    Parameters
+    ----------
+    task : Task
+        The task. Its ledger exists.
+
+    Raises
+    ------
+    SystemExit
+        If the challenger file is missing and the ledger names a challenger other than the
+        champion, with one line that names the history file to copy back. Nothing is
+        written.
+    """
+    if task.challenger.exists():
+        return
+    rows = ledger.read(task.ledger)
+    turn = ledger.challenger(rows)["turn"]
+    if turn != ledger.champion(rows)["turn"]:
+        sys.exit(
+            f"{task.named}: {task.challenger.name} is missing, and the ledger names turn {turn} as "
+            f"the challenger. Copy it back: cp {task.history / f'turn_{turn}.py'} {task.challenger}"
+        )
+    shutil.copy(task.champion, task.challenger)
 
 
 def start(task, judge) -> None:
     """Start a task's research from the baseline.
 
-    Save it as turn 0 and write its row, the first, to both ledgers. The baseline is measured
-    on the practice period only, so its row has no validation number. It is measured before
-    the ledger is made, so if it can't be measured, no half-made ledger is left behind.
+    Save it as turn 0, make the challenger a copy of it, and write its row, the first, to
+    both ledgers. The baseline is measured on the practice period only, so its row has no
+    validation number. It is measured before the ledger is made, so if it can't be measured,
+    no half-made ledger is left behind.
 
     Parameters
     ----------
     task : Task
         The task. Its champion is the baseline: no idea has been kept yet.
     judge : Callable[..., dict]
-        Asked every question start() puts, the baseline's MAE and the next idea's confidence
-        level: judge(), or a test's stand-in.
+        Asked the one question start() puts, the baseline's MAE: judge(), or a test's
+        stand-in.
     """
     as_of = read_as_of(task)
     # the baseline is the champion until an idea is kept
-    practice = champion_practice_mae(task, as_of, judge)
+    practice = practice_mae(task, task.champion, as_of, judge)
     task.history.mkdir(exist_ok=True)
     shutil.copy(task.champion, task.history / "turn_0.py")
+    shutil.copy(task.champion, task.challenger)  # exploration starts from the baseline
     record_lengths(task)  # the lengths the ledger is started under: fixed until reset()
     log(  # the ledger's first row: a new ledger gets its header line with it
         task,
@@ -760,14 +772,13 @@ def start(task, judge) -> None:
         as_of,
         "baseline: average of the last 7 days",
         ledger.START,
-        judge,
         practice=practice,
         event=ledger.START,
     )
 
 
 def turn(task, t, agent, judge) -> None:
-    """One turn of the loop: steps 1-5 at the top of this file.
+    """One exploration turn: steps 1-4 at the top of this file.
 
     The agent and the judge are handed over, so a test can hand over stand-ins and a turn
     never starts the real ones by accident.
@@ -782,20 +793,21 @@ def turn(task, t, agent, judge) -> None:
         Runs the agent on the workspace under the as-of date and returns Claude Code's
         response: run_agent(), or a test's stand-in.
     judge : Callable[..., dict]
-        Answers the two questions a turn asks, "practice" and "compare", as judge() does:
-        judge() itself, or a test's stand-in. Whatever is handed over here, brief() and
-        log() still ask judge() for the periods and the next bar.
+        Answers the one question a turn asks, "practice", as judge() does: judge() itself,
+        or a test's stand-in. Whatever is handed over here, brief() still asks judge() for
+        the periods.
     """
     as_of = read_as_of(task)  # read once, so the whole turn is measured under one as-of date
 
     # 1. put the agent's files in a fresh, empty workspace (a new temp folder): the same five
     #    for every task, and nothing else of the task
-    champion = task.champion
-    against = ledger.champion(ledger.read(task.ledger))["turn"]  # the champion's turn number
+    challenger = task.challenger
+    against = ledger.challenger(ledger.read(task.ledger))["turn"]  # the challenger's turn number
     work = Path(tempfile.mkdtemp(prefix=f"agent-turn{t}-"))
     shutil.copy(AGENT_FOLDER / "practice.py", work / "practice.py")  # the same for every task
     write_settings(task, work)  # the settings practice.py needs, as values
-    shutil.copy(champion, work / "model.py")
+    shutil.copy(challenger, work / "model.py")  # the agent changes the challenger
+    write_agent_ledger(task)  # afresh: the copy on disk may be older than the settings
     shutil.copy(task.agent_ledger, work / "ledger.tsv")
     (work / "program.md").write_text(brief(task, as_of))  # the loop's rules and the dates put in
 
@@ -807,8 +819,8 @@ def turn(task, t, agent, judge) -> None:
 
     # 3. bring back model.py, delete the workspace, and save the turn in the task's state/history/
     candidate = task.history / f"turn_{t}.py"
-    if not copy_submission(work, candidate):  # only model.py comes back
-        shutil.copy(champion, candidate)  # no plain model.py: the same as changing nothing
+    if not copy_candidate(work, candidate):  # only model.py comes back
+        shutil.copy(challenger, candidate)  # no plain model.py: the same as changing nothing
     shutil.rmtree(work)
     # the whole response, not picked fields: a run that fails has "errors" where "result" would be
     (task.history / f"turn_{t}.json").write_text(
@@ -816,14 +828,14 @@ def turn(task, t, agent, judge) -> None:
     )
 
     # the loop measures practice itself, so the ledger never depends on the agent's own numbers
-    changed = candidate.read_bytes() != champion.read_bytes()
+    changed = candidate.read_bytes() != challenger.read_bytes()
     # the loop's practice numbers; None if model.py didn't change or didn't run
     measured, crashed = None, False
     if changed:
-        measured = judge(task, "practice", champion, candidate, "--as-of", as_of)
+        measured = judge(task, "practice", challenger, candidate, "--as-of", as_of)
         if "error" in measured:
             measured, crashed = None, True
-    # the row's cells so far. Every verdict's row is an exploration measured against the champion
+    # the row's cells so far. Every verdict's row is an exploration measured against the challenger
     row = {"event": ledger.EXPLORE, "against": against}
     if measured:
         row |= {
@@ -832,7 +844,7 @@ def turn(task, t, agent, judge) -> None:
             "practice_wins": measured["win_pct"],
         }
 
-    # the verdicts that never reach the judge. None of them counts as a try, so the bar stays put
+    # 4. the verdict. None of them is a try, and none changes the champion
     if reply is None or not valid:  # a missing reply is never valid; naming it tells pyright so
         # the practice numbers, if any, are still logged
         log(task, t, as_of, "-", ledger.INVALID_REPLY, **row)
@@ -848,44 +860,39 @@ def turn(task, t, agent, judge) -> None:
         log(task, t, as_of, idea, ledger.CRASHED, **row)
         return
     assert measured is not None  # the model changed and ran, so the loop measured it
-    # the loop goes by its own practice numbers, so a wrong number in the reply can't get an idea judged
-    if not reply["submit"] or measured["win_pct"] < SUBMIT_PCT:
+    # the loop goes by its own practice numbers, so a wrong number in the reply can't make a challenger
+    if measured["win_pct"] < task.settings["challenge_pct"]:
         log(task, t, as_of, idea, ledger.DROPPED, **row)
         return
+    shutil.copy(candidate, challenger)
+    log(task, t, as_of, idea, ledger.NEW_CHALLENGER, **row)
 
-    # 4. the judge compares it with the champion on the validation period; the bar rises with the try count
-    # the idea is judged as number try count + 1
-    number = try_count(task, as_of) + 1
-    judged = judge(task, "compare", champion, candidate, number, "--as-of", as_of)
 
-    # 5. keep it (new champion) or throw it away, and write the verdict into both ledgers
-    if "error" in judged:
-        log(task, t, as_of, idea, ledger.CRASHED, **row)
-        return
-    if judged["keep"]:
-        shutil.copy(candidate, champion)
-    verdict = ledger.KEPT if judged["keep"] else ledger.THROWN_AWAY
-    log(
-        task,
-        t,
-        as_of,
-        idea,
-        verdict,
-        val_mae=judged["candidate_mae"],
-        win_pct=judged["win_pct"],
-        bar_pct=judged["bar_pct"],
-        margin=judged["margin"],  # to the full ledger only, like the three above it
-        **row,
-    )
-    # How close the idea came: it is kept exactly when its MAE change plus its margin of
-    # error is below zero. The margin is how much of the change could be chance at this
-    # confidence level (margin_of_error() in judge.py). If good ideas keep losing to their margins, the
-    # validation period is too short.
-    print(
-        f"MAE change {judged['mae_change']:+.3f} ± {judged['margin']:.3f} {task.settings['unit']}"
-        f" at a {judged['bar_pct']}% confidence level: {verdict}",
-        flush=True,
-    )
+def explore(task, turns, agent, judge) -> None:
+    """Play exploration turns, carrying on from the task's ledger and its challenger.
+
+    With no ledger yet, the research starts from the baseline first (start()). A ledger from
+    before the challenger existed gets its challenger file from the champion
+    (need_challenger()). The next turn is numbered one more than the ledger's highest.
+
+    Parameters
+    ----------
+    task : Task
+        The task.
+    turns : int
+        How many turns to play.
+    agent : Callable[[Task, Path, str], dict]
+        Runs the agent on a turn's workspace: run_agent(), or a test's stand-in.
+    judge : Callable[..., dict]
+        Asked every question exploring puts, the baseline's MAE and each candidate's
+        practice numbers: judge(), or a test's stand-in.
+    """
+    if not task.ledger.exists():
+        start(task, judge)
+    need_challenger(task)
+    last = ledger.last_turn(ledger.read(task.ledger))
+    for t in range(last + 1, last + 1 + turns):
+        turn(task, t, agent, judge)
 
 
 def advance(task, judge, to=None) -> None:
@@ -897,14 +904,14 @@ def advance(task, judge, to=None) -> None:
     rest for later advances.
 
     The four periods move with the as-of date, by whole months: one or many, depending on
-    the month moved to. The champion is measured on the new practice period only, and one
-    `advanced` row in the ledgers records its MAE. That row is not a try, and has no
-    validation number: only judging an idea may score the validation period
-    (docs/adr/0005). No model changes, no old row is measured again, and nothing is scored
-    on the holdout period. The tries from before the advance now count for less
-    (try_count()), so the bar on top of the agent's ledger eases a little.
+    the month moved to. The challenger is measured on the new practice period only, and one
+    `advanced` row in the ledgers records its MAE: the number the agent's next candidate
+    has to beat. That row is not a try, and has no validation number: only judging an idea
+    may score the validation period (docs/adr/0005). No model changes, no old row is
+    measured again, and nothing is scored on the holdout period. The tries from before the
+    advance now count for less (try_count() in ledger.py).
 
-    The champion is measured first, under the new date, while as_of.txt still holds the old
+    The challenger is measured first, under the new date, while as_of.txt still holds the old
     one: the judge is told the date, so nothing has to be written to ask. Only then are the
     three files written: as_of.txt and the two ledgers.
 
@@ -913,8 +920,8 @@ def advance(task, judge, to=None) -> None:
     task : Task
         The task. No other task's as-of date or ledgers change.
     judge : Callable[..., dict]
-        Asked every question advance() puts, the periods, the champion's MAE and the next
-        idea's confidence level: judge(), or a test's stand-in. A start() it needs first is handed it too.
+        Asked every question advance() puts, the periods and the challenger's MAE: judge(),
+        or a test's stand-in. A start() it needs first is handed it too.
     to : str | None
         The month to move to, written year-month. It must be in the store and later than
         the as-of date. None moves to the store's newest month.
@@ -923,10 +930,10 @@ def advance(task, judge, to=None) -> None:
     ------
     SystemExit
         If the store has no month later than the as-of date, the month chosen is not in the
-        store or not later than the as-of date, or the champion can't be measured. A month
+        store or not later than the as-of date, or the challenger can't be measured. A month
         refused writes nothing, not even a ledger's first row. An advance happens whole or
         not at all, however it is cut short (the judge's error, a timeout, Ctrl-C). While
-        the champion is measured nothing has been written. While the three files are
+        the challenger is measured nothing has been written. While the three files are
         written, about a second, they are put back first.
     """
     old, months = read_as_of(task), store.months(task.store)
@@ -942,13 +949,15 @@ def advance(task, judge, to=None) -> None:
             f"Can't advance to {new}: the as-of date is {old}, and an advance only moves forward."
         )
     if not task.ledger.exists():
-        # as `run` does: the baseline's row records the as-of date the research started under
+        # as `explore` does: the baseline's row records the as-of date the research started under
         start(task, judge)
+    need_challenger(task)  # a ledger from before the challenger: it is the champion
     # the three files an advance writes, as they were. Empty until just before the first write
     before = {}
     try:
-        found = periods(task, new, judge)  # the measuring writes nothing,
-        practice = champion_practice_mae(task, new, judge)  # so cut short here, nothing to put back
+        # the measuring writes nothing, so cut short here, there is nothing to put back
+        found = periods(task, new, judge)
+        practice = practice_mae(task, task.challenger, new, judge)
         print(
             f"as-of date {old} -> {new}: "
             + ", ".join(
@@ -956,7 +965,7 @@ def advance(task, judge, to=None) -> None:
                 for period in ("training", "practice", "val", "holdout")
             )
         )
-        champion = ledger.champion(ledger.read(task.ledger))
+        challenger = ledger.challenger(ledger.read(task.ledger))
         written = (task.as_of_file, task.ledger, task.agent_ledger)
         before = {path: path.read_bytes() for path in written}
         task.as_of_file.write_text(new + "\n")
@@ -964,13 +973,12 @@ def advance(task, judge, to=None) -> None:
             task,
             "-",
             new,
-            f"as-of date advanced from {old} to {new}: the champion (turn {champion['turn']}) measured again",
+            f"as-of date advanced from {old} to {new}: the challenger (turn {challenger['turn']}) measured again",
             ledger.ADVANCED,
-            judge,
             practice=practice,
             event=ledger.ADVANCE,
         )
-    except BaseException:  # the champion can't be measured, a timeout or Ctrl-C
+    except BaseException:  # the challenger can't be measured, a timeout or Ctrl-C
         # put the three files back as they were. Cut short while measuring, there are none to put back
         for path, content in before.items():
             path.write_bytes(content)
@@ -1014,10 +1022,12 @@ def reset(task) -> None:
     Parameters
     ----------
     task : Task
-        The task. Its champion becomes the baseline again, from its history's turn 0.
+        The task. Its champion and its challenger both become the baseline again, from its
+        history's turn 0.
     """
     task.as_of_file.write_text(ledger.start_as_of(ledger.read(task.ledger)) + "\n")
     shutil.copy(task.history / "turn_0.py", task.champion)
+    shutil.copy(task.history / "turn_0.py", task.challenger)
     shutil.rmtree(task.history)
     task.ledger.unlink()
     task.agent_ledger.unlink()
@@ -1030,7 +1040,7 @@ def arguments() -> argparse.Namespace:
     Returns
     -------
     argparse.Namespace
-        "command"; "turns" for run; "to" for advance: None if it was left out; and "task"
+        "command"; "turns" for explore; "to" for advance: None if it was left out; and "task"
         for every command but build: None if it was left out, which Task() stops on with one
         line.
     """
@@ -1039,8 +1049,12 @@ def arguments() -> argparse.Namespace:
     # every command but build works on one task
     tasked = argparse.ArgumentParser(add_help=False)
     tasked.add_argument("--task", metavar="TASK", help="the task's folder, for example tasks/town")
-    run = commands.add_parser("run", parents=[tasked], help="play more turns")
-    run.add_argument("turns", type=int, nargs="?", default=5, help="how many (default 5)")
+    explore_parser = commands.add_parser(
+        "explore", parents=[tasked], help="play more exploration turns"
+    )
+    explore_parser.add_argument(
+        "turns", type=int, nargs="?", default=5, help="how many (default 5)"
+    )
     advance_parser = commands.add_parser(
         "advance", parents=[tasked], help="move the as-of date forward, to the store's newest month"
     )
@@ -1066,16 +1080,12 @@ if __name__ == "__main__":
     task = Task(asked.task)
     if asked.command != "reset":  # reset is the way to change the lengths
         need_same_lengths(task)
-    if asked.command == "run":
+    if asked.command == "explore":
         store.need(task.store, task.settings["target"])
         need_login_token()
         build()
         start_proxy()
-        if not task.ledger.exists():
-            start(task, judge)
-        last = ledger.last_turn(ledger.read(task.ledger))
-        for t in range(last + 1, last + 1 + asked.turns):
-            turn(task, t, run_agent, judge)
+        explore(task, asked.turns, run_agent, judge)
     elif asked.command == "advance":
         store.need(task.store, task.settings["target"])
         build()

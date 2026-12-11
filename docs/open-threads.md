@@ -19,14 +19,17 @@ What is undecided or unproven. The findings cited by number are in `docs/finding
   do steer the agent, and they run high (finding 9). What still leaks is one fact per judged
   idea, whether it reached the confidence level, and the agent uses it: it held back four ideas as
   near-copies of thrown-away ones.
-- An idea is judged only if its win share on the practice period is at least 90%:
-  `SUBMIT_PCT` in `loop.py`, enforced by the loop and written on top of the agent's ledger,
-  where step 4 of program.md points. 90% means an MAE change below zero by about 0.8 times
+- A candidate replaces the challenger only if its win share on the practice period is at
+  least 90%: `challenge_pct` in each task's `task.toml` (until issue #60 it was `SUBMIT_PCT`
+  in `loop.py`, the share an idea needed to be judged), enforced by the loop and written on
+  top of the agent's ledger. 90% means an MAE change below zero by about 0.8 times
   its margin of error at a 95% confidence level, in any units. In the first real batch 14 of 25
   ideas cleared it, and it stopped 10 ideas that were truly not better and 1 that was
   (finding 9). Revisit it once the full ledger has a few dozen judged ideas; it has 16.
-- Near-misses: the brief (rule 2) now lets the agent try again, as it was, an idea thrown
-  away under an older as-of date, and the retry counts as a try. In simulation a retry was
+- Near-misses: until issue #60 the brief (rule 2) let the agent try again, as it was, an
+  idea thrown away under an older as-of date, and the retry counted as a try. Rules 2 and 3
+  are gone (ADR 0005): no turn is thrown away now, and the brief tells the agent not to undo
+  a thrown-away challenger's changes one by one. In simulation a retry was
   about as likely to be a false positive as a new idea (finding 8). Unproven with a real agent:
   whether it picks turn 3's idea up again after an advance (under 2026-07 its win share on the
   practice period is 95.17%). Never bundle near-misses and re-test them on the same validation
@@ -78,5 +81,5 @@ What is undecided or unproven. The findings cited by number are in `docs/finding
   simpler of two models that score about the same. Stronger controls on a model's
   complexity are not designed.
 - `tasks/town/scripts/loop_sim.py`'s robot submits every idea that looks better on its practice period:
-  it has no `SUBMIT_PCT`. So about 200 of its 300 ideas are judged, far more than the real
+  it has no practice gate, as the loop had (`SUBMIT_PCT`) before issue #60. So about 200 of its 300 ideas are judged, far more than the real
   loop would judge, and its try counts run higher than a real ledger's will.

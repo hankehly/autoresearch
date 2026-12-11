@@ -20,3 +20,9 @@ practice_months = 12
 # handed is this many days before. 1 means each day's answer is known before the next day
 # is predicted, which is right for the town.
 reveal_lag = 1
+
+# The practice win share, in %, a candidate needs to replace the challenger: the share of the
+# practice period's bootstrap resamples in which its MAE is the lower one (docs/adr/0005). It
+# stays the same however many turns run. Unlike the judge's confidence level, it is a rule of
+# thumb, not a statistical guarantee.
+challenge_pct = 90

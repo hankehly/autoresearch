@@ -36,14 +36,20 @@ The lessons are meant to carry over to real problems like these.
   batch is Hank's decision.
   Its reference, TEPCO's own forecast, is kept beside the store and no sandbox is shown it.
   `tasks/tepco/README.md` has its first results.
-- `loop.py run N --task tasks/town`: each turn, a fresh agent in the agent sandbox changes
-  `model.py` and checks its MAE on the practice period with `practice.py`. The loop then
-  measures it itself. If the agent submitted it and its win share over practice bootstrap
-  resamples reached `SUBMIT_PCT` (90%), `judge/judge.py` compares it with the champion on
-  the validation period, in the model sandbox, and it is kept or thrown away.
+- `loop.py explore N --task tasks/town` (`docs/adr/0005`): N turns that build up the
+  challenger, the task's `agent/challenger.py`, beside the champion's `agent/model.py`. Each
+  turn a fresh agent in the agent sandbox gets the challenger as `model.py`, changes it and
+  checks it with `practice.py challenger.py model.py`. The loop then measures the candidate
+  against the challenger on the practice period itself. If its win share over practice
+  bootstrap resamples reached the task's `challenge_pct` (90%), it becomes the challenger
+  (`new challenger`); otherwise it is `dropped on practice`. No turn is a try, none reads
+  the validation period, and none changes the champion. `start` makes the challenger a copy
+  of the baseline, and `reset` puts the baseline back into both files. Until `confirm`
+  (issue #62) lands, nothing can change the champion.
 - On a task's data, only judging an idea may measure the validation period (`docs/adr/0005`):
-  `start`, `advance` and the TEPCO check measure practice only, `holdout` the holdout only.
-  `docs/how-it-works.md` has the table of what each command measures.
+  `start`, `explore`, `advance` and the TEPCO check measure practice only, `holdout` the
+  holdout only. `advance` measures the challenger. `docs/how-it-works.md` has the table of
+  what each command measures.
 - Two ledgers (`ledger.py`), both in the task's folder: `state/ledger.tsv` is the full record.
   `agent/ledger.tsv` is the agent's copy, with no number from the validation period.
 - The task's `state/as_of.txt` holds the as-of date, and only `loop.py` reads it. The judge is told the date
@@ -66,7 +72,7 @@ The lessons are meant to carry over to real problems like these.
   never to the agent.
 
 ## Rules for changing code
-- Run everything with `uv run` (for example `uv run loop.py run 5 --task tasks/town`), not `python3`, and add
+- Run everything with `uv run` (for example `uv run loop.py explore 5 --task tasks/town`), not `python3`, and add
   packages with `uv add`. Docker Desktop must be running.
 - A fresh checkout has no data: run `uv run tasks/town/scripts/make_data.py --task tasks/town` once.
 - The TEPCO store comes from the internet, by hand:
@@ -84,12 +90,12 @@ The lessons are meant to carry over to real problems like these.
   | `ledger.py` | `tests/test_ledger.py` | Under 1 s, no Docker |
   | `periods()` in the judge, or its command line | `tests/test_periods.py` | Under 1 s, no Docker |
   | The judge's bootstrap: `resampled_mae_changes()`, `win_share()` or `margin_of_error()` | `tests/test_margin.py` | About 1 s, no Docker |
-  | `turn()`, `log()` or the reply schema | `tests/test_loop.py` | About 1 min |
+  | `turn()`, `explore()`, `log()` or the reply schema | `tests/test_loop.py` | About 1 min |
   | The periods, `advance`, `reset`, `holdout` or the brief's template | `tests/test_as_of.py` | About 1 min |
   | A sandbox or the messages | `tests/test_sandboxes.py` | About 30 s |
   | `store.py`, `tasks/town/scripts/make_data.py` or `tasks/town/scripts/ingest.py` | `tests/test_store.py` | About 30 s |
   | How a task is named, `Task` in `loop.py`, either file of the brief, or an import in the framework | `tests/test_task.py` | About 10 s |
-  | `settings.py`, or a place that uses a setting: the target, the unit, a period length or the reveal lag | `tests/test_settings.py` | About 1.5 min |
+  | `settings.py`, or a place that uses a setting: the target, the unit, a period length, the reveal lag or `challenge_pct` | `tests/test_settings.py` | About 1.5 min |
   | `tasks/tepco/scripts/fetch.py`, `check_store()` or `reference_miss()` in `tasks/tepco/scripts/check.py`, or the TEPCO task's brief | `tests/test_tepco.py` | About 2 s, no network, no Docker |
 
 - Copies that are kept in step by hand:
@@ -112,8 +118,9 @@ The lessons are meant to carry over to real problems like these.
 - The brief is two files joined each turn: the task's `agent/program.md`, which must have a
   `{rules}` line, and `agent/rules.md`. Both are filled in with `str.format`: a brace meant
   to reach the agent as text must be doubled (`{{`), and a misspelt name stops the turn.
-- Ruff and pyright skip each task's `agent/model.py` and `state/history/`: the agent writes
-  those. Never format or edit a file in a task's `state/`: it is the record.
+- Ruff and pyright skip each task's `agent/model.py`, `agent/challenger.py` and
+  `state/history/`: the agent writes those. Never format or edit a file in a task's
+  `state/`: it is the record.
 
 ## How Hank likes explanations
 When using math or formulas, give a plain-English interpretation, a small numeric example
