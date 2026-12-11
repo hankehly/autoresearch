@@ -37,6 +37,7 @@ with every question.
 
 import argparse
 import calendar
+import contextlib
 import json
 import os
 import shutil
@@ -44,6 +45,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Iterator
 from pathlib import Path
 
 import jsonschema
@@ -711,36 +713,89 @@ def practice_mae(task, model, as_of, judge) -> float:
     return score["mae"]
 
 
-def need_challenger(task) -> None:
-    """Make a task's challenger file from its champion, if the ledger allows it.
+@contextlib.contextmanager
+def put_back(*paths) -> Iterator[None]:
+    """Put files back as they were if what runs inside is cut short.
+
+    Each file is read before the block runs. If the block ends in an error, a timeout or
+    Ctrl-C, each one is written back whole (ledger.replace_whole()), and one that did not
+    exist before is removed. Then the error goes on. A block that ends normally keeps what
+    it wrote.
+
+    Parameters
+    ----------
+    *paths : Path
+        The files the block may write.
+
+    Yields
+    ------
+    None
+        Nothing: the block runs.
+    """
+    before = {path: path.read_bytes() if path.exists() else None for path in paths}
+    try:
+        yield
+    except BaseException:
+        for path, content in before.items():
+            if content is None:
+                path.unlink(missing_ok=True)
+            else:
+                ledger.replace_whole(path, content)
+        raise
+
+
+def need_in_step(task) -> None:
+    """Stop if a task's model files are not the models its ledger names (docs/adr/0005).
+
+    The ledger is the record. The champion's file must hold the history file of the turn
+    the ledger names as the champion (the newest `start` or `KEPT` row), and the challenger's
+    file that of the turn it names as the challenger (the newest `start`, `KEPT` or `new
+    challenger` row). A file edited by hand, or lost, stops the command before it writes
+    anything, so no model is ever overwritten without a ledger row.
 
     A ledger started before the challenger existed, such as the town's, names no challenger
-    but its champion: its challenger file is made as a copy of the champion. But if the
-    ledger names another challenger, a missing file means the challenger was lost, and
-    copying the champion would throw away what exploration built.
+    but its champion: its missing challenger file is made as a copy of the champion, once
+    both files have passed. If the ledger names another challenger, a missing file means
+    the challenger was lost, and copying the champion would throw away what exploration
+    built: that is a mismatch like any other.
 
     Parameters
     ----------
     task : Task
-        The task. Its ledger exists.
+        The task. With no ledger yet there is nothing to check.
 
     Raises
     ------
     SystemExit
-        If the challenger file is missing and the ledger names a challenger other than the
-        champion, with one line that names the history file to copy back. Nothing is
-        written.
+        On the first mismatch, with one line that names the history file to copy back.
+        Nothing is written.
     """
-    if task.challenger.exists():
+    if not task.ledger.exists():
         return
     rows = ledger.read(task.ledger)
-    turn = ledger.challenger(rows)["turn"]
-    if turn != ledger.champion(rows)["turn"]:
-        sys.exit(
-            f"{task.named}: {task.challenger.name} is missing, and the ledger names turn {turn} as "
-            f"the challenger. Copy it back: cp {task.history / f'turn_{turn}.py'} {task.challenger}"
-        )
-    shutil.copy(task.champion, task.challenger)
+    named = {
+        "champion": ledger.champion(rows)["turn"],
+        "challenger": ledger.challenger(rows)["turn"],
+    }
+    make_challenger = False
+    for role, turn in named.items():
+        path, kept = getattr(task, role), task.history / f"turn_{turn}.py"
+        if role == "challenger" and not path.exists() and turn == named["champion"]:
+            make_challenger = True  # the ledger names no challenger but the champion
+            continue
+        if not kept.exists():
+            sys.exit(
+                f"{task.named}: the ledger names turn {turn} as the {role}, but its history file "
+                f"{kept} is missing. Nothing was done."
+            )
+        if not path.exists() or path.read_bytes() != kept.read_bytes():
+            state = "missing" if not path.exists() else "not the model the ledger names"
+            sys.exit(
+                f"{task.named}: {path.name} is {state}: the ledger names turn {turn} as the {role}."
+                f" Nothing was done. To put it back: cp {kept} {path}"
+            )
+    if make_challenger:
+        ledger.replace_whole(task.challenger, task.champion.read_bytes())
 
 
 def start(task, judge) -> None:
@@ -763,18 +818,21 @@ def start(task, judge) -> None:
     # the baseline is the champion until an idea is kept
     practice = practice_mae(task, task.champion, as_of, judge)
     task.history.mkdir(exist_ok=True)
-    shutil.copy(task.champion, task.history / "turn_0.py")
-    shutil.copy(task.champion, task.challenger)  # exploration starts from the baseline
-    record_lengths(task)  # the lengths the ledger is started under: fixed until reset()
-    log(  # the ledger's first row: a new ledger gets its header line with it
-        task,
-        0,
-        as_of,
-        "baseline: average of the last 7 days",
-        ledger.START,
-        practice=practice,
-        event=ledger.START,
-    )
+    baseline = task.champion.read_bytes()
+    written = (task.history / "turn_0.py", task.challenger, task.lengths_file)
+    with put_back(*written, task.ledger, task.agent_ledger):  # cut short, no file is left behind
+        ledger.replace_whole(task.history / "turn_0.py", baseline)
+        ledger.replace_whole(task.challenger, baseline)  # exploration starts from the baseline
+        record_lengths(task)  # the lengths the ledger is started under: fixed until reset()
+        log(  # the ledger's first row: a new ledger gets its header line with it
+            task,
+            0,
+            as_of,
+            "baseline: average of the last 7 days",
+            ledger.START,
+            practice=practice,
+            event=ledger.START,
+        )
 
 
 def turn(task, t, agent, judge) -> None:
@@ -797,83 +855,93 @@ def turn(task, t, agent, judge) -> None:
         or a test's stand-in. Whatever is handed over here, brief() still asks judge() for
         the periods.
     """
-    as_of = read_as_of(task)  # read once, so the whole turn is measured under one as-of date
+    # the five files a turn writes, put back as they were if it is cut short (put_back()), so
+    # the challenger file and the ledger never disagree
+    written = [task.history / f"turn_{t}{suffix}" for suffix in (".py", ".json")]
+    written += [task.challenger, task.ledger, task.agent_ledger]
+    with put_back(*written):
+        as_of = read_as_of(task)  # read once, so the whole turn is measured under one as-of date
 
-    # 1. put the agent's files in a fresh, empty workspace (a new temp folder): the same five
-    #    for every task, and nothing else of the task
-    challenger = task.challenger
-    against = ledger.challenger(ledger.read(task.ledger))["turn"]  # the challenger's turn number
-    work = Path(tempfile.mkdtemp(prefix=f"agent-turn{t}-"))
-    shutil.copy(AGENT_FOLDER / "practice.py", work / "practice.py")  # the same for every task
-    write_settings(task, work)  # the settings practice.py needs, as values
-    shutil.copy(challenger, work / "model.py")  # the agent changes the challenger
-    write_agent_ledger(task)  # afresh: the copy on disk may be older than the settings
-    shutil.copy(task.agent_ledger, work / "ledger.tsv")
-    (work / "program.md").write_text(brief(task, as_of))  # the loop's rules and the dates put in
+        # 1. put the agent's files in a fresh, empty workspace (a new temp folder): the same five
+        #    for every task, and nothing else of the task
+        challenger = task.challenger
+        against = ledger.challenger(ledger.read(task.ledger))[
+            "turn"
+        ]  # the challenger's turn number
+        work = Path(tempfile.mkdtemp(prefix=f"agent-turn{t}-"))
+        shutil.copy(AGENT_FOLDER / "practice.py", work / "practice.py")  # the same for every task
+        write_settings(task, work)  # the settings practice.py needs, as values
+        shutil.copy(challenger, work / "model.py")  # the agent changes the challenger
+        write_agent_ledger(task)  # afresh: the copy on disk may be older than the settings
+        shutil.copy(task.agent_ledger, work / "ledger.tsv")
+        (work / "program.md").write_text(
+            brief(task, as_of)
+        )  # the loop's rules and the dates put in
 
-    # 2. the agent changes model.py in the agent sandbox, and finishes with a structured reply
-    began = time.time()
-    result = agent(task, work, as_of)
-    reply = result.get("structured_output")  # missing if the run ended without a valid one
-    valid = jsonschema.Draft202012Validator(REPLY_SCHEMA).is_valid(reply)
+        # 2. the agent changes model.py in the agent sandbox, and finishes with a structured reply
+        began = time.time()
+        result = agent(task, work, as_of)
+        reply = result.get("structured_output")  # missing if the run ended without a valid one
+        valid = jsonschema.Draft202012Validator(REPLY_SCHEMA).is_valid(reply)
 
-    # 3. bring back model.py, delete the workspace, and save the turn in the task's state/history/
-    candidate = task.history / f"turn_{t}.py"
-    if not copy_candidate(work, candidate):  # only model.py comes back
-        shutil.copy(challenger, candidate)  # no plain model.py: the same as changing nothing
-    shutil.rmtree(work)
-    # the whole response, not picked fields: a run that fails has "errors" where "result" would be
-    (task.history / f"turn_{t}.json").write_text(
-        json.dumps({"seconds": round(time.time() - began), "response": result}, indent=2)
-    )
+        # 3. bring back model.py, delete the workspace, and save the turn in the task's state/history/
+        candidate = task.history / f"turn_{t}.py"
+        if not copy_candidate(work, candidate):  # only model.py comes back
+            shutil.copy(challenger, candidate)  # no plain model.py: the same as changing nothing
+        shutil.rmtree(work)
+        # the whole response, not picked fields: a run that fails has "errors" where "result" would be
+        (task.history / f"turn_{t}.json").write_text(
+            json.dumps({"seconds": round(time.time() - began), "response": result}, indent=2)
+        )
 
-    # the loop measures practice itself, so the ledger never depends on the agent's own numbers
-    changed = candidate.read_bytes() != challenger.read_bytes()
-    # the loop's practice numbers; None if model.py didn't change or didn't run
-    measured, crashed = None, False
-    if changed:
-        measured = judge(task, "practice", challenger, candidate, "--as-of", as_of)
-        if "error" in measured:
-            measured, crashed = None, True
-    # the row's cells so far. Every verdict's row is an exploration measured against the challenger
-    row = {"event": ledger.EXPLORE, "against": against}
-    if measured:
-        row |= {
-            "practice_against": measured["champion_mae"],
-            "practice": measured["candidate_mae"],
-            "practice_wins": measured["win_pct"],
-        }
+        # the loop measures practice itself, so the ledger never depends on the agent's own numbers
+        changed = candidate.read_bytes() != challenger.read_bytes()
+        # the loop's practice numbers; None if model.py didn't change or didn't run
+        measured, crashed = None, False
+        if changed:
+            measured = judge(task, "practice", challenger, candidate, "--as-of", as_of)
+            if "error" in measured:
+                measured, crashed = None, True
+        # the row's cells so far. Every verdict's row is an exploration measured against the challenger
+        row = {"event": ledger.EXPLORE, "against": against}
+        if measured:
+            row |= {
+                "practice_against": measured["champion_mae"],
+                "practice": measured["candidate_mae"],
+                "practice_wins": measured["win_pct"],
+            }
 
-    # 4. the verdict. None of them is a try, and none changes the champion
-    if reply is None or not valid:  # a missing reply is never valid; naming it tells pyright so
-        # the practice numbers, if any, are still logged
-        log(task, t, as_of, "-", ledger.INVALID_REPLY, **row)
-        return
-    idea = reply["idea"]
-    row["lesson"] = reply["lesson"]
-    row["reply_check"] = check_reply(reply["practice"], measured)
-    if not changed:
-        log(task, t, as_of, idea, ledger.NO_CHANGE, **row)
-        return
-    if crashed:
-        # only the word: a model's error text could carry anything
-        log(task, t, as_of, idea, ledger.CRASHED, **row)
-        return
-    assert measured is not None  # the model changed and ran, so the loop measured it
-    # the loop goes by its own practice numbers, so a wrong number in the reply can't make a challenger
-    if measured["win_pct"] < task.settings["challenge_pct"]:
-        log(task, t, as_of, idea, ledger.DROPPED, **row)
-        return
-    shutil.copy(candidate, challenger)
-    log(task, t, as_of, idea, ledger.NEW_CHALLENGER, **row)
+        # 4. the verdict. None of them is a try, and none changes the champion
+        if reply is None or not valid:  # a missing reply is never valid; naming it tells pyright so
+            # the practice numbers, if any, are still logged
+            log(task, t, as_of, "-", ledger.INVALID_REPLY, **row)
+            return
+        idea = reply["idea"]
+        row["lesson"] = reply["lesson"]
+        row["reply_check"] = check_reply(reply["practice"], measured)
+        if not changed:
+            log(task, t, as_of, idea, ledger.NO_CHANGE, **row)
+            return
+        if crashed:
+            # only the word: a model's error text could carry anything
+            log(task, t, as_of, idea, ledger.CRASHED, **row)
+            return
+        assert measured is not None  # the model changed and ran, so the loop measured it
+        # the loop goes by its own practice numbers, so a wrong number in the reply can't make a challenger
+        if measured["win_pct"] < task.settings["challenge_pct"]:
+            log(task, t, as_of, idea, ledger.DROPPED, **row)
+            return
+        ledger.replace_whole(challenger, candidate.read_bytes())  # swapped in whole
+        log(task, t, as_of, idea, ledger.NEW_CHALLENGER, **row)
 
 
 def explore(task, turns, agent, judge) -> None:
     """Play exploration turns, carrying on from the task's ledger and its challenger.
 
     With no ledger yet, the research starts from the baseline first (start()). A ledger from
-    before the challenger existed gets its challenger file from the champion
-    (need_challenger()). The next turn is numbered one more than the ledger's highest.
+    before the challenger existed gets its challenger file from the champion. Before any
+    turn, both model files must be the models the ledger names (need_in_step()). The next
+    turn is numbered one more than the ledger's highest.
 
     Parameters
     ----------
@@ -886,10 +954,16 @@ def explore(task, turns, agent, judge) -> None:
     judge : Callable[..., dict]
         Asked every question exploring puts, the baseline's MAE and each candidate's
         practice numbers: judge(), or a test's stand-in.
+
+    Raises
+    ------
+    SystemExit
+        If a model file is not the model the ledger names, with one line that names the
+        history file to copy back. No turn is played and nothing is written.
     """
     if not task.ledger.exists():
         start(task, judge)
-    need_challenger(task)
+    need_in_step(task)
     last = ledger.last_turn(ledger.read(task.ledger))
     for t in range(last + 1, last + 1 + turns):
         turn(task, t, agent, judge)
@@ -930,7 +1004,8 @@ def advance(task, judge, to=None) -> None:
     ------
     SystemExit
         If the store has no month later than the as-of date, the month chosen is not in the
-        store or not later than the as-of date, or the challenger can't be measured. A month
+        store or not later than the as-of date, a model file is not the model the ledger
+        names (need_in_step()), or the challenger can't be measured. A month
         refused writes nothing, not even a ledger's first row. An advance happens whole or
         not at all, however it is cut short (the judge's error, a timeout, Ctrl-C). While
         the challenger is measured nothing has been written. While the three files are
@@ -951,9 +1026,7 @@ def advance(task, judge, to=None) -> None:
     if not task.ledger.exists():
         # as `explore` does: the baseline's row records the as-of date the research started under
         start(task, judge)
-    need_challenger(task)  # a ledger from before the challenger: it is the champion
-    # the three files an advance writes, as they were. Empty until just before the first write
-    before = {}
+    need_in_step(task)  # and a ledger from before the challenger gets its file
     try:
         # the measuring writes nothing, so cut short here, there is nothing to put back
         found = periods(task, new, judge)
@@ -966,22 +1039,19 @@ def advance(task, judge, to=None) -> None:
             )
         )
         challenger = ledger.challenger(ledger.read(task.ledger))
-        written = (task.as_of_file, task.ledger, task.agent_ledger)
-        before = {path: path.read_bytes() for path in written}
-        task.as_of_file.write_text(new + "\n")
-        log(
-            task,
-            "-",
-            new,
-            f"as-of date advanced from {old} to {new}: the challenger (turn {challenger['turn']}) measured again",
-            ledger.ADVANCED,
-            practice=practice,
-            event=ledger.ADVANCE,
-        )
+        # the three files an advance writes, put back as they were if it is cut short
+        with put_back(task.as_of_file, task.ledger, task.agent_ledger):
+            ledger.replace_whole(task.as_of_file, new + "\n")
+            log(
+                task,
+                "-",
+                new,
+                f"as-of date advanced from {old} to {new}: the challenger (turn {challenger['turn']}) measured again",
+                ledger.ADVANCED,
+                practice=practice,
+                event=ledger.ADVANCE,
+            )
     except BaseException:  # the challenger can't be measured, a timeout or Ctrl-C
-        # put the three files back as they were. Cut short while measuring, there are none to put back
-        for path, content in before.items():
-            path.write_bytes(content)
         print(f"Not advanced: the as-of date is still {old}.", file=sys.stderr)
         raise
 
@@ -1000,7 +1070,14 @@ def holdout(task, judge) -> None:
     judge : Callable[..., dict]
         Asked every question holdout() puts, the periods and each model's MAE: judge(), or a
         test's stand-in.
+
+    Raises
+    ------
+    SystemExit
+        If a model file is not the model the ledger names (need_in_step()). Nothing is
+        scored.
     """
+    need_in_step(task)
     as_of = read_as_of(task)
     found = periods(task, as_of, judge)
     print(f"as-of date {as_of}: holdout is {found['holdout'][0]} to {found['holdout'][-1]}")
@@ -1019,19 +1096,27 @@ def reset(task) -> None:
     next start may use other lengths. The data store is left alone, so months that have
     arrived stay.
 
+    It is never refused because a model file is not the model the ledger names
+    (need_in_step()): it puts the baseline into both files whatever they hold. A reset cut
+    short puts back every file it wrote. The history is removed last, once nothing else can
+    fail.
+
     Parameters
     ----------
     task : Task
         The task. Its champion and its challenger both become the baseline again, from its
         history's turn 0.
     """
-    task.as_of_file.write_text(ledger.start_as_of(ledger.read(task.ledger)) + "\n")
-    shutil.copy(task.history / "turn_0.py", task.champion)
-    shutil.copy(task.history / "turn_0.py", task.challenger)
+    started_under = ledger.start_as_of(ledger.read(task.ledger))
+    baseline = (task.history / "turn_0.py").read_bytes()
+    written = (task.as_of_file, task.champion, task.challenger, task.ledger, task.agent_ledger)
+    with put_back(*written, task.lengths_file):
+        ledger.replace_whole(task.as_of_file, started_under + "\n")
+        ledger.replace_whole(task.champion, baseline)
+        ledger.replace_whole(task.challenger, baseline)
+        for path in (task.ledger, task.agent_ledger, task.lengths_file):
+            path.unlink(missing_ok=True)
     shutil.rmtree(task.history)
-    task.ledger.unlink()
-    task.agent_ledger.unlink()
-    task.lengths_file.unlink(missing_ok=True)
 
 
 def arguments() -> argparse.Namespace:

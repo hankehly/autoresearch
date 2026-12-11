@@ -52,6 +52,9 @@ The lessons are meant to carry over to real problems like these.
   what each command measures.
 - Two ledgers (`ledger.py`), both in the task's folder: `state/ledger.tsv` is the full record.
   `agent/ledger.tsv` is the agent's copy, with no number from the validation period.
+- The ledger is the record, so both model files must match the history files of the turns
+  it names. A file edited by hand or lost stops `explore`, `advance` and `holdout` with the
+  `cp` that puts it back (issue #61). A command cut short puts back the files it wrote.
 - The task's `state/as_of.txt` holds the as-of date, and only `loop.py` reads it. The judge is told the date
   and counts the periods back from it with the task's lengths (the town's: holdout 6 months,
   validation 12, practice 12), and training every earlier month. A ledger's lengths are
@@ -92,6 +95,7 @@ The lessons are meant to carry over to real problems like these.
   | The judge's bootstrap: `resampled_mae_changes()`, `win_share()` or `margin_of_error()` | `tests/test_margin.py` | About 1 s, no Docker |
   | `turn()`, `explore()`, `log()` or the reply schema | `tests/test_loop.py` | About 1 min |
   | The periods, `advance`, `reset`, `holdout` or the brief's template | `tests/test_as_of.py` | About 1 min |
+  | The check of the model files against the ledger (`need_in_step()`), `put_back()` or what a command writes | `tests/test_model_files.py` | About 10 s |
   | A sandbox or the messages | `tests/test_sandboxes.py` | About 30 s |
   | `store.py`, `tasks/town/scripts/make_data.py` or `tasks/town/scripts/ingest.py` | `tests/test_store.py` | About 30 s |
   | How a task is named, `Task` in `loop.py`, either file of the brief, or an import in the framework | `tests/test_task.py` | About 10 s |

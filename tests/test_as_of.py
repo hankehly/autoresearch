@@ -696,8 +696,8 @@ def files_an_advance_writes(task) -> list[bytes]:
 @pytest.fixture(scope="module")
 def advances_cut_short(six_months_arrived, task) -> dict:
     """Try three advances that can't finish: one whose challenger crashes, one interrupted
-    while the challenger is measured, and one interrupted while it writes the ledgers. The
-    challenger is the regression again afterwards.
+    while the challenger is measured, and one interrupted while it writes the ledgers. None
+    changes the challenger, which is still the regression.
 
     Parameters
     ----------
@@ -718,10 +718,16 @@ def advances_cut_short(six_months_arrived, task) -> dict:
     """
     seen: dict[str, Any] = {"before": files_an_advance_writes(task)}
 
-    task.challenger.write_text(CRASHES)
-    seen["crashed"] = stops(loop.advance, task, loop.judge)
+    def crashing(task, command, *args) -> dict:
+        """Stands in for loop.judge(): the challenger fails when it is scored, as a model
+        that crashes does. (Editing challenger.py to crash would be refused first: it would
+        no longer be the model the ledger names.)"""
+        if command != "score":
+            return loop.judge(task, command, *args)
+        return {"error": "RuntimeError: no guess today"}
+
+    seen["crashed"] = stops(loop.advance, task, crashing)
     seen["after_crashed"] = files_an_advance_writes(task)
-    task.challenger.write_text(REGRESSION)
 
     def interrupted_while_measuring(task, command, *args) -> dict:
         """Stands in for loop.judge(): Ctrl-C arrives while the challenger is scored."""

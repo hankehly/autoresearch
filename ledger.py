@@ -21,8 +21,9 @@ task's state/as_of.txt, and it is handed the path of the ledger it works on. The
 it the as-of date, the validation period's length and challenge_pct as plain values, so
 everything here can be checked from a few rows of text, with no data store and no Docker.
 
-Only read() and add() touch a file (add() through replace_whole()), and both are given its
-path. Every other function takes the rows that read() returns.
+Only read(), add() and replace_whole() touch a file, and each is given its path. The loop
+uses replace_whole() for its model files too. Every other function takes the rows that
+read() returns.
 """
 
 import os
@@ -190,25 +191,29 @@ def add(path, turn, as_of, idea, verdict, **cells) -> dict[str, str]:
     return row
 
 
-def replace_whole(path, text) -> None:
-    """Replace a file's text in one atomic step, so it is never left half written.
+def replace_whole(path, content) -> None:
+    """Replace a file's contents in one atomic step, so it is never left half written.
 
-    The text goes to a temporary file in the same folder, is flushed to disk, and then
-    takes the file's place with os.replace(), which swaps the two at once. If anything stops
-    it before the swap, the temporary file is removed and the file is as it was.
+    The contents go to a temporary file in the same folder, are flushed to disk, and then
+    take the file's place with os.replace(), which swaps the two at once. If anything stops
+    it before the swap, the temporary file is removed and the file is as it was. The loop
+    replaces its model files this way too.
 
     Parameters
     ----------
     path : Path
-        The file.
-    text : str
-        Its new text.
+        The file. If it does not exist yet, it is made, readable by everyone.
+    content : str or bytes
+        Its new contents: text is written as UTF-8, bytes as they are.
     """
+    path = Path(path)
+    data = content.encode() if isinstance(content, str) else content
     descriptor, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
     try:
-        os.chmod(temporary, path.stat().st_mode)  # the file's own permissions, not mkstemp's
-        with os.fdopen(descriptor, "w") as file:
-            file.write(text)
+        # the file's own permissions, not mkstemp's, which only you could read
+        os.chmod(temporary, path.stat().st_mode if path.exists() else 0o644)
+        with os.fdopen(descriptor, "wb") as file:
+            file.write(data)
             file.flush()
             os.fsync(file.fileno())
         os.replace(temporary, path)

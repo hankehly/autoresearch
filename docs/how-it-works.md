@@ -54,11 +54,33 @@ cited by number are in `docs/findings.md`.
   challenger's turn, so following `against` back through exploration rows rebuilds a
   challenger's lineage to the champion (`lineage()` in `ledger.py`). The next turn is the
   ledger's highest turn number plus one, so a second `explore` carries on from the
-  challenger the first left. A task with no ledger is started first (`start`). A ledger
-  from before the challenger existed, such as the town's, gets its `challenger.py` made from
-  the champion on the first `explore` or `advance`; if the ledger names a challenger other
-  than the champion and the file is missing, the command stops and names the history file
-  to copy back. Nothing can change the champion until the confirmation (issue #62) lands.
+  challenger the first left. A task with no ledger is started first (`start`). Nothing can
+  change the champion until the confirmation (issue #62) lands.
+- The model files and the ledger stay in step (issue #61, `docs/adr/0005`): the ledger is
+  the record. `explore`, `advance` and `holdout` first check both model files against the
+  history files of the turns the ledger names (`need_in_step()` in `loop.py`):
+
+  | File | Must hold | The turn of |
+  |---|---|---|
+  | `agent/model.py` | `state/history/turn_N.py` | The newest `start` or `KEPT` row |
+  | `agent/challenger.py` | `state/history/turn_N.py` | The newest `start`, `KEPT` or `new challenger` row |
+
+  A file edited by hand, or missing, stops the command with one line, and nothing is
+  written. To recover, copy the history file the line names back over the model file, as
+  the line says (`cp .../state/history/turn_12.py .../agent/challenger.py`), and run the
+  command again. To keep a change made by hand, let the agent make it in a turn instead:
+  only a ledger row may change a model file. A missing `challenger.py` is made from the
+  champion only when the ledger names the same turn for both, as on a ledger from before
+  the challenger existed, such as the town's: it gets the file on its first command.
+  `reset` is never refused: it puts the baseline into both files whatever they hold.
+  A model file is always replaced whole: written to a temporary file beside it, then
+  swapped in (`replace_whole()` in `ledger.py`). And a command cut short (an error, a
+  timeout, Ctrl-C) puts back every file it wrote (`put_back()` in `loop.py`): a turn its
+  two history files, the challenger and both ledgers; `start` its turn 0, the challenger,
+  the period lengths and both ledgers; `advance` the as-of date and both ledgers; `reset`
+  the as-of date, both model files, both ledgers and the period lengths, removing the
+  history only once those are done. So a turn cut short just after it wrote a
+  `new challenger` row leaves neither the row nor the new challenger file.
 - The brief is two files, and both are templates: they name no date. The task's own,
   `agent/program.md` in its folder, has a line that reads `{rules}`. The loop's rules,
   `agent/rules.md`, are the same for every task and go where that line is. Each turn
