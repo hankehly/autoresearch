@@ -78,8 +78,9 @@ cited by number are in `docs/findings.md`.
   timeout, Ctrl-C) puts back every file it wrote (`put_back()` in `loop.py`): a turn its
   two history files, the challenger and both ledgers; `start` its turn 0, the challenger,
   the period lengths and both ledgers; `advance` the as-of date and both ledgers; `reset`
-  the as-of date, both model files, both ledgers and the period lengths, removing the
-  history only once those are done. So a turn cut short just after it wrote a
+  the as-of date, both model files, both ledgers and the period lengths, and it moves
+  `state/history/` aside in the same step, deleting it only once the reset is done, so no
+  history is ever left beside no ledger. So a turn cut short just after it wrote a
   `new challenger` row leaves neither the row nor the new challenger file.
 - The brief is two files, and both are templates: they name no date. The task's own,
   `agent/program.md` in its folder, has a line that reads `{rules}`. The loop's rules,

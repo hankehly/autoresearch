@@ -1131,8 +1131,11 @@ def reset(task) -> None:
 
     It is never refused because a model file is not the model the ledger names
     (need_in_step()): it puts the baseline into both files whatever they hold. A reset cut
-    short puts back every file it wrote. The history is removed last, once nothing else can
-    fail.
+    short puts back every file it wrote. The history is moved aside in one step (a rename)
+    with the other writes, and deleted only once the reset is done: so a reset cut short
+    never leaves the history beside no ledger, where the next start would reuse its turn
+    numbers. Cut short while the moved history is deleted, the reset is already whole, and
+    at worst a hidden state/.history-removed-* folder is left to delete by hand.
 
     Parameters
     ----------
@@ -1144,13 +1147,24 @@ def reset(task) -> None:
     baseline = (task.history / "turn_0.py").read_bytes()
     written = (task.as_of_file, task.champion, task.challenger)
     written += (task.ledger, task.agent_ledger, task.lengths_file)
-    with put_back(*written):
-        ledger.replace_whole(task.as_of_file, started_under + "\n")
-        ledger.replace_whole(task.champion, baseline)
-        ledger.replace_whole(task.challenger, baseline)
-        for path in (task.ledger, task.agent_ledger, task.lengths_file):
-            path.unlink(missing_ok=True)
-    shutil.rmtree(task.history)
+    # an empty folder beside the history, which it is moved into
+    aside = Path(tempfile.mkdtemp(dir=task.state, prefix=".history-removed-")) / "history"
+    try:
+        with put_back(*written):
+            ledger.replace_whole(task.as_of_file, started_under + "\n")
+            ledger.replace_whole(task.champion, baseline)
+            ledger.replace_whole(task.challenger, baseline)
+            for path in (task.ledger, task.agent_ledger, task.lengths_file):
+                path.unlink(missing_ok=True)
+            task.history.rename(aside)
+    except (
+        BaseException
+    ):  # cut short: put_back() put the files back, and the history comes back too
+        if aside.exists():
+            aside.rename(task.history)
+        raise
+    finally:
+        shutil.rmtree(aside.parent)  # the history, if the reset is done; an empty folder if not
 
 
 def arguments() -> argparse.Namespace:

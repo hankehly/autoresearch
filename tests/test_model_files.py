@@ -430,3 +430,35 @@ def test_a_reset_cut_short_as_it_writes_the_challenger_puts_back_every_file(task
     with pytest.raises(KeyboardInterrupt):
         loop.reset(task)
     assert files_of(task) == before
+
+
+def test_a_reset_cut_short_as_it_removes_the_history_is_still_a_whole_reset(task, monkeypatch):
+    real = shutil.rmtree
+
+    def interrupted(path, *args, **kwargs) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(shutil, "rmtree", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        loop.reset(task)
+    monkeypatch.setattr(shutil, "rmtree", real)
+    # no history is left beside no ledger: the next start would reuse its turn numbers
+    assert not task.history.exists()
+    assert not task.ledger.exists()
+    assert task.champion.read_text() == task.challenger.read_text() == BASELINE
+
+
+def test_a_reset_cut_short_as_it_moves_the_history_aside_puts_back_every_file(task, monkeypatch):
+    before = files_of(task)
+    real = Path.rename
+
+    def interrupted(self, target) -> Path:
+        if self == task.history:
+            raise KeyboardInterrupt
+        return real(self, target)
+
+    monkeypatch.setattr(Path, "rename", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        loop.reset(task)
+    monkeypatch.undo()
+    assert files_of(task) == before
