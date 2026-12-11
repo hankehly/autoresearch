@@ -280,10 +280,15 @@ def lineage(rows, turn) -> list[str]:
     -------
     list[str]
         Turn numbers, newest first: the turn, the challenger it started from, that one's,
-        and so on, ending with the first turn that is no exploration, such as the baseline
-        or a kept idea.
+        and so on, ending with the first turn that is no exploration, such as the baseline,
+        or that made a champion, such as a kept idea, whose row says explore when run wrote
+        it between issues #58 and #60.
     """
-    explored = {row["turn"]: row for row in rows if row["event"] == EXPLORE}
+    explored = {
+        row["turn"]: row
+        for row in rows
+        if row["event"] == EXPLORE and not VERDICTS[row["verdict"]]["champion"]
+    }
     found = [turn]
     while found[-1] in explored:
         found.append(explored[found[-1]]["against"])

@@ -298,6 +298,17 @@ def test_a_lineage_stops_at_a_row_that_is_no_exploration_such_as_an_old_kept_ide
     assert ledger.lineage(rows, "5") == ["5", "4", "1"]
 
 
+def test_a_lineage_stops_at_a_kept_idea_whose_row_says_explore():
+    # run wrote a kept idea's row with event explore between issues #58 and #60, as turn 1
+    # of FIVE_ROWS: it made the champion, so the lineage ends there, not at the baseline
+    rows = [
+        *FIVE_ROWS,
+        row(4, "new challenger", as_of="2026-06", event="explore", against="1"),
+        row(5, "new challenger", as_of="2026-06", event="explore", against="4"),
+    ]
+    assert ledger.lineage(rows, "5") == ["5", "4", "1"]
+
+
 def test_exploration_counts_no_try():
     assert ledger.try_count(EXPLORED, "2026-06", 12) == 0
 
