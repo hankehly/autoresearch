@@ -19,6 +19,8 @@ needed. Each test then reads what the command left behind. About 10 s.
 import contextlib
 import io
 import shutil
+import subprocess
+import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -26,6 +28,8 @@ import pytest
 
 import ledger
 import loop
+
+ROOT = Path(__file__).resolve().parent.parent
 
 # The three models. Nothing runs them: the judge is a stand-in, so they need only differ.
 BASELINE = "def predict(state, history, today) -> float:\n    return 1.0\n"
@@ -113,7 +117,7 @@ def quietly(command, *args) -> str:
     return ""
 
 
-def written(task) -> dict[str, bytes]:
+def files_of(task) -> dict[str, bytes]:
     """Read every file of a task outside its data store.
 
     Parameters
@@ -151,9 +155,7 @@ def explored_once(make_task) -> loop.Task:
     loop.Task
         The task. Tests work on copies of it.
     """
-    task = make_task("in_step")
-    task.as_of_file.write_text("2025-09\n")
-    task.champion.write_text(BASELINE)
+    task = unstarted_task(make_task, "in_step")
     quietly(loop.explore, task, 1, stand_in_agent(BETTER), stand_in_judge([]))
     assert task.challenger.read_text() == BETTER
     return task
@@ -181,8 +183,89 @@ def task(explored_once, tmp_path) -> Iterator[loop.Task]:
 
 
 def no_agent(task, work, as_of) -> dict:
-    """An agent that must never be started: a command refused before any turn."""
+    """An agent that must never be started: handed to a command that must stop before any turn.
+
+    Parameters
+    ----------
+    task : loop.Task
+        The task, as loop.run_agent() is handed it.
+    work : Path
+        The turn's workspace.
+    as_of : str
+        The as-of date.
+
+    Returns
+    -------
+    dict
+        Nothing: it stops the test.
+
+    Raises
+    ------
+    AssertionError
+        Always.
+    """
     raise AssertionError("the agent was started")
+
+
+def started_task(make_task, name) -> loop.Task:
+    """A new task whose research has started: a ledger with the baseline's row alone.
+
+    Parameters
+    ----------
+    make_task : Callable
+        The fixture in conftest.py that makes a task with its store filled.
+    name : str
+        The task's name.
+
+    Returns
+    -------
+    loop.Task
+        The task, under the as-of date 2025-09, its champion and challenger BASELINE.
+    """
+    task = unstarted_task(make_task, name)
+    quietly(loop.start, task, stand_in_judge([]))
+    return task
+
+
+def unstarted_task(make_task, name) -> loop.Task:
+    """A new task with BASELINE as its champion and no ledger yet, under the as-of date 2025-09.
+
+    Parameters
+    ----------
+    make_task : Callable
+        The fixture in conftest.py that makes a task with its store filled.
+    name : str
+        The task's name.
+
+    Returns
+    -------
+    loop.Task
+        The task.
+    """
+    task = make_task(name)
+    task.as_of_file.write_text("2025-09\n")
+    task.champion.write_text(BASELINE)
+    return task
+
+
+def interrupt_writing(monkeypatch, model) -> None:
+    """Make Ctrl-C arrive when a model file is about to be swapped in.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        pytest's own fixture, which puts ledger.replace_whole() back after the test.
+    model : Path
+        The model file: Ctrl-C comes instead of its new contents.
+    """
+    real = ledger.replace_whole
+
+    def interrupted(path, content) -> None:
+        if path == model:
+            raise KeyboardInterrupt
+        real(path, content)
+
+    monkeypatch.setattr(ledger, "replace_whole", interrupted)
 
 
 # Each command, as a test runs it: with stand-ins for the agent and the judge.
@@ -201,11 +284,11 @@ def test_a_hand_edited_challenger_stops_the_command_and_names_the_history_file_t
     task, command
 ):
     task.challenger.write_text(EDITED)
-    before = written(task)
+    before = files_of(task)
     stopped = quietly(COMMANDS[command], task)
     assert len(stopped.splitlines()) == 1, stopped
     assert f"cp {task.history / 'turn_1.py'} {task.challenger}" in stopped
-    assert written(task) == before
+    assert files_of(task) == before
 
 
 @pytest.mark.parametrize("command", COMMANDS)
@@ -213,11 +296,11 @@ def test_a_hand_edited_champion_stops_the_command_and_names_the_history_file_to_
     task, command
 ):
     task.champion.write_text(EDITED)
-    before = written(task)
+    before = files_of(task)
     stopped = quietly(COMMANDS[command], task)
     assert len(stopped.splitlines()) == 1, stopped
     assert f"cp {task.history / 'turn_0.py'} {task.champion}" in stopped
-    assert written(task) == before
+    assert files_of(task) == before
 
 
 # --- A missing challenger file -------------------------------------------------------------
@@ -228,66 +311,107 @@ def test_a_lost_challenger_stops_the_command_when_the_ledger_names_another_chall
     task, command
 ):
     task.challenger.unlink()  # the ledger names turn 1 as the challenger, turn 0 as the champion
-    before = written(task)
+    before = files_of(task)
     stopped = quietly(COMMANDS[command], task)
     assert "challenger.py is missing" in stopped
     assert f"cp {task.history / 'turn_1.py'} {task.challenger}" in stopped
-    assert written(task) == before
+    assert files_of(task) == before
 
 
-@pytest.mark.parametrize("command", ["advance", "holdout"])
+@pytest.mark.parametrize("command", COMMANDS)
 def test_a_missing_challenger_is_made_from_the_champion_when_the_ledger_names_none_other(
     make_task, command
 ):
     # a ledger whose challenger is its champion, and no challenger file: as the town's is
-    fresh = make_task(f"no_challenger_{command}")
-    fresh.as_of_file.write_text("2025-09\n")
-    fresh.champion.write_text(BASELINE)
-    quietly(loop.start, fresh, stand_in_judge([]))
-    fresh.challenger.unlink()
-    assert quietly(COMMANDS[command], fresh) == ""
-    assert fresh.challenger.read_text() == BASELINE
+    task = started_task(make_task, f"no_challenger_{command}")
+    task.challenger.unlink()
+    if command == "explore":  # one turn that leaves model.py as it found it: no change
+        assert quietly(loop.explore, task, 1, stand_in_agent(BASELINE), stand_in_judge([])) == ""
+    else:
+        assert quietly(COMMANDS[command], task) == ""
+    assert task.challenger.read_text() == BASELINE
 
 
-# --- A turn cut short puts back what it wrote -------------------------------------------------
+# --- On the command line, the check comes first --------------------------------------------
 
 
-def interrupt_the_new_challengers(name, monkeypatch) -> None:
-    """Make Ctrl-C arrive in one of the ledger's functions while turn 2's new challenger is written.
+def test_on_the_command_line_a_refused_command_writes_nothing_not_even_the_lengths_record(task):
+    # a ledger from before the loop recorded its lengths, which a command records when it checks them
+    task.lengths_file.unlink()
+    task.challenger.write_text(EDITED)
+    before = files_of(task)
+    ran = subprocess.run(
+        [sys.executable, "loop.py", "holdout", "--task", str(task.folder)],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    assert ran.returncode != 0
+    assert f"cp {task.history / 'turn_1.py'} {task.challenger}" in ran.stderr
+    assert files_of(task) == before
+
+
+# --- A command cut short puts back what it wrote ----------------------------------------------
+
+
+def interrupt_the_new_challengers_row(name, monkeypatch) -> None:
+    """Make Ctrl-C arrive while turn 2's `new challenger` row is written.
 
     Parameters
     ----------
     name : str
         "add", which writes the row to the full ledger, or "agent_copy", which writes the
-        agent's copy after it. The Ctrl-C comes when the row is turn 2's: before it is
-        written, or just after.
+        agent's copy after it: so the Ctrl-C comes before the row is written, or just after.
     monkeypatch : pytest.MonkeyPatch
         pytest's own fixture, which puts the function back after the test.
     """
-    real = getattr(ledger, name)
+    real_add, real_agent_copy = ledger.add, ledger.agent_copy
 
-    def interrupted(*args, **cells):
-        # add(path, turn, as_of, idea, verdict, **cells), or agent_copy(rows, challenge_pct, unit)
-        row = {"turn": str(args[1]), "verdict": args[4]} if name == "add" else args[0][-1]
-        if row["turn"] == "2" and row["verdict"] == ledger.NEW_CHALLENGER:
+    def add(path, turn, as_of, idea, verdict, **cells) -> dict[str, str]:
+        if str(turn) == "2" and verdict == ledger.NEW_CHALLENGER:
             raise KeyboardInterrupt
-        return real(*args, **cells)
+        return real_add(path, turn, as_of, idea, verdict, **cells)
 
-    monkeypatch.setattr(ledger, name, interrupted)
+    def agent_copy(rows, challenge_pct, unit) -> str:
+        if rows[-1]["turn"] == "2" and rows[-1]["verdict"] == ledger.NEW_CHALLENGER:
+            raise KeyboardInterrupt
+        return real_agent_copy(rows, challenge_pct, unit)
+
+    monkeypatch.setattr(ledger, name, {"add": add, "agent_copy": agent_copy}[name])
 
 
 @pytest.mark.parametrize("name", ["add", "agent_copy"])
 def test_a_turn_cut_short_as_it_writes_a_new_challenger_puts_back_every_file_it_wrote(
     task, monkeypatch, name
 ):
-    before = written(task)
-    interrupt_the_new_challengers(name, monkeypatch)
+    before = files_of(task)
+    interrupt_the_new_challengers_row(name, monkeypatch)
     with pytest.raises(KeyboardInterrupt):
         quietly(loop.explore, task, 1, stand_in_agent(EDITED), stand_in_judge([]))
     monkeypatch.undo()
-    assert written(task) == before
+    assert files_of(task) == before
     # so the ledger and the challenger file agree, and the next command is not refused
     assert quietly(COMMANDS["holdout"], task) == ""
+
+
+def test_a_turn_cut_short_as_it_swaps_in_the_new_challenger_puts_back_every_file_it_wrote(
+    task, monkeypatch
+):
+    before = files_of(task)
+    interrupt_writing(monkeypatch, task.challenger)
+    with pytest.raises(KeyboardInterrupt):
+        quietly(loop.explore, task, 1, stand_in_agent(EDITED), stand_in_judge([]))
+    monkeypatch.undo()
+    assert files_of(task) == before
+
+
+def test_a_start_cut_short_as_it_makes_the_challenger_leaves_no_file_behind(make_task, monkeypatch):
+    task = unstarted_task(make_task, "start_cut_short")
+    before = files_of(task)
+    interrupt_writing(monkeypatch, task.challenger)
+    with pytest.raises(KeyboardInterrupt):
+        quietly(loop.explore, task, 1, no_agent, stand_in_judge([]))
+    assert files_of(task) == before
 
 
 # --- reset is never refused, and puts the baseline back into both files -----------------------
@@ -301,34 +425,8 @@ def test_reset_with_both_files_edited_by_hand_is_not_refused_and_puts_the_baseli
 
 
 def test_a_reset_cut_short_as_it_writes_the_challenger_puts_back_every_file(task, monkeypatch):
-    before = written(task)
-    real = ledger.replace_whole
-
-    def interrupted(path, content) -> None:
-        if path == task.challenger:
-            raise KeyboardInterrupt
-        real(path, content)
-
-    monkeypatch.setattr(ledger, "replace_whole", interrupted)
+    before = files_of(task)
+    interrupt_writing(monkeypatch, task.challenger)
     with pytest.raises(KeyboardInterrupt):
         loop.reset(task)
-    monkeypatch.undo()
-    assert written(task) == before
-
-
-def test_a_start_cut_short_as_it_makes_the_challenger_leaves_no_file_behind(make_task, monkeypatch):
-    fresh = make_task("start_cut_short")
-    fresh.as_of_file.write_text("2025-09\n")
-    fresh.champion.write_text(BASELINE)
-    before = written(fresh)
-    real = ledger.replace_whole
-
-    def interrupted(path, content) -> None:
-        if path == fresh.challenger:
-            raise KeyboardInterrupt
-        real(path, content)
-
-    monkeypatch.setattr(ledger, "replace_whole", interrupted)
-    with pytest.raises(KeyboardInterrupt):
-        quietly(loop.explore, fresh, 1, no_agent, stand_in_judge([]))
-    assert written(fresh) == before
+    assert files_of(task) == before

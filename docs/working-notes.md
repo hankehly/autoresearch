@@ -135,7 +135,8 @@ checks in full. `CLAUDE.md` has the short version.
   `tests/test_model_files.py` (about 10 s; a stand-in agent and judge, no model sandbox). It
   checks that a hand-edited or lost model file stops `explore`, `advance` and `holdout` with
   one line naming the history file and writes nothing, that a missing `challenger.py` is
-  made from the champion only when the ledger names no other challenger, that a turn cut
+  made from the champion only when the ledger names no other challenger, that on the
+  command line a refused command writes nothing, not even a ledger's lengths record, that a turn cut
   short just before or after it writes a `new challenger` row puts back every file it wrote,
   that `start` and `reset` cut short do too, and that `reset` is never refused.
 - If you change a sandbox or the messages, run `tests/test_sandboxes.py`. Docker is a
