@@ -44,16 +44,23 @@ The lessons are meant to carry over to real problems like these.
   bootstrap resamples reached the task's `challenge_pct` (90%), it becomes the challenger
   (`new challenger`); otherwise it is `dropped on practice`. No turn is a try, none reads
   the validation period, and none changes the champion. `start` makes the challenger a copy
-  of the baseline, and `reset` puts the baseline back into both files. Until `confirm`
-  (issue #62) lands, nothing can change the champion.
+  of the baseline, and `reset` puts the baseline back into both files.
+- `loop.py confirm --task tasks/town`, by hand: no agent. The judge compares the challenger
+  with the champion on the validation period; if kept, the challenger is copied over the
+  champion. It writes two rows sharing a `confirmation` number: `started`, on disk before
+  the judge is asked, then `KEPT`, `thrown away` or `crashed`. The `started` row is the one
+  try, so a crash or Ctrl-C still costs it, and it is never removed. It refuses, writing
+  nothing, with no ledger, a model file out of step, a challenger equal to the champion, the
+  same pair already started under this as-of date, or a setup that is not ready (the judge's
+  `ready`: Docker and the model sandbox's image). It is the only command that changes the champion.
 - On a task's data, only judging an idea may measure the validation period (`docs/adr/0005`):
-  `start`, `explore`, `advance` and the TEPCO check measure practice only, `holdout` the
-  holdout only. `advance` measures the challenger. `docs/how-it-works.md` has the table of
+  `confirm` alone does. `start`, `explore`, `advance` and the TEPCO check measure practice
+  only, `holdout` the holdout only. `advance` measures the challenger. `docs/how-it-works.md` has the table of
   what each command measures.
 - Two ledgers (`ledger.py`), both in the task's folder: `state/ledger.tsv` is the full record.
   `agent/ledger.tsv` is the agent's copy, with no number from the validation period.
 - The ledger is the record, so both model files must match the history files of the turns
-  it names. A file edited by hand or lost stops `explore`, `advance` and `holdout` with the
+  it names. A file edited by hand or lost stops `explore`, `confirm`, `advance` and `holdout` with the
   `cp` that puts it back (issue #61). A command cut short puts back the files it wrote.
 - The task's `state/as_of.txt` holds the as-of date, and only `loop.py` reads it. The judge is told the date
   and counts the periods back from it with the task's lengths (the town's: holdout 6 months,
@@ -96,6 +103,7 @@ The lessons are meant to carry over to real problems like these.
   | `turn()`, `explore()`, `log()` or the reply schema | `tests/test_loop.py` | About 1 min |
   | The periods, `advance`, `reset`, `holdout` or the brief's template | `tests/test_as_of.py` | About 1 min |
   | The check of the model files against the ledger (`need_in_step()`), `put_back()` or what a command writes | `tests/test_model_files.py` | About 10 s |
+  | `confirm()`, `need_new_pair()` or the judge's `ready` | `tests/test_confirm.py` | About 30 s |
   | A sandbox or the messages | `tests/test_sandboxes.py` | About 30 s |
   | `store.py`, `tasks/town/scripts/make_data.py` or `tasks/town/scripts/ingest.py` | `tests/test_store.py` | About 30 s |
   | How a task is named, `Task` in `loop.py`, either file of the brief, or an import in the framework | `tests/test_task.py` | About 10 s |

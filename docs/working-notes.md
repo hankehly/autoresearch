@@ -101,7 +101,7 @@ checks in full. `CLAUDE.md` has the short version.
   setting keeps its reason beside it. The actions in `ci.yml` are pinned to commit hashes:
   to update one, change the hash and the version in the comment beside it.
 - Docker Desktop must be running. `uv run loop.py build` builds the three images (`explore`,
-  `advance` and `holdout` do it first anyway); `uv run pytest tests/test_sandboxes.py` checks the isolation
+  `advance` and `holdout` do it first anyway, and `confirm` builds the model sandbox's); `uv run pytest tests/test_sandboxes.py` checks the isolation
   (about 30 s).
 - The three images have one name each on the Mac, whichever checkout built them. A test run
   builds them from its own `docker/` folder. So two git worktrees whose `docker/` folders
@@ -120,9 +120,9 @@ checks in full. `CLAUDE.md` has the short version.
 - `uv run loop.py reset --task tasks/town` returns to the baseline and to the as-of date the research started
   under, puts the baseline back into both the champion and the challenger, and clears the
   ledger and history. It is also the way to change a task's period
-  lengths: `explore`, `advance` and `holdout` refuse lengths other than the ledger was started
+  lengths: `explore`, `confirm`, `advance` and `holdout` refuse lengths other than the ledger was started
   under, and say so in one line.
-- If `explore`, `advance` or `holdout` stops with a line such as `challenger.py is not the
+- If `explore`, `confirm`, `advance` or `holdout` stops with a line such as `challenger.py is not the
   model the ledger names: the ledger names turn 12 as the challenger. Nothing was done. To
   put it back: cp .../state/history/turn_12.py .../agent/challenger.py`, a model file was
   edited by hand, or lost, since the loop last wrote it (issue #61). Run the `cp` the line
@@ -131,6 +131,34 @@ checks in full. `CLAUDE.md` has the short version.
   a turn, which gives it a ledger row. If the line says the history file itself is missing,
   the record is damaged: get the file back from a copy of `state/history/`, or `reset`.
   `reset` is never refused this way.
+- Running `confirm` (issue #62): `uv run loop.py confirm --task tasks/town`. No token is
+  needed: it starts no agent. It spends one try whatever happens once it has printed its
+  `started` line, so run it when the challenger holds the ideas you want judged together.
+  What its other lines mean:
+
+  | It stops with | What to do |
+  |---|---|
+  | `there is no ledger` | `explore` first: there is no challenger yet |
+  | `The challenger is the champion (turn N): nothing to confirm.` | `explore` until a candidate becomes the new challenger |
+  | `this challenger was already confirmed against this champion under the as-of date ...` | The same validation months never judge the same pair twice: `explore` for a new challenger, or `advance` |
+  | `the setup is not ready: Docker is not running` | Start Docker Desktop and run it again: no try was spent |
+  | `the setup is not ready: the image autoresearch-model-sandbox is missing` | `uv run loop.py build`, then run it again |
+  | `...: crashed` after `started` | A model failed in the judge's run: the try is spent. Its error is on the line. Fix the challenger through exploration |
+
+  A confirmation cut short after `started` (Ctrl-C, a timeout) leaves the `started` row
+  and no outcome row: the try counts, and the same pair is refused until a new challenger
+  or an advance. Both model files are as they were.
+- If you change `confirm()`, `need_new_pair()` or the judge's `ready`, run
+  `tests/test_confirm.py` (about 30 s). Most of it hands `confirm()` a stand-in judge,
+  each test on a fresh copy of a task whose champion is turn 0 and challenger turn 1. It
+  checks every verdict (kept, thrown away, the judge's error, Ctrl-C while the judge
+  compares and while the outcome is written), each refusal and a setup that is not ready
+  writing nothing, that a pair is the models' contents and not their turn numbers, that an
+  advance lets the same pair be confirmed again, and that confirmation numbers are never
+  reused. Its last tests use the real judge and model sandbox: the judge answers `ready`,
+  the regression is kept against the 7-day average and becomes the champion, a model that
+  crashes in the judge's run is `crashed` and one try, and across `start`, `explore`,
+  `confirm`, `advance` and `holdout` only `confirm` asks about the validation period.
 - If you change `need_in_step()`, `put_back()` or a command's writes, run
   `tests/test_model_files.py` (about 10 s; a stand-in agent and judge, no model sandbox). It
   checks that a hand-edited or lost model file stops `explore`, `advance` and `holdout` with
@@ -144,7 +172,9 @@ checks in full. `CLAUDE.md` has the short version.
 - If you change `ledger.py` (the ledgers' formats, the verdicts or the try count), run
   `tests/test_ledger.py` first: under a second, with no data store, and it passes with
   Docker stopped. It holds the try count's table (8 tries, then 1, 6, 12 and 13 months on),
-  checked from rows typed into the test. It also adds a row to a ledger typed in as the
+  checked from rows typed into the test, the same table made by eight confirmations, and
+  the try rule row by row: a `confirm` row is a try only when it says `started`, an old row
+  (`-` in `event`) when it says `KEPT` or `thrown away`, and no other row. It also adds a row to a ledger typed in as the
   loop wrote it before the `margin` column, and checks that the old rows are left as they
   were written.
 - If you change the judge's bootstrap resampling (`resampled_mae_changes()`, `win_share()` or

@@ -1,7 +1,7 @@
 # How it works
 
-The loop, the two ledgers, the data store, the sandboxes, the periods, the settings, the
-keep rule, the margin of error, the try count and the simulations. `CLAUDE.md` has the short version. The findings
+The loop, the confirmation, the two ledgers, the data store, the sandboxes, the periods, the
+settings, the keep rule, the margin of error, the try count and the simulations. `CLAUDE.md` has the short version. The findings
 cited by number are in `docs/findings.md`.
 
 - A task is a folder, and every command is told which one: `--task tasks/town` (reasons in
@@ -13,7 +13,7 @@ cited by number are in `docs/findings.md`.
   |---|---|---|
   | `task.toml` | The task's settings: the target column's name, the unit, the three period lengths, the reveal lag and `challenge_pct` | The loop, the judge and the task's scripts, through `settings.py` |
   | `agent/program.md` | The task's brief: what is predicted, and with what data | The loop, each turn |
-  | `agent/model.py` | The champion | The loop, which hands its path to the judge to score |
+  | `agent/model.py` | The champion: changed only by a confirmation that keeps the challenger | The loop |
   | `agent/challenger.py` | The challenger: the model each exploration turn starts from (`docs/adr/0005`) | The loop, which copies it into each turn's workspace as `model.py` |
   | `agent/ledger.tsv` | The agent's copy of the ledger | The loop, each turn |
   | `state/` | The as-of date, the full ledger, the period lengths it was started under, the history | The loop only |
@@ -54,15 +54,34 @@ cited by number are in `docs/findings.md`.
   challenger's turn, so following `against` back through exploration rows rebuilds a
   challenger's lineage to the champion (`lineage()` in `ledger.py`). The next turn is the
   ledger's highest turn number plus one, so a second `explore` carries on from the
-  challenger the first left. A task with no ledger is started first (`start`). Nothing can
-  change the champion until the confirmation (issue #62) lands.
+  challenger the first left. A task with no ledger is started first (`start`). Only a
+  confirmation changes the champion.
+- `loop.py confirm --task tasks/town` (issue #62, `docs/adr/0005`), by hand: the judge
+  compares the challenger with the champion on the validation period. No agent starts.
+  `confirm()` in `loop.py` takes these steps, in order:
+
+  | Step | What happens | If it fails |
+  |---|---|---|
+  | 1. Refuse | No ledger; a model file out of step (`need_in_step()`); the challenger's contents are the champion's; or a `started` row under the current as-of date for a challenger and champion with these contents (`need_new_pair()`), whatever became of it | Stop with one line. Nothing is written |
+  | 2. Ask `ready` | The judge's new question, which scores nothing: Docker answers and the model sandbox's image is there. The judge has already checked that the store has the target and reaches the as-of date | Stop with one line. Nothing is written, no try spent |
+  | 3. Write `started` | `event` `confirm`, `turn` the challenger's, `against` the champion's, `confirmation` the next number (`next_confirmation()` in `ledger.py`), flushed to disk (`os.fsync`) before step 4 | - |
+  | 4. Compare | `judge.py compare` on the two history files, as number "the try count, this `started` row included" | An error is the verdict `crashed`. Ctrl-C or a timeout stops here, with the `started` row kept |
+  | 5. Write the outcome | A second row with the same `turn`, `against` and `confirmation`: `KEPT`, `thrown away` or `crashed`, with the validation MAE, win share, confidence level and margin. On `KEPT` the challenger is copied over the champion | Cut short, the champion and both ledgers are put back as they were after step 3 |
+  | 6. Print | `MAE change -0.500 ± 0.100 MWh at a 95.0% confidence level: KEPT` (the keep rule, below) | - |
+
+  The challenger stays as it is whatever the verdict, so exploring carries on from it. A
+  pair is the two models' contents, not their turn numbers: a challenger rebuilt with an
+  earlier one's code is refused if that one was already started against the same
+  champion. After an advance the validation months differ, and the same pair may be
+  confirmed again. The `started` row is never removed: so a confirmation that crashes or
+  is cut short still costs its try (it closes issue #2).
 - The model files and the ledger stay in step (issue #61, `docs/adr/0005`): the ledger is
-  the record. `explore`, `advance` and `holdout` first check both model files against the
+  the record. `explore`, `confirm`, `advance` and `holdout` first check both model files against the
   history files of the turns the ledger names (`need_in_step()` in `loop.py`):
 
   | File | Must hold | The turn of |
   |---|---|---|
-  | `agent/model.py` | `state/history/turn_N.py` | The newest `start` or `KEPT` row |
+  | `agent/model.py` | `state/history/turn_N.py` | The newest `start` or `KEPT` row: a confirmation's, or an old turn's |
   | `agent/challenger.py` | `state/history/turn_N.py` | The newest `start`, `KEPT` or `new challenger` row |
 
   A file edited by hand, or missing, stops the command with one line, and nothing is
@@ -77,7 +96,8 @@ cited by number are in `docs/findings.md`.
   swapped in (`replace_whole()` in `ledger.py`). And a command cut short (an error, a
   timeout, Ctrl-C) puts back every file it wrote (`put_back()` in `loop.py`): a turn its
   two history files, the challenger and both ledgers; `start` its turn 0, the challenger,
-  the period lengths and both ledgers; `advance` the as-of date and both ledgers; `reset`
+  the period lengths and both ledgers; `advance` the as-of date and both ledgers; `confirm` the
+  champion and both ledgers as they were after its `started` row, which stays; `reset`
   the as-of date, both model files, both ledgers and the period lengths, and it moves
   `state/history/` aside in the same step, deleting it only once the reset is done, so no
   history is ever left beside no ledger. So a turn cut short just after it wrote a
@@ -96,29 +116,35 @@ cited by number are in `docs/findings.md`.
   agent to beat the challenger on practice. It never names the try count or the confidence
   level, so the judge's numbers can't steer the agent (finding 10), and it tells the agent
   that a challenger thrown away at a confirmation proves no single idea wrong.
-- Two ledgers (`ledger.py`). That file holds both formats, the nine verdicts with what
+- Two ledgers (`ledger.py`). That file holds both formats, the ten verdicts with what
   each one means (one table, `VERDICTS`), and the questions the loop asks of the ledger: the
   champion (the newest `start` or `KEPT` row), the challenger (the newest `start`, `KEPT` or
-  `new challenger` row), a challenger's lineage, the highest turn number, the try count. It
+  `new challenger` row), a challenger's lineage, the highest turn number, the next
+  confirmation's number, the confirmations started under an as-of date, whether a row is a
+  try (`is_try()`), the try count. It
   never starts the judge and never reads the task's `state/as_of.txt`: `loop.py` hands it
   the as-of date, the validation period's length and `challenge_pct`. `add()` stops on a
   verdict that is not in the table.
   The task's `state/ledger.tsv` is the full record, validation MAEs
-  included, and the try count behind the confidence level comes from its verdicts and its `as_of`
-  column. Its `agent/ledger.tsv` is the agent's
+  included, and the try count behind the confidence level comes from its events, its
+  verdicts and its `as_of` column. Its `agent/ledger.tsv` is the agent's
   copy, rewritten from it after every turn: practice numbers, verdict and lesson, and no
-  number from the validation period. Verdicts: `KEPT` and `thrown away` were judged and count
-  as tries (only old turns have them until the confirmation lands); `new challenger`,
+  number from the validation period. Verdicts: `started` is a confirmation's first row and
+  its one try. `KEPT`, `thrown away` and `crashed` are a confirmation's outcome, and not
+  tries: its `started` row counted. On an old turn's row (`-` in `event`), `KEPT` and
+  `thrown away` were judged and count as tries, as they always did. `new challenger`,
   `dropped on practice`, `no change`, `crashed` and `invalid reply` are exploration's and
   don't. `reply_check` in the full ledger says whether the
   agent's practice numbers matched the loop's. `margin` is the margin of error of a judged
   idea's MAE change (below). It is measured on the validation period, so the agent's copy
-  has no such column. After it come `event` (`start`, `explore` or `advance`: what the row
-  records), `against` (on a turn's row, the challenger's turn it started from, whose
-  practice MAE is in `practice_against`, called `practice_champion` before issue #58; the
-  champion's on turns before issue #60) and `confirmation` (`-`
-  until the loop confirms, `docs/adr/0005`). The agent's copy shows `event` and `against`
-  but not `confirmation`. A new column goes last, so a row written before it existed is a
+  has no such column. After it come `event` (`start`, `explore`, `confirm` or `advance`:
+  what the row records), `against` (on a turn's row, the challenger's turn it started
+  from, whose practice MAE is in `practice_against`, called `practice_champion` before
+  issue #58; the champion's on turns before issue #60; on a confirmation's row, the
+  champion's) and `confirmation` (a confirmation's number, shared by its two rows, 1, 2, 3
+  and so on and never reused; `-` on every other row, `docs/adr/0005`). The agent's copy
+  shows `event` and `against` but not `confirmation`, and a confirmation's rows with their
+  verdict and none of their validation numbers. A new column goes last, so a row written before it existed is a
   row with fewer cells, which `read()` gives a `-` in each.
   The first time a row is added to such a ledger, `add()` brings the header line up to date
   and leaves the old rows as they were written, byte for byte. It does that in one atomic
@@ -132,7 +158,7 @@ cited by number are in `docs/findings.md`.
   validation column (before issue #60 it held the champion's). The baseline's `start` row
   has `-` in the validation columns too. The agent's copy has two lines on top: the
   challenger's turn with its practice MAE (from its own row, or from the newest `advanced`
-  row if that is later), and the win share a candidate needs, `challenge_pct`. It shows no
+  row if that is later; a confirmation's rows hold none), and the win share a candidate needs, `challenge_pct`. It shows no
   try count and no confidence level.
 - Data store (`store.py`; each task's `data/`, not in git). One folder per month in the
   layout Spark writes: `tasks/town/data/store/month=2023-01/part.parquet`, columns `date`,
@@ -185,7 +211,7 @@ cited by number are in `docs/findings.md`.
   --task tasks/town` prints them; `loop.py` asks the judge the same way.
 - The judge is told the as-of date; it never reads `state/as_of.txt`. Every judge command but
   `bar` needs `--as-of`, and `loop.py` is the one reader of the file: `start()`, `turn()`,
-  `advance()` and `holdout()` each read it once (`read_as_of()`) and hand the date to every
+  `confirm()`, `advance()` and `holdout()` each read it once (`read_as_of()`) and hand the date to every
   function they call. Inside the judge, `periods()` is a plain function of the date, the
   store's months and the three lengths, and the scoring functions are handed the months to
   score, not a period's name. The table is the town's, whose lengths are 6, 12 and 12 months:
@@ -211,8 +237,8 @@ cited by number are in `docs/findings.md`.
   recorded depends on it: the loop measures every idea itself.
 
   The period lengths are fixed for a ledger. `start()` records them in the task's
-  `state/period_lengths.json` with the ledger's first row. `explore`, `advance` and `holdout`
-  stop with one line naming `reset` if the settings give other lengths, and `reset` deletes
+  `state/period_lengths.json` with the ledger's first row. `explore`, `confirm`, `advance`
+  and `holdout` stop with one line naming `reset` if the settings give other lengths, and `reset` deletes
   the record with the ledgers. A ledger started before the loop kept this record, such as
   the town's, gets one the first time one of those commands checks it: the lengths its
   settings give then. For the town those are 6, 12 and 12 months, the only lengths the code
@@ -268,14 +294,16 @@ cited by number are in `docs/findings.md`.
   The lag is not recorded with a ledger, as the period lengths are: nothing stops a command
   if it is changed under a ledger that has rows (`docs/open-threads.md`).
 - What each command measures. On a task's data, only judging an idea may measure the
-  validation period (`docs/adr/0005`). Each command below is handed its judge, as a turn
-  is, and `tests/test_loop.py` and `tests/test_as_of.py` hand `start`, exploration turns,
-  `advance` and `holdout` one that writes down every question, to show that none asks about
-  the validation period. Until the confirmation (issue #62) lands, no command does.
+  validation period (`docs/adr/0005`), and `confirm` is the one command that does. Each
+  command below is handed its judge, as a turn is, and `tests/test_loop.py`,
+  `tests/test_as_of.py` and `tests/test_confirm.py` hand `start`, exploration turns,
+  `confirm`, `advance` and `holdout` one that writes down every question: only `confirm`
+  asks about the validation period, once.
 
   | Command | Period it measures | What it writes |
   |---|---|---|
   | `explore`, each turn | Practice: the candidate against the challenger | The turn's row, `-` in every validation column. On `new challenger`, the challenger file |
+  | `confirm` | Validation: the challenger against the champion | The `started` row and the outcome row, which holds the validation numbers. On `KEPT`, the champion file |
   | `start`, the baseline (run by `explore` or `advance` on a task with no ledger) | Practice | The `start` row, `-` in every validation column, and the challenger file, a copy of the baseline |
   | `advance` | Practice, under the new as-of date: the challenger | The `advanced` row, `-` in every validation column |
   | `holdout` | Holdout | Nothing: it prints the holdout MAE of the baseline and of each kept model |
@@ -305,8 +333,7 @@ cited by number are in `docs/findings.md`.
 - Margin of error (issue #32; `margin_of_error()` in `judge/judge.py`; the word is in
   `GLOSSARY.md`). The verdict says kept or thrown away. The margin of error says how close
   the idea came, and whether the validation period is long enough for the task. For each
-  judged idea the loop printed one more line (since issue #60 no command judges an idea;
-  the confirmation, issue #62, will print it again):
+  confirmation the loop prints one more line (a judged turn printed it before issue #60):
 
       MAE change -0.068 ± 0.141 MWh at a 99.69% confidence level: thrown away
 
@@ -385,8 +412,19 @@ cited by number are in `docs/findings.md`.
   practice comparison (`judge.py practice`, and `agent/practice.py`) gets none. Rows judged
   before issue #32, the town's 16 among them, keep an empty margin: no old row is measured
   again.
-- Try count (issue #5; `try_count()` in `ledger.py`; reasons in `docs/adr/0002`). A try
-  counts in proportion to how many of the months it was judged on are still in the
+- Try count (issue #5; `try_count()` in `ledger.py`; reasons in `docs/adr/0002`). The tries
+  are the rows `is_try()` picks (issue #62):
+
+  | The row's event | Its verdict | A try |
+  |---|---|---|
+  | `confirm` | `started` | Yes, once. It fades from its own as-of date |
+  | `confirm` | any outcome verdict | No |
+  | `explore`, `start` or `advance` | any | No, even `KEPT` or `thrown away`, which `run` wrote with `explore` between issues #58 and #60 |
+  | `-` (rows written before the event column) | `KEPT` or `thrown away` | Yes, as before |
+
+  A confirmation is judged as number "the try count, its own `started` row included": the
+  1st confirmation of a fresh ledger is number 1, at a 95% confidence level, as the 1st
+  judged turn was. A try counts in proportion to how many of the months it was judged on are still in the
   validation period: for each judged row, `(12 - months between its as-of date and the
   current one) / 12`, never below zero, with the task's validation length for the 12. In
   plain words: an old try is worth less the more the validation period has moved on since.
