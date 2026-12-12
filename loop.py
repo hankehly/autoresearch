@@ -40,6 +40,7 @@ import calendar
 import contextlib
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -811,7 +812,7 @@ def need_model(task, path, role, turn) -> None:
         state = "missing" if not path.exists() else "not the model the ledger names"
         sys.exit(
             f"{task.named}: {path.name} is {state}: the ledger names turn {turn} as the {role}."
-            f" Nothing was done. To put it back: cp {kept} {path}"
+            f" Nothing was done. To put it back: cp {shlex.quote(str(kept))} {shlex.quote(str(path))}"
         )
 
 
@@ -1135,7 +1136,9 @@ def reset(task) -> None:
     with the other writes, and deleted only once the reset is done: so a reset cut short
     never leaves the history beside no ledger, where the next start would reuse its turn
     numbers. Cut short while the moved history is deleted, the reset is already whole, and
-    at worst a hidden state/.history-removed-* folder is left to delete by hand.
+    at worst a hidden state/.history-removed-* folder is left to delete by hand. If the
+    history can't be moved back after a reset cut short, it stays in that folder, never
+    deleted.
 
     Parameters
     ----------
@@ -1157,14 +1160,13 @@ def reset(task) -> None:
             for path in (task.ledger, task.agent_ledger, task.lengths_file):
                 path.unlink(missing_ok=True)
             task.history.rename(aside)
-    except (
-        BaseException
-    ):  # cut short: put_back() put the files back, and the history comes back too
+    except BaseException:  # cut short: put_back() put the files back
         if aside.exists():
+            # the history comes back too. If that fails, it stays in the hidden folder
             aside.rename(task.history)
+        aside.parent.rmdir()  # empty again
         raise
-    finally:
-        shutil.rmtree(aside.parent)  # the history, if the reset is done; an empty folder if not
+    shutil.rmtree(aside.parent)  # the reset is done: delete the history it moved aside
 
 
 def arguments() -> argparse.Namespace:

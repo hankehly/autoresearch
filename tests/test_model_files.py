@@ -462,3 +462,30 @@ def test_a_reset_cut_short_as_it_moves_the_history_aside_puts_back_every_file(ta
         loop.reset(task)
     monkeypatch.undo()
     assert files_of(task) == before
+
+
+def test_a_reset_whose_history_cant_be_put_back_keeps_the_moved_history(task, monkeypatch):
+    # Ctrl-C arrives just after the history is moved aside, and moving it back then fails
+    real = Path.rename
+
+    def interrupted(self, target) -> Path:
+        if self == task.history:
+            real(self, target)
+            raise KeyboardInterrupt
+        raise OSError("can't move it back")
+
+    monkeypatch.setattr(Path, "rename", interrupted)
+    with pytest.raises(OSError):
+        loop.reset(task)
+    monkeypatch.undo()
+    kept = list(task.state.glob(".history-removed-*/history/turn_0.py"))
+    assert [path.read_text() for path in kept] == [BASELINE]
+
+
+def test_the_cp_line_quotes_a_path_with_a_space(explored_once, tmp_path):
+    folder = tmp_path / "my task"
+    shutil.copytree(explored_once.folder, folder)
+    spaced = loop.Task(folder)
+    spaced.challenger.write_text(EDITED)
+    stopped = quietly(COMMANDS["holdout"], spaced)
+    assert f"cp '{spaced.history / 'turn_1.py'}' '{spaced.challenger}'" in stopped
