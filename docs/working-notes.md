@@ -135,7 +135,9 @@ checks in full. `CLAUDE.md` has the short version.
   needed: it starts no agent. It spends one try whatever happens once it has printed its
   `started` line, so run it when the challenger holds the ideas you want judged together.
   It checks everything below before it builds the model sandbox's image, so a refusal or
-  a stopped Docker gives one line and no build.
+  a stopped Docker gives one line and no build. It writes nothing until they pass: an older
+  ledger's period lengths are recorded only then, and a missing `challenger.py` is never
+  made from the champion by a refusal.
   What its other lines mean:
 
   | It stops with | What to do |

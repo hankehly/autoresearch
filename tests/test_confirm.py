@@ -692,3 +692,93 @@ def test_a_started_row_whose_history_file_is_missing_stops_confirm(task):
     explore(task, OTHER)  # turn 2, a new challenger, so turn 1's file is no model file's
     (task.history / "turn_1.py").unlink()
     assert "turn_1.py, which is missing" in refused(task)
+
+
+# --- A refusal writes nothing, even on an older ledger (Copilot's review of #67) ------------
+
+
+def started_with_no_challenger_file(make_task, name) -> loop.Task:
+    """A task as an older ledger leaves it: started, no challenger.py, no period lengths record.
+
+    Its ledger names the baseline, turn 0, as both the champion and the challenger, as the
+    town's does. need_in_step() would make challenger.py from the champion, and
+    need_same_lengths() would record the lengths.
+
+    Parameters
+    ----------
+    make_task : Callable
+        The fixture in conftest.py that makes a task with its store filled.
+    name : str
+        The task's name.
+
+    Returns
+    -------
+    loop.Task
+        The task.
+    """
+    task = make_task(name)
+    task.as_of_file.write_text("2025-09\n")
+    task.champion.write_text(BASELINE)
+    quietly(loop.start, task, stand_in_judge([]))
+    task.challenger.unlink()
+    task.lengths_file.unlink()
+    return task
+
+
+def confirm_on_the_command_line(task) -> subprocess.CompletedProcess:
+    """Run `loop.py confirm` on a task from the repo root, as a person would.
+
+    Parameters
+    ----------
+    task : loop.Task
+        The task.
+
+    Returns
+    -------
+    subprocess.CompletedProcess
+        The run, its printing captured as text.
+    """
+    return subprocess.run(
+        [sys.executable, "loop.py", "confirm", "--task", str(task.folder)],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_a_refusal_on_a_ledger_that_names_no_other_challenger_does_not_make_challenger_py(
+    make_task,
+):
+    task = started_with_no_challenger_file(make_task, "no_challenger_file")
+    assert refused(task) == "The challenger is the champion (turn 0): nothing to confirm."
+    assert not task.challenger.exists()
+
+
+def test_on_the_command_line_that_refusal_makes_neither_challenger_py_nor_the_lengths_record(
+    make_task,
+):
+    task = started_with_no_challenger_file(make_task, "no_challenger_file_command_line")
+    before = files_of(task)
+    ran = confirm_on_the_command_line(task)
+    assert ran.stderr.strip() == "The challenger is the champion (turn 0): nothing to confirm."
+    assert files_of(task) == before
+
+
+def test_on_the_command_line_a_pair_already_started_does_not_record_the_lengths(task):
+    quietly(loop.confirm, task, stand_in_judge([], THROW_AWAY))
+    task.lengths_file.unlink()  # as a ledger from before the record existed
+    before = files_of(task)
+    ran = confirm_on_the_command_line(task)
+    assert "already confirmed against this champion" in ran.stderr
+    assert files_of(task) == before
+
+
+def test_on_the_command_line_a_hand_edited_champion_on_such_a_ledger_still_names_the_cp(
+    make_task,
+):
+    task = started_with_no_challenger_file(make_task, "edited_champion_command_line")
+    task.champion.write_text(OTHER)
+    before = files_of(task)
+    ran = confirm_on_the_command_line(task)
+    assert "model.py is not the model the ledger names" in ran.stderr
+    assert files_of(task) == before

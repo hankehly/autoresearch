@@ -62,7 +62,7 @@ cited by number are in `docs/findings.md`.
 
   | Step | What happens | If it fails |
   |---|---|---|
-  | 1. Refuse | No ledger; a model file out of step (`need_in_step()`); the challenger's contents are the champion's; or a `started` row under the current as-of date for a challenger and champion with these contents (`need_new_pair()`), whatever became of it | Stop with one line. Nothing is written |
+  | 1. Refuse | No ledger; a model file out of step (`need_in_step()`); the challenger's contents are the champion's; or a `started` row under the current as-of date for a challenger and champion with these contents (`need_new_pair()`), whatever became of it. On a ledger that names no challenger but the champion, a missing `challenger.py` is this refusal: it is not made from the champion, as other commands make it | Stop with one line. Nothing is written |
   | 2. Ask `ready` | The judge's new question, which scores nothing: Docker answers and the model sandbox's image is there. The judge has already checked that the store has the target and reaches the as-of date | Stop with one line. Nothing is written, no try spent |
   | 3. Write `started` | `event` `confirm`, `turn` the challenger's, `against` the champion's, `confirmation` the next number (`next_confirmation()` in `ledger.py`), flushed to disk (`os.fsync`) before step 4 | - |
   | 4. Compare | `judge.py compare` on the two history files, as number "the try count, this `started` row included" | An error is the verdict `crashed`. Ctrl-C or a timeout stops here, with the `started` row kept |

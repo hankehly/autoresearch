@@ -1120,14 +1120,20 @@ def need_confirmable(task) -> None:
             f"{task.named}: there is no ledger, so there is nothing to confirm. Nothing was done."
             f" To build a challenger first: uv run loop.py explore 5 --task {task.named}"
         )
-    need_in_step(task)
     rows = ledger.read(task.ledger)
+    champion = ledger.champion(rows)["turn"]
+    # the line issue #62 gives, word for word
+    nothing = f"The challenger is the champion (turn {champion}): nothing to confirm."
+    if ledger.challenger(rows)["turn"] == champion and not task.challenger.exists():
+        # a ledger that names no challenger but the champion, as the town's: need_in_step()
+        # would make challenger.py from the champion, a write. Check the champion alone
+        need_model(task, task.champion, "champion", champion)
+        sys.exit(nothing)
+    need_in_step(
+        task
+    )  # both files exist here, or the ledger names another challenger: it writes nothing
     if task.challenger.read_bytes() == task.champion.read_bytes():
-        # the line issue #62 gives, word for word
-        sys.exit(
-            f"The challenger is the champion (turn {ledger.champion(rows)['turn']}):"
-            " nothing to confirm."
-        )
+        sys.exit(nothing)
     need_new_pair(task, rows, read_as_of(task))
 
 
@@ -1404,12 +1410,11 @@ if __name__ == "__main__":
         build()
         sys.exit()
     task = Task(asked.task)
-    if (
-        asked.command != "reset"
-    ):  # reset puts the baseline into both files, and may change the lengths
+    # reset puts the baseline into both files, and may change the lengths. confirm checks in
+    # an order of its own, below, so that a refusal writes nothing at all
+    if asked.command not in ("reset", "confirm"):
         # first, so a refused command writes nothing: need_same_lengths() may record the
-        # lengths of an older ledger. explore(), confirm(), advance() and holdout() check again
-        # themselves
+        # lengths of an older ledger. explore(), advance() and holdout() check again themselves
         need_in_step(task)
         need_same_lengths(task)
     if asked.command == "explore":
@@ -1420,9 +1425,10 @@ if __name__ == "__main__":
         explore(task, asked.turns, run_agent, judge)
     elif asked.command == "confirm":
         store.need(task.store, task.settings["target"])
-        # refused, or Docker stopped, it says so in one line before building anything
+        # refused, or Docker stopped, it says so in one line, writing nothing and building nothing
         need_confirmable(task)
         need_ready(task, judge)
+        need_same_lengths(task)  # last: on an older ledger it records the lengths, a write
         build(["model-sandbox"])  # the one image a comparison runs in, as the files describe it
         confirm(task, judge)  # which checks both again, then writes its started row
     elif asked.command == "advance":
