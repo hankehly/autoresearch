@@ -52,7 +52,8 @@ The lessons are meant to carry over to real problems like these.
   try, so a crash or Ctrl-C still costs it, and it is never removed. It refuses, writing
   nothing, with no ledger, a model file out of step, a challenger equal to the champion, the
   same pair already started under this as-of date, or a setup that is not ready (the judge's
-  `ready`: Docker and the model sandbox's image). It is the only command that changes the champion.
+  `ready`: Docker and the model sandbox's image). It is the only command that changes the
+  champion.
 - On a task's data, only judging an idea may measure the validation period (`docs/adr/0005`):
   `confirm` alone does. `start`, `explore`, `advance` and the TEPCO check measure practice
   only, `holdout` the holdout only. `advance` measures the challenger. `docs/how-it-works.md` has the table of
@@ -103,7 +104,7 @@ The lessons are meant to carry over to real problems like these.
   | `turn()`, `explore()`, `log()` or the reply schema | `tests/test_loop.py` | About 1 min |
   | The periods, `advance`, `reset`, `holdout` or the brief's template | `tests/test_as_of.py` | About 1 min |
   | The check of the model files against the ledger (`need_in_step()`), `put_back()` or what a command writes | `tests/test_model_files.py` | About 10 s |
-  | `confirm()`, `need_new_pair()` or the judge's `ready` | `tests/test_confirm.py` | About 30 s |
+  | `confirm()`, `need_confirmable()`, `need_ready()`, `need_new_pair()` or the judge's `ready` | `tests/test_confirm.py` | About 30 s |
   | A sandbox or the messages | `tests/test_sandboxes.py` | About 30 s |
   | `store.py`, `tasks/town/scripts/make_data.py` or `tasks/town/scripts/ingest.py` | `tests/test_store.py` | About 30 s |
   | How a task is named, `Task` in `loop.py`, either file of the brief, or an import in the framework | `tests/test_task.py` | About 10 s |

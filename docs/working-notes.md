@@ -134,6 +134,8 @@ checks in full. `CLAUDE.md` has the short version.
 - Running `confirm` (issue #62): `uv run loop.py confirm --task tasks/town`. No token is
   needed: it starts no agent. It spends one try whatever happens once it has printed its
   `started` line, so run it when the challenger holds the ideas you want judged together.
+  It checks everything below before it builds the model sandbox's image, so a refusal or
+  a stopped Docker gives one line and no build.
   What its other lines mean:
 
   | It stops with | What to do |
@@ -148,7 +150,7 @@ checks in full. `CLAUDE.md` has the short version.
   A confirmation cut short after `started` (Ctrl-C, a timeout) leaves the `started` row
   and no outcome row: the try counts, and the same pair is refused until a new challenger
   or an advance. Both model files are as they were.
-- If you change `confirm()`, `need_new_pair()` or the judge's `ready`, run
+- If you change `confirm()`, its checks (`need_confirmable()`, `need_ready()`, `need_new_pair()`) or the judge's `ready`, run
   `tests/test_confirm.py` (about 30 s). Most of it hands `confirm()` a stand-in judge,
   each test on a fresh copy of a task whose champion is turn 0 and challenger turn 1. It
   checks every verdict (kept, thrown away, the judge's error, Ctrl-C while the judge

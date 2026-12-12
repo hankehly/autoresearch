@@ -1041,23 +1041,10 @@ def confirm(task, judge) -> None:
     SystemExit
         On a refusal, or a setup that is not ready, with one line. Nothing is written.
     """
-    if not task.ledger.exists():
-        sys.exit(
-            f"{task.named}: there is no ledger, so there is nothing to confirm. Nothing was done."
-            f" To build a challenger first: uv run loop.py explore 5 --task {task.named}"
-        )
-    need_in_step(task)
+    need_confirmable(task)  # 1
+    need_ready(task, judge)  # 2
     rows, as_of = ledger.read(task.ledger), read_as_of(task)
     champion, challenger = ledger.champion(rows)["turn"], ledger.challenger(rows)["turn"]
-    if task.challenger.read_bytes() == task.champion.read_bytes():
-        sys.exit(f"The challenger is the champion (turn {champion}): nothing to confirm.")
-    need_new_pair(task, rows, as_of)
-    ready = judge(task, "ready", "--as-of", as_of)
-    if not ready.get("ready"):
-        sys.exit(
-            f"{task.named}: the setup is not ready: {ready.get('why') or ready.get('error')}."
-            " Nothing was done, and no try was spent."
-        )
 
     # 3. the started row, the try: never put back from here on
     number = ledger.next_confirmation(rows)
@@ -1113,6 +1100,61 @@ def confirm(task, judge) -> None:
     )
 
 
+def need_confirmable(task) -> None:
+    """Stop if a task has nothing to confirm: step 1 of confirm(). It asks the judge nothing.
+
+    Parameters
+    ----------
+    task : Task
+        The task.
+
+    Raises
+    ------
+    SystemExit
+        With one line, writing nothing, if there is no ledger, a model file is not the model
+        the ledger names (need_in_step()), the challenger's contents are the champion's, or
+        this pair was already started under the as-of date (need_new_pair()).
+    """
+    if not task.ledger.exists():
+        sys.exit(
+            f"{task.named}: there is no ledger, so there is nothing to confirm. Nothing was done."
+            f" To build a challenger first: uv run loop.py explore 5 --task {task.named}"
+        )
+    need_in_step(task)
+    rows = ledger.read(task.ledger)
+    if task.challenger.read_bytes() == task.champion.read_bytes():
+        # the line issue #62 gives, word for word
+        sys.exit(
+            f"The challenger is the champion (turn {ledger.champion(rows)['turn']}):"
+            " nothing to confirm."
+        )
+    need_new_pair(task, rows, read_as_of(task))
+
+
+def need_ready(task, judge) -> None:
+    """Stop if the judge says a comparison could not run now: step 2 of confirm().
+
+    Parameters
+    ----------
+    task : Task
+        The task.
+    judge : Callable[..., dict]
+        Asked "ready", which scores nothing: judge(), or a test's stand-in.
+
+    Raises
+    ------
+    SystemExit
+        With one line, writing nothing, if Docker is not running, the model sandbox's image
+        is missing, or the judge can't work out the periods of the as-of date.
+    """
+    ready = judge(task, "ready", "--as-of", read_as_of(task))
+    if not ready.get("ready"):
+        sys.exit(
+            f"{task.named}: the setup is not ready: {ready.get('why') or ready.get('error')}."
+            " Nothing was done, and no try was spent."
+        )
+
+
 def need_new_pair(task, rows, as_of) -> None:
     """Stop if this challenger was already confirmed against this champion under this as-of date.
 
@@ -1132,12 +1174,19 @@ def need_new_pair(task, rows, as_of) -> None:
     Raises
     ------
     SystemExit
-        If such a `started` row exists, with one line. Nothing is written.
+        If such a `started` row exists, or a history file a `started` row names is missing
+        so the pair can't be told, with one line. Nothing is written.
     """
     pair = (task.challenger.read_bytes(), task.champion.read_bytes())
     for row in ledger.started(rows, as_of):
         files = [task.history / f"turn_{row[column]}.py" for column in ("turn", "against")]
-        if all(file.exists() for file in files) and tuple(f.read_bytes() for f in files) == pair:
+        for file in files:
+            if not file.exists():
+                sys.exit(
+                    f"{task.named}: confirmation {row['confirmation']} names {file}, which is"
+                    " missing. Nothing was done."
+                )
+        if tuple(file.read_bytes() for file in files) == pair:
             sys.exit(
                 f"{task.named}: this challenger was already confirmed against this champion under"
                 f" the as-of date {as_of} (confirmation {row['confirmation']}). Nothing was done."
@@ -1371,8 +1420,11 @@ if __name__ == "__main__":
         explore(task, asked.turns, run_agent, judge)
     elif asked.command == "confirm":
         store.need(task.store, task.settings["target"])
+        # refused, or Docker stopped, it says so in one line before building anything
+        need_confirmable(task)
+        need_ready(task, judge)
         build(["model-sandbox"])  # the one image a comparison runs in, as the files describe it
-        confirm(task, judge)
+        confirm(task, judge)  # which checks both again, then writes its started row
     elif asked.command == "advance":
         store.need(task.store, task.settings["target"])
         build()

@@ -12,7 +12,7 @@ The first sections hand each command a stand-in judge, on a fresh copy of a task
 test, so nothing runs a model: they cover every verdict, every refusal and a confirmation cut
 short. The last section hands the real judge and model sandbox one confirmation kept and one
 whose model crashes, and shows that confirm is the only command that asks about the
-validation period. About 1 minute.
+validation period. About 30 seconds.
 """
 
 import contextlib
@@ -669,3 +669,26 @@ def test_on_the_command_line_confirm_is_refused_the_same_way(task):
     assert ran.returncode != 0
     assert f"cp {task.history / 'turn_0.py'} {task.champion}" in ran.stderr
     assert files_of(task) == before
+
+
+def test_on_the_command_line_a_challenger_that_is_the_champion_is_refused_in_one_line(make_task):
+    task = make_task("no_challenger_command_line")
+    task.as_of_file.write_text("2025-09\n")
+    task.champion.write_text(BASELINE)
+    quietly(loop.start, task, stand_in_judge([]))
+    before = files_of(task)
+    ran = subprocess.run(
+        [sys.executable, "loop.py", "confirm", "--task", str(task.folder)],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    assert ran.stderr.strip() == "The challenger is the champion (turn 0): nothing to confirm."
+    assert files_of(task) == before
+
+
+def test_a_started_row_whose_history_file_is_missing_stops_confirm(task):
+    quietly(loop.confirm, task, stand_in_judge([], THROW_AWAY))
+    explore(task, OTHER)  # turn 2, a new challenger, so turn 1's file is no model file's
+    (task.history / "turn_1.py").unlink()
+    assert "turn_1.py, which is missing" in refused(task)
