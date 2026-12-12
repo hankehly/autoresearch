@@ -77,9 +77,12 @@ batch has been run on it yet (`tasks/tepco/README.md`).
                 months, write a month. The loop, the judge and a task's scripts reach the data
                 only through them
     loop.py     each turn: fresh workspace -> fresh agent makes one change -> the loop
-                measures it on the practice period -> judge compares -> keep or throw away -> ledgers
-    ledger.py   the two ledgers' formats, the eight verdicts and what each one means, and the
-                questions the loop asks of the ledger: the champion, the newest turn, the try count
+                measures it against the challenger on the practice period -> new challenger
+                or dropped -> ledgers. And by hand, confirm: the judge compares the challenger
+                with the champion on the validation period -> kept or thrown away -> ledgers
+    ledger.py   the two ledgers' formats, the ten verdicts and what each one means, and the
+                questions the loop asks of the ledger: the champion, the challenger, the newest
+                turn, the next confirmation's number, the try count
     docker/     the two sandboxes and the proxy (Docker images), see "Isolation" below:
                 model-sandbox  where judge.py runs model.py: no internet, and nothing from your
                                Mac but model.py and the months before the ones being scored
@@ -113,6 +116,10 @@ batch has been run on it yet (`tasks/tepco/README.md`).
                                    each verdict means, and that old tries count for less after
                                    an advance (under a second; it passes with Docker stopped)
                 test_loop.py       proves each kind of turn is logged as promised (about 1 minute)
+                test_confirm.py    proves confirm keeps or throws away the challenger, spends
+                                   exactly one try even when cut short, refuses without
+                                   writing anything, and is the only command that asks about
+                                   the validation period (about 30 seconds)
                 test_as_of.py      proves the periods follow the as-of date, that an advance
                                    moves them, and that no date is written into the code (about 1 minute)
                 test_store.py      proves the store holds the same days as ever, and that only
@@ -138,6 +145,34 @@ batch has been run on it yet (`tasks/tepco/README.md`).
 The diagram is a `.drawio.png`: it displays as an image and also opens for editing in draw.io.
 A turn explores (`docs/adr/0005`): it builds a challenger on the practice period only. No
 turn goes to the judge on the validation period, and no turn changes the champion.
+
+## Confirming the challenger
+
+When the challenger has collected enough ideas, the researcher runs
+`uv run loop.py confirm --task tasks/town` by hand. No agent starts. The judge compares the
+challenger with the champion on the validation period, at the confidence level the try count
+sets (see "The keep rule"). Each confirmation spends exactly one try.
+
+| What the judge finds | Verdict | The champion | The challenger |
+|---|---|---|---|
+| The challenger's win share reaches the confidence level | `KEPT` | Becomes the challenger | Stays as it is |
+| It falls short | `thrown away` | Unchanged | Stays as it is, so exploring carries on from it |
+| A model fails in the judge's run | `crashed` | Unchanged | Stays as it is |
+
+`confirm` writes two rows that share a number in the `confirmation` column: a `started` row,
+written to disk before the judge is asked, and the outcome row after it. The `started` row is
+the try, so a confirmation that crashes or is cut short with Ctrl-C still costs one, and it is
+never taken back.
+
+`confirm` writes nothing, and spends no try, when:
+
+| Case | What it says |
+|---|---|
+| The task has no ledger | There is nothing to confirm |
+| A model file is not the model the ledger names | The `cp` that puts it back |
+| The challenger's contents are the champion's | `The challenger is the champion (turn N): nothing to confirm.` |
+| The same challenger and champion were already started under this as-of date, even if that confirmation crashed | Explore for a new challenger, or advance the as-of date |
+| Docker is not running, or the model sandbox's image is missing | The setup is not ready |
 
 ## Who sees which months
 
@@ -208,13 +243,14 @@ Needs Docker Desktop (running), Claude Code and [uv](https://docs.astral.sh/uv/)
 
     uv sync                           # once: Python 3.12 and the locked packages, into .venv
     uv run tasks/town/scripts/make_data.py --task tasks/town   # once: build the town's data/ (the same days every time; it is not in git)
-    uv run loop.py build              # build the Docker images (explore, advance and holdout also do this first)
+    uv run loop.py build              # build the Docker images (explore, confirm, advance and holdout also do this first)
     uv run pytest                     # run every test (about 3.5 minutes; no login token, and tasks/town is not touched)
     uv run pytest -k proxy            # or only the tests with "proxy" in their names
     uv run pre-commit install         # once: before each commit, stop it if it holds a secret (see Code checks)
     claude setup-token                # once: a login token the agent sandbox can use
     export CLAUDE_CODE_OAUTH_TOKEN=<the token it prints>
     uv run loop.py explore 5 --task tasks/town # five agent turns that build up the challenger
+    uv run loop.py confirm --task tasks/town   # by hand: judge the challenger against the champion (one try)
     uv run loop.py holdout --task tasks/town   # measure the holdout MAE once, at the end
     uv run tasks/town/scripts/ingest.py --through 2026-06 --task tasks/town   # later: new months arrive in the store
     uv run loop.py advance --task tasks/town   # by hand, between batches: move the as-of date to the store's newest month
@@ -298,9 +334,9 @@ practice win share at 2%, the same numbers the agent reported, and it wasn't sub
 
 ## Two ledgers
 
-Every turn adds a row to the task's full ledger, `state/ledger.tsv` in its folder, which stays on
+Every turn adds a row to the task's full ledger, and every confirmation two, `state/ledger.tsv` in its folder, which stays on
 the host. The agent's copy, `agent/ledger.tsv` in the same folder, is rewritten from it after
-every turn without the validation columns
+every row without the validation columns
 (`ledger.py` holds both formats, and one table of the verdicts and what each one means):
 
     full ledger    turn, as_of, idea, practice_against, practice, practice_wins,
@@ -333,30 +369,43 @@ existed, the example run's among them, have one cell fewer and are never measure
 
 `event`, `against` and `confirmation` came last, for the split between exploration and
 confirmation (`docs/adr/0005`). `event` says what the row records: `start` for the
-baseline's row, `explore` for a turn's, `advance` for an advance's. `against` names the turn
-of the model the row's model was measured against: on a turn's row, the challenger's it
-started from (the champion's, before issue #60), whose practice MAE is in
-`practice_against` (called `practice_champion` before). Following `against` back through
-exploration rows rebuilds a challenger's lineage to the champion. `confirmation`
-is `-` until the loop has confirmations. Rows written before these columns read `-` in all
+baseline's row, `explore` for a turn's, `confirm` for a confirmation's, `advance` for an
+advance's. `against` names the turn of the model the row's model was measured against: on a
+turn's row, the challenger's it started from (the champion's, before issue #60), whose
+practice MAE is in `practice_against` (called `practice_champion` before); on a
+confirmation's, the champion's, with the challenger's turn in `turn`. Following `against`
+back through exploration rows rebuilds a challenger's lineage to the champion.
+`confirmation` is a confirmation's number, 1, 2, 3 and so on, shared by its two rows and
+never reused, and `-` on every other row. Rows written before these columns read `-` in all
 three, and count toward the try count as they always did.
 
     verdict              when                                                        a try?
-    KEPT                 judged, and reached the confidence level                    yes
-    thrown away          judged, and didn't reach it                                 yes
+    started              a confirmation's first row, before the judge is asked       yes, once
+    KEPT                 judged, and reached the confidence level                    see below
+    thrown away          judged, and didn't reach it                                 see below
     new challenger       practice win share at or above challenge_pct                no
     dropped on practice  practice win share under challenge_pct                      no
     no change            model.py is identical to the challenger                     no
-    crashed              model.py failed in the loop's practice run or the judge's   no
+    crashed              a model failed in the loop's practice run or the judge's    no
     invalid reply        no valid structured reply; practice is still measured       no
     start                the baseline row                                            no
     advanced             the as-of date moved; the challenger was measured again     no
 
-Only a try raises the confidence level, and since issue #60 no turn is one: `KEPT` and
-`thrown away` are on the rows of older turns, until the confirmation (issue #62) judges the
-challenger against the champion. An `advanced` row is not a turn either, so it has no turn
-number. The agent's copy shows no try count and no confidence level, so the judge's numbers
-can't steer the agent (finding 10).
+Only a try raises the confidence level. Whether a row is one depends on its `event` too
+(`is_try()` in `ledger.py`):
+
+| The row's event | Its verdict | A try |
+|---|---|---|
+| `confirm` | `started` | Yes, once. It fades from its own as-of date |
+| `confirm` | `KEPT`, `thrown away` or `crashed` | No: its `started` row already counted |
+| `explore`, `start` or `advance` | any | No |
+| `-` (a row written before the event column, such as the example run's) | `KEPT` or `thrown away` | Yes, as it always has |
+
+So three confirmations, kept or not, count 3, and the example run's 16 judged turns still
+count 16. An `advanced` row is not a turn, so it has no turn number. A confirmation's rows
+reuse the challenger's turn number. The agent's copy shows a confirmation's rows with their
+verdict and no validation number, and it shows no try count and no confidence level, so the
+judge's numbers can't steer the agent (finding 10).
 
 ## What loop_sim.py found (10 batches of 300 ideas each, MWh)
 
@@ -430,7 +479,7 @@ Added up over a batch of 300 ideas, that keeps the expected number of false posi
 one.
 Whole weeks are resampled together because neighbouring days share weather.
 
-For each judged idea the loop prints how close it came:
+For each confirmation the loop prints how close the challenger came:
 
     MAE change -0.068 ± 0.141 MWh at a 99.69% confidence level: thrown away
 
@@ -464,8 +513,8 @@ less the more the validation period has moved on since. With 8 tries in the ledg
 
 It is like a reference letter that mentions twelve projects. Each month one project is
 swapped for a new one, so the letter says a little less about the current work, and after
-a year it says nothing. The second line of the agent's ledger gives the try count and the
-confidence level that follows from it.
+a year it says nothing. `confirm` prints the try count, its own try included, when it
+writes the `started` row.
 
 ## Three guards against overfitting
 

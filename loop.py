@@ -1,8 +1,11 @@
 """The research loop, for one task: a folder such as tasks/town (docs/adr/0004).
 
-The loop explores (docs/adr/0005). It builds up a challenger, agent/challenger.py beside the
-champion's agent/model.py, over many turns, using the practice period alone. No turn is a
-try, no turn reads the validation period, and no turn changes the champion. Each turn:
+The loop explores, and the researcher confirms (docs/adr/0005). Exploring builds up a
+challenger, agent/challenger.py beside the champion's agent/model.py, over many turns, using
+the practice period alone. No turn is a try, no turn reads the validation period, and no turn
+changes the champion. A confirmation, run by hand, has the judge compare the challenger with
+the champion on the validation period: it is one try, and a challenger kept becomes the
+champion (confirm() below). Each turn:
   1. put the agent's files in a fresh, empty workspace: practice.py from agent/ with the
      settings it needs, and the task's own challenger (as model.py), ledger and brief, the
      brief with the loop's rules and the dates put in
@@ -18,11 +21,12 @@ try, no turn reads the validation period, and no turn changes the champion. Each
      ledgers (ledger.py knows their formats and what each verdict means)
 
     uv run loop.py explore 5 --task tasks/town # five more turns (continues from the ledger and the challenger)
+    uv run loop.py confirm --task tasks/town   # by hand: judge the challenger against the champion, one try
     uv run loop.py advance --task tasks/town   # by hand, between batches: move the as-of date to the store's newest month
     uv run loop.py advance --to MONTH --task tasks/town   # or to a month the store holds, short of the newest
     uv run loop.py holdout --task tasks/town   # score the holdout period once, at the end
     uv run loop.py reset --task tasks/town     # back to the baseline, and to the as-of date the research started under
-    uv run loop.py build                       # build the Docker images (explore, advance and holdout do this first anyway)
+    uv run loop.py build                       # build the Docker images (every other command but reset does this first anyway)
 
 Every command but build works on one task and must be told which: there is no default task.
 The Task class below says where each part of a task sits in its folder.
@@ -96,8 +100,8 @@ class Task:
         The task's brief: what is predicted and with what data. brief() puts the loop's
         rules into it.
     champion : Path
-        The current best model: the baseline, or a model the judge kept. Exploration never
-        changes it.
+        The current best model: the baseline, or a challenger a confirmation kept.
+        Exploration never changes it; confirm() alone does.
     challenger : Path
         The model each exploration turn starts from (docs/adr/0005). A candidate that beats
         it on the practice period is copied over it.
@@ -280,8 +284,8 @@ def start_proxy() -> None:
 def read_as_of(task) -> str:
     """Read a task's as-of date.
 
-    start(), turn(), advance() and holdout() each read it once and hand it to every function
-    they call, so all of a turn is measured under one as-of date.
+    start(), turn(), confirm(), advance() and holdout() each read it once and hand it to
+    every function they call, so all of a turn is measured under one as-of date.
 
     Parameters
     ----------
@@ -1003,6 +1007,200 @@ def explore(task, turns, agent, judge) -> None:
         turn(task, t, agent, judge)
 
 
+def confirm(task, judge) -> None:
+    """Have the judge compare a task's challenger with its champion on the validation period.
+
+    No agent is started. If the challenger is kept, it becomes the champion; the challenger
+    stays as it is either way (docs/adr/0005). The steps, in order:
+      1. refuse, writing nothing: no ledger; a model file that is not the model the ledger
+         names (need_in_step()); a challenger whose contents are the champion's; or a
+         challenger and champion with these contents already started under this as-of date
+         (need_new_pair()), even if that confirmation crashed or was cut short
+      2. ask the judge whether the setup is ready: Docker running and the model sandbox's
+         image present. It scores nothing. If not, stop, writing nothing
+      3. write the `started` row, on disk before the judge is asked: the confirmation's one
+         try, so a crash or Ctrl-C after it never gives a free one
+      4. the judge compares the two on the validation period, as number "the try count, this
+         `started` row included"
+      5. write the outcome row (KEPT, thrown away or crashed), and on KEPT copy the challenger
+         over the champion
+      6. print the MAE change, its margin of error, the confidence level and the verdict
+
+    A confirmation cut short puts back the files it wrote, but never takes the `started` row
+    back.
+
+    Parameters
+    ----------
+    task : Task
+        The task.
+    judge : Callable[..., dict]
+        Asked the two questions confirm() puts, "ready" and "compare": judge(), or a test's
+        stand-in.
+
+    Raises
+    ------
+    SystemExit
+        On a refusal, or a setup that is not ready, with one line. Nothing is written.
+    """
+    need_confirmable(task)  # 1
+    need_ready(task, judge)  # 2
+    rows, as_of = ledger.read(task.ledger), read_as_of(task)
+    champion, challenger = ledger.champion(rows)["turn"], ledger.challenger(rows)["turn"]
+
+    # 3. the started row, the try: never put back from here on
+    number = ledger.next_confirmation(rows)
+    cells = {"event": ledger.CONFIRM, "against": champion, "confirmation": number}
+    idea = f"confirmation {number}: the challenger (turn {challenger}) against the champion (turn {champion})"
+    ledger.add(task.ledger, challenger, as_of, idea, ledger.STARTED, **cells)
+    with put_back(task.agent_ledger):  # the agent's copy is whole, with the row or without it
+        write_agent_ledger(task)
+    validation_months = task.settings["validation_months"]
+    count = ledger.try_count(ledger.read(task.ledger), as_of, validation_months)
+    print(f"{idea}, under the as-of date {as_of}: started. Try count {count:.2f}", flush=True)
+
+    # 4. the judge compares the two history files: the record, which nothing changes
+    judged = judge(
+        task,
+        "compare",
+        task.history / f"turn_{champion}.py",
+        task.history / f"turn_{challenger}.py",
+        count,
+        "--as-of",
+        as_of,
+    )
+
+    # 5. the outcome row. Cut short, the files are put back as they were after the started row
+    with put_back(task.champion, task.ledger, task.agent_ledger):
+        if "error" in judged:
+            ledger.add(task.ledger, challenger, as_of, idea, ledger.CRASHED, **cells)
+            write_agent_ledger(task)
+            print(f"The judge could not compare the two: {judged['error']}: crashed", flush=True)
+            return
+        verdict = ledger.KEPT if judged["keep"] else ledger.THROWN_AWAY
+        if judged["keep"]:
+            ledger.replace_whole(task.champion, task.challenger.read_bytes())
+        ledger.add(
+            task.ledger,
+            challenger,
+            as_of,
+            idea,
+            verdict,
+            val_mae=judged["candidate_mae"],
+            win_pct=judged["win_pct"],
+            bar_pct=judged["bar_pct"],
+            margin=judged["margin"],
+            **cells,
+        )
+        write_agent_ledger(task)
+
+    # 6. how close it came: kept exactly when the MAE change plus its margin is below zero
+    print(
+        f"MAE change {judged['mae_change']:+.3f} ± {judged['margin']:.3f} {task.settings['unit']}"
+        f" at a {judged['bar_pct']}% confidence level: {verdict}",
+        flush=True,
+    )
+
+
+def need_confirmable(task) -> None:
+    """Stop if a task has nothing to confirm: step 1 of confirm(). It asks the judge nothing.
+
+    Parameters
+    ----------
+    task : Task
+        The task.
+
+    Raises
+    ------
+    SystemExit
+        With one line, writing nothing, if there is no ledger, a model file is not the model
+        the ledger names (need_in_step()), the challenger's contents are the champion's, or
+        this pair was already started under the as-of date (need_new_pair()).
+    """
+    if not task.ledger.exists():
+        sys.exit(
+            f"{task.named}: there is no ledger, so there is nothing to confirm. Nothing was done."
+            f" To build a challenger first: uv run loop.py explore 5 --task {task.named}"
+        )
+    rows = ledger.read(task.ledger)
+    champion = ledger.champion(rows)["turn"]
+    # the line issue #62 gives, word for word
+    nothing = f"The challenger is the champion (turn {champion}): nothing to confirm."
+    if ledger.challenger(rows)["turn"] == champion and not task.challenger.exists():
+        # a ledger that names no challenger but the champion, as the town's: need_in_step()
+        # would make challenger.py from the champion, a write. Check the champion alone
+        need_model(task, task.champion, "champion", champion)
+        sys.exit(nothing)
+    need_in_step(
+        task
+    )  # both files exist here, or the ledger names another challenger: it writes nothing
+    if task.challenger.read_bytes() == task.champion.read_bytes():
+        sys.exit(nothing)
+    need_new_pair(task, rows, read_as_of(task))
+
+
+def need_ready(task, judge) -> None:
+    """Stop if the judge says a comparison could not run now: step 2 of confirm().
+
+    Parameters
+    ----------
+    task : Task
+        The task.
+    judge : Callable[..., dict]
+        Asked "ready", which scores nothing: judge(), or a test's stand-in.
+
+    Raises
+    ------
+    SystemExit
+        With one line, writing nothing, if Docker is not running, the model sandbox's image
+        is missing, or the judge can't work out the periods of the as-of date.
+    """
+    ready = judge(task, "ready", "--as-of", read_as_of(task))
+    if not ready.get("ready"):
+        sys.exit(
+            f"{task.named}: the setup is not ready: {ready.get('why') or ready.get('error')}."
+            " Nothing was done, and no try was spent."
+        )
+
+
+def need_new_pair(task, rows, as_of) -> None:
+    """Stop if this challenger was already confirmed against this champion under this as-of date.
+
+    The same validation months never judge the same pair twice. A pair is the two models'
+    contents, not their turn numbers: a challenger rebuilt as an earlier one is the same
+    pair. A confirmation that crashed or was cut short counts: its `started` row is there.
+
+    Parameters
+    ----------
+    task : Task
+        The task. Both model files are the models its ledger names.
+    rows : list[dict[str, str]]
+        Its full ledger's rows.
+    as_of : str
+        Its as-of date, written as year-month.
+
+    Raises
+    ------
+    SystemExit
+        If such a `started` row exists, or a history file a `started` row names is missing
+        so the pair can't be told, with one line. Nothing is written.
+    """
+    pair = (task.challenger.read_bytes(), task.champion.read_bytes())
+    for row in ledger.started(rows, as_of):
+        files = [task.history / f"turn_{row[column]}.py" for column in ("turn", "against")]
+        for file in files:
+            if not file.exists():
+                sys.exit(
+                    f"{task.named}: confirmation {row['confirmation']} names {file}, which is"
+                    " missing. Nothing was done."
+                )
+        if tuple(file.read_bytes() for file in files) == pair:
+            sys.exit(
+                f"{task.named}: this challenger was already confirmed against this champion under"
+                f" the as-of date {as_of} (confirmation {row['confirmation']}). Nothing was done."
+                " To confirm again, explore for a new challenger or advance the as-of date."
+            )
+
+
 def advance(task, judge, to=None) -> None:
     """Move a task's as-of date forward: to a month chosen, or to the newest month in its data store.
 
@@ -1170,7 +1368,7 @@ def reset(task) -> None:
 
 
 def arguments() -> argparse.Namespace:
-    """Read the command line: one of the five commands at the top of this file.
+    """Read the command line: one of the six commands at the top of this file.
 
     Returns
     -------
@@ -1199,6 +1397,7 @@ def arguments() -> argparse.Namespace:
         help="move to this month instead, written year-month: one the store holds, later than the as-of date",
     )
     for name, does in [
+        ("confirm", "judge the challenger against the champion on the validation period: one try"),
         ("holdout", "score the holdout period"),
         ("reset", "go back to the baseline"),
     ]:
@@ -1213,9 +1412,9 @@ if __name__ == "__main__":
         build()
         sys.exit()
     task = Task(asked.task)
-    if (
-        asked.command != "reset"
-    ):  # reset puts the baseline into both files, and may change the lengths
+    # reset puts the baseline into both files, and may change the lengths. confirm checks in
+    # an order of its own, below, so that a refusal writes nothing at all
+    if asked.command not in ("reset", "confirm"):
         # first, so a refused command writes nothing: need_same_lengths() may record the
         # lengths of an older ledger. explore(), advance() and holdout() check again themselves
         need_in_step(task)
@@ -1226,6 +1425,14 @@ if __name__ == "__main__":
         build()
         start_proxy()
         explore(task, asked.turns, run_agent, judge)
+    elif asked.command == "confirm":
+        store.need(task.store, task.settings["target"])
+        # refused, or Docker stopped, it says so in one line, writing nothing and building nothing
+        need_confirmable(task)
+        need_ready(task, judge)
+        need_same_lengths(task)  # last: on an older ledger it records the lengths, a write
+        build(["model-sandbox"])  # the one image a comparison runs in, as the files describe it
+        confirm(task, judge)  # which checks both again, then writes its started row
     elif asked.command == "advance":
         store.need(task.store, task.settings["target"])
         build()

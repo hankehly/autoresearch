@@ -14,6 +14,7 @@ too (daily_misses() below). A day a model may not know yet is never in its sandb
     uv run judge/judge.py compare champion.py candidate.py 12 --as-of MONTH --task TASK  # keep or throw away the idea judged as number 12 (validation only)
     uv run judge/judge.py practice champion.py candidate.py --as-of MONTH --task TASK    # the same comparison on the practice period, with no confidence level
     uv run judge/judge.py periods --as-of MONTH --task TASK                          # the months of each period
+    uv run judge/judge.py ready --as-of MONTH --task TASK                            # whether a comparison could run now: it scores nothing
     uv run judge/judge.py bar 12 --task TASK                                         # the confidence level the idea judged as number 12 must reach
 
 TASK is the task's folder, for example tasks/town. Every command needs it: there is no
@@ -65,6 +66,8 @@ RESHUFFLES = 10_000  # how many bootstrap resamples of a scored period's weeks w
 # TODO: Where does this threshold come from? Was it used by a related project?
 FALSE_POSITIVE_BUDGET = 0.05  # confidence level: 1 - 5% / (try count + 1)
 
+
+SANDBOX_IMAGE = "autoresearch-model-sandbox"  # the model sandbox's image, built by loop.py build
 
 CRASHED = "model.py crashed or ran out of time (its error, if any, is printed above)"
 
@@ -158,7 +161,7 @@ def open_model_sandbox(store_folder, model_path, before) -> subprocess.Popen:
         "--cpus", "2", "--pids-limit", "64",                         # can't hog your Mac's processors (no memory cap: real data is big)
         "-v", f"{Path(model_path).resolve()}:/sandbox/model.py:ro",  # its one file of code, read-only
         *store.mounts(store_folder, [month for month in store.months(store_folder) if month < before]),  # its history, read-only at /data
-        "autoresearch-model-sandbox",
+        SANDBOX_IMAGE,
     ]
     # fmt: on
     return subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
@@ -490,6 +493,32 @@ def compare(
     }
 
 
+def ready() -> dict:
+    """Say whether the model sandbox can run now: Docker is running and its image is there.
+
+    It scores nothing. `loop.py confirm` asks it before it writes a confirmation's `started`
+    row, so a broken setup costs no try. By the time this is asked, the judge has already
+    checked the store: it has the target column and reaches the as-of date.
+
+    Returns
+    -------
+    dict
+        {"ready": True}, or {"ready": False, "why": ...} with what is missing, in a few words.
+    """
+    try:
+        if subprocess.run(["docker", "info"], capture_output=True, timeout=60).returncode != 0:
+            return {"ready": False, "why": "Docker is not running"}
+        image = subprocess.run(["docker", "image", "inspect", SANDBOX_IMAGE], capture_output=True)
+    except (OSError, subprocess.TimeoutExpired):  # no docker command, or it does not answer
+        return {"ready": False, "why": "Docker is not running"}
+    if image.returncode != 0:
+        return {
+            "ready": False,
+            "why": f"the image {SANDBOX_IMAGE} is missing: uv run loop.py build",
+        }
+    return {"ready": True}
+
+
 def practice(store_folder, champion_path, candidate_path, months, target, reveal_lag) -> dict:
     """The same comparison on the practice period, with no confidence level and no verdict.
 
@@ -526,7 +555,7 @@ def practice(store_folder, champion_path, candidate_path, months, target, reveal
 
 
 def arguments() -> argparse.Namespace:
-    """Read the command line: one of the six commands at the top of this file.
+    """Read the command line: one of the seven commands at the top of this file.
 
     Returns
     -------
@@ -567,6 +596,9 @@ def arguments() -> argparse.Namespace:
         command.add_argument("candidate", help="the idea's model.py")
     compare_.add_argument("number", type=float, help="the try count plus one")
     commands.add_parser("periods", parents=[dated], help="print the months of each period")
+    commands.add_parser(
+        "ready", parents=[dated], help="say whether a comparison could run now, scoring nothing"
+    )
     bar_ = commands.add_parser(
         "bar", parents=[tasked], help="print the confidence level an idea must reach"
     )
@@ -589,6 +621,9 @@ if __name__ == "__main__":
         sys.exit(str(stop))  # one line, as store.need() gives
     if asked.command == "periods":
         print(json.dumps({"as_of": asked.as_of, **found}))
+        sys.exit()
+    if asked.command == "ready":  # the store reaches the as-of date: the periods were found
+        print(json.dumps(ready()))
         sys.exit()
     target, reveal_lag = task_settings["target"], task_settings["reveal_lag"]
     try:  # the three commands that walk a period
