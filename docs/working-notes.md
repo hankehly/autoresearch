@@ -122,6 +122,23 @@ checks in full. `CLAUDE.md` has the short version.
   ledger and history. It is also the way to change a task's period
   lengths: `explore`, `advance` and `holdout` refuse lengths other than the ledger was started
   under, and say so in one line.
+- If `explore`, `advance` or `holdout` stops with a line such as `challenger.py is not the
+  model the ledger names: the ledger names turn 12 as the challenger. Nothing was done. To
+  put it back: cp .../state/history/turn_12.py .../agent/challenger.py`, a model file was
+  edited by hand, or lost, since the loop last wrote it (issue #61). Run the `cp` the line
+  gives, then the command again. Nothing was written, so nothing else needs undoing. Save
+  the edited file first if you want to keep it: the loop only takes a model change through
+  a turn, which gives it a ledger row. If the line says the history file itself is missing,
+  the record is damaged: get the file back from a copy of `state/history/`, or `reset`.
+  `reset` is never refused this way.
+- If you change `need_in_step()`, `put_back()` or a command's writes, run
+  `tests/test_model_files.py` (about 10 s; a stand-in agent and judge, no model sandbox). It
+  checks that a hand-edited or lost model file stops `explore`, `advance` and `holdout` with
+  one line naming the history file and writes nothing, that a missing `challenger.py` is
+  made from the champion only when the ledger names no other challenger, that on the
+  command line a refused command writes nothing, not even a ledger's lengths record, that a turn cut
+  short just before or after it writes a `new challenger` row puts back every file it wrote,
+  that `start` and `reset` cut short do too, and that `reset` is never refused.
 - If you change a sandbox or the messages, run `tests/test_sandboxes.py`. Docker is a
   strong fence for an over-eager agent, not a guarantee against hostile code.
 - If you change `ledger.py` (the ledgers' formats, the verdicts or the try count), run
