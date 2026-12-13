@@ -265,6 +265,9 @@ def test_one_accumulation_lifecycle_passes_and_fails_the_gate_keeps_throws_away_
         (8, "d", "b", R.SKIPPED, R.REFUSE_PAIR),
     ]
     kept, thrown = result.confirmations[0], result.confirmations[2]
+    # a started row has every column of confirmations.csv, a skipped row the first of them
+    assert list(kept) == R.CONFIRMATION_COLUMNS
+    assert list(result.confirmations[1]) == R.CONFIRMATION_COLUMNS[: len(result.confirmations[1])]
     assert (kept["verdict"], kept["try_number"], kept["bar_pct"]) == (R.KEPT, 1, 95.0)
     assert (thrown["verdict"], thrown["try_number"], thrown["bar_pct"]) == (R.THROWN, 2, 97.5)
     assert (kept["true_outcome"], thrown["true_outcome"]) == (R.TRUE_POSITIVE, R.TRUE_NEGATIVE)

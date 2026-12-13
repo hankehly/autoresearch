@@ -87,6 +87,16 @@ COUNT_COLUMNS = {
 # The truth is measured on the validation months, the holdout months, and both together
 PERIODS = ["val", "holdout", "both"]
 STANDARD_ERRORS = 2  # a true verdict's rule of thumb: beyond 2 paired standard errors
+# The columns of a row from compared(), and of confirmations.csv after the run's key, written
+# out so that a batch with no confirmation still writes the file's header
+TRUE_COLUMNS = [f"{kind}_{period}" for period in PERIODS for kind in ("true_change", "se")]
+CONFIRMATION_COLUMNS = [
+    *["turn", "challenger", "champion", "status", "refusal"],
+    *["try_number", "bar_pct", "win_pct", "verdict"],
+    *TRUE_COLUMNS,
+    *["true_verdict", "true_outcome"],
+]
+KEY_COLUMNS = ["strategy", "start", "seed"]  # a run's key, the first columns of each table
 
 AS_OF = S.START_AS_OF  # one as-of date per run
 ORIGIN = "2016-01-01"  # every town is drawn from this day on, so a day's weather never depends on the period lengths
@@ -881,7 +891,7 @@ def run_one(job) -> tuple[dict, Result, float, float]:
     lab = TownLab(job["seed"], BANK_TOWNS, layout(job["months"]))
     rules = Rules(**{name: job[name] for name in Rules.__dataclass_fields__})
     result = simulate(job["strategy"], STARTS[job["start"]], lab, rules)
-    key = {"strategy": job["strategy"], "start": job["start"], "seed": job["seed"]}
+    key = {column: job[column] for column in KEY_COLUMNS}
     return key, result, time.perf_counter() - began, lab.truth_seconds
 
 
@@ -1010,7 +1020,8 @@ def run_batch(asked) -> None:
     out.mkdir(parents=True, exist_ok=True)
     (out / "config.json").write_text(json.dumps(config, indent=2) + "\n")
     for name, rows in tables.items():
-        pd.DataFrame(rows).to_csv(out / f"{name}.csv", index=False)
+        columns = [*KEY_COLUMNS, *CONFIRMATION_COLUMNS] if name == "confirmations" else None
+        pd.DataFrame(rows, columns=columns).to_csv(out / f"{name}.csv", index=False)
     runtime.append({"strategy": "batch", "seconds": round(seconds, 2)})  # every run, start to end
     whole = ["seed", "model_evaluations", "actual_computations"]
     pd.DataFrame(runtime).astype(dict.fromkeys(whole, "Int64")).to_csv(
