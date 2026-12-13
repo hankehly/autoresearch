@@ -135,9 +135,7 @@ checks in full. `CLAUDE.md` has the short version.
   needed: it starts no agent. It spends one try whatever happens once it has printed its
   `started` line, so run it when the challenger holds the ideas you want judged together.
   It checks everything below before it builds the model sandbox's image, so a refusal or
-  a stopped Docker gives one line and no build. It writes nothing until they pass: an older
-  ledger's period lengths are recorded only then, and a missing `challenger.py` is never
-  made from the champion by a refusal.
+  a stopped Docker gives one line and no build, and it writes nothing until they pass.
   What its other lines mean:
 
   | It stops with | What to do |
@@ -165,10 +163,10 @@ checks in full. `CLAUDE.md` has the short version.
   `confirm`, `advance` and `holdout` only `confirm` asks about the validation period.
 - If you change `need_in_step()`, `put_back()` or a command's writes, run
   `tests/test_model_files.py` (about 10 s; a stand-in agent and judge, no model sandbox). It
-  checks that a hand-edited or lost model file stops `explore`, `advance` and `holdout` with
-  one line naming the history file and writes nothing, that a missing `challenger.py` is
-  made from the champion only when the ledger names no other challenger, that on the
-  command line a refused command writes nothing, not even a ledger's lengths record, that a turn cut
+  checks that a hand-edited or lost model file stops `explore`, `confirm`, `advance` and
+  `holdout` with one line naming the history file and writes nothing, that a missing
+  `challenger.py` stops them even when the ledger names the champion as the challenger,
+  that on the command line a refused command writes nothing, that a turn cut
   short just before or after it writes a `new challenger` row puts back every file it wrote,
   that `start` and `reset` cut short do too, and that `reset` is never refused.
 - If you change a sandbox or the messages, run `tests/test_sandboxes.py`. Docker is a
@@ -176,11 +174,8 @@ checks in full. `CLAUDE.md` has the short version.
 - If you change `ledger.py` (the ledgers' formats, the verdicts or the try count), run
   `tests/test_ledger.py` first: under a second, with no data store, and it passes with
   Docker stopped. It holds the try count's table (8 tries, then 1, 6, 12 and 13 months on),
-  checked from rows typed into the test, the same table made by eight confirmations, and
-  the try rule row by row: a `confirm` row is a try only when it says `started`, an old row
-  (`-` in `event`) when it says `KEPT` or `thrown away`, and no other row. It also adds a row to a ledger typed in as the
-  loop wrote it before the `margin` column, and checks that the old rows are left as they
-  were written.
+  checked from rows typed into the test, and the try rule: a row is a try only when it says
+  `started`.
 - If you change the judge's bootstrap resampling (`resampled_mae_changes()`, `win_share()` or
   `margin_of_error()` in `judge/judge.py`), run `tests/test_margin.py` first: about a
   second, with no data store, and it passes with Docker stopped. On daily absolute errors
@@ -191,9 +186,10 @@ checks in full. `CLAUDE.md` has the short version.
   and 99.5%, and expects the 0.073 and 0.109 of issue #32's table. The other 13 numbers of
   that table are in no test. They were measured by hand on 2026-12-05, by calling
   `margin_of_error()` with each confidence level on the daily absolute errors of the town's
-  `state/history/turn_33.py`, `turn_19.py` and `turn_3.py` against `turn_1.py`. One line of
-  it can be asked of the judge: `uv run judge/judge.py compare
-  tasks/town/state/history/turn_1.py tasks/town/state/history/turn_33.py 16 --as-of 2025-12
+  `state/history/turn_33.py`, `turn_19.py` and `turn_3.py` against `turn_1.py`. The town
+  was reset on 2026-12-13, so those files are only in git, at commit `addd403`: get one
+  with `git show addd403:tasks/town/state/history/turn_33.py`. Then
+  `uv run judge/judge.py compare turn_1.py turn_33.py 16 --as-of 2025-12
   --task tasks/town` gives turn 33's MAE change of -0.068 and margin of 0.141 at its own
   confidence level, 99.69%.
 - If you change `turn()`, `explore()`, `log()` or the reply schema, run `tests/test_loop.py`

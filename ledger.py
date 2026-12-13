@@ -40,7 +40,7 @@ COLUMNS = [
     "as_of",
     "idea",
     # the practice MAE of the model named in `against`, the one the row's model was measured
-    # against. It was called practice_champion before issue #58, in the same place
+    # against
     "practice_against",
     "practice",
     "practice_wins",
@@ -50,17 +50,14 @@ COLUMNS = [
     "verdict",
     "lesson",
     "reply_check",
-    # The margin of error of a judged idea's MAE change, at its confidence level
-    # (margin_of_error() in judge.py).
-    # It is measured on the validation period, like val_mae, win_pct and bar_pct. A new column
-    # goes last: a row written before it existed is then a row with one cell fewer, which
-    # read() gives a "-", so no old row is written again.
+    # The margin of error of a confirmation's MAE change, at its confidence level
+    # (margin_of_error() in judge.py). It is measured on the validation period, like
+    # val_mae, win_pct and bar_pct
     "margin",
     # What the row records (docs/adr/0005): START, EXPLORE, CONFIRM or ADVANCE, below.
     "event",
     # The turn of the model the row's model was measured against: on a turn's row, the
-    # challenger's it started from (before issue #60, the champion's); on a confirmation's,
-    # the champion's. "-" on the other rows.
+    # challenger's it started from; on a confirmation's, the champion's. "-" on the others.
     "against",
     # A confirmation's number, shared by its two rows: 1, 2, 3 and so on, never reused in a
     # ledger. "-" on every other row.
@@ -83,41 +80,44 @@ AGENT_COLUMNS = [
 
 # The verdicts: what a row says became of the idea.
 START = "start"  # the baseline's row, turn 0
-KEPT = "KEPT"  # judged, and it cleared the bar: the new champion
-THROWN_AWAY = "thrown away"  # judged, and it did not clear the bar
+KEPT = "KEPT"  # a confirmation's outcome: the challenger cleared the bar, the new champion
+THROWN_AWAY = "thrown away"  # a confirmation's outcome: the challenger did not clear the bar
 NEW_CHALLENGER = "new challenger"  # its practice win share reached the task's challenge_pct
 DROPPED = "dropped on practice"  # changed, but its practice win share fell short of challenge_pct
 NO_CHANGE = "no change"  # model.py came back as the champion, or did not come back
-CRASHED = "crashed"  # model.py failed in the loop's practice run or in the judge's run
+CRASHED = (
+    "crashed"  # a model failed in the loop's practice run, or in the judge's at a confirmation
+)
 INVALID_REPLY = "invalid reply"  # the agent's reply did not fit the schema
 ADVANCED = "advanced"  # the row an advance adds: the challenger, measured again
 STARTED = "started"  # a confirmation's first row, written before the judge is asked: its try
 
 # The events: what a row records, in its event column. The baseline's row has the event START,
-# the same word as its verdict. A row written before the event column has a "-" there.
+# the same word as its verdict.
 EXPLORE = "explore"  # a turn: the agent explored an idea
 CONFIRM = "confirm"  # a confirmation: the judge compared the challenger with the champion
 ADVANCE = "advance"  # an advance of the as-of date
 
-# What each verdict means. Whether a row is a try depends on its event too: is_try(), below.
-# A confirmation's outcome row has KEPT, THROWN_AWAY or CRASHED, the verdicts a turn of the
-# old loop used, and they mean the same here: a confirmation KEPT makes the champion.
+# What each verdict means.
+#   try         the row is a confirmation's one try, written before the judge compared the
+#               challenger with the champion on the validation period: the bar rises with it.
+#               Its outcome row (KEPT, THROWN_AWAY or CRASHED) is not a second try
 #   champion    the row's model became the champion
 #   challenger  the row's model became the challenger: the model the next turn starts from
 #   turn        the row is a turn, with a turn number
 # fmt: off
 # (the formatter leaves this table alone: one verdict per line)
 VERDICTS = {
-    START:          {"champion": True,  "challenger": True,  "turn": True},
-    KEPT:           {"champion": True,  "challenger": True,  "turn": True},
-    THROWN_AWAY:    {"champion": False, "challenger": False, "turn": True},
-    NEW_CHALLENGER: {"champion": False, "challenger": True,  "turn": True},
-    DROPPED:        {"champion": False, "challenger": False, "turn": True},
-    NO_CHANGE:      {"champion": False, "challenger": False, "turn": True},
-    CRASHED:        {"champion": False, "challenger": False, "turn": True},
-    INVALID_REPLY:  {"champion": False, "challenger": False, "turn": True},
-    ADVANCED:       {"champion": False, "challenger": False, "turn": False},
-    STARTED:        {"champion": False, "challenger": False, "turn": True},
+    START:          {"try": False, "champion": True,  "challenger": True,  "turn": True},
+    KEPT:           {"try": False, "champion": True,  "challenger": True,  "turn": True},
+    THROWN_AWAY:    {"try": False, "champion": False, "challenger": False, "turn": True},
+    NEW_CHALLENGER: {"try": False, "champion": False, "challenger": True,  "turn": True},
+    DROPPED:        {"try": False, "champion": False, "challenger": False, "turn": True},
+    NO_CHANGE:      {"try": False, "champion": False, "challenger": False, "turn": True},
+    CRASHED:        {"try": False, "champion": False, "challenger": False, "turn": True},
+    INVALID_REPLY:  {"try": False, "champion": False, "challenger": False, "turn": True},
+    ADVANCED:       {"try": False, "champion": False, "challenger": False, "turn": False},
+    STARTED:        {"try": True,  "champion": False, "challenger": False, "turn": True},
 }
 # fmt: on
 
@@ -134,25 +134,18 @@ def read(path) -> list[dict[str, str]]:
     -------
     list[dict[str, str]]
         One row per line after the header, oldest first. Each row gives its cells by column
-        name, every cell as text. A row written before the newest columns existed has "-"
-        in them, as a cell with nothing in it does.
+        name, every cell as text: "-" in a cell with nothing in it.
     """
     lines = Path(path).read_text().strip().splitlines()[1:]
-    empty = dict.fromkeys(COLUMNS, "-")
-    # strict=False: an old row has fewer cells than there are columns
-    return [empty | dict(zip(COLUMNS, line.split("\t"), strict=False)) for line in lines]
+    return [dict(zip(COLUMNS, line.split("\t"), strict=True)) for line in lines]
 
 
 def add(path, turn, as_of, idea, verdict, **cells) -> dict[str, str]:
     """Add one row to the full ledger.
 
     If the file does not exist yet, the header line is written first, so a new ledger gets
-    its header and its first row together. If the file is a ledger from before the newest
-    columns existed, its header line is brought up to date, and its rows are left as they
-    were written, byte for byte. That is one atomic step: the new header, the old rows and
-    the new row are written to a temporary file beside the ledger, which then replaces it
-    whole (os.replace()). So a crash or Ctrl-C leaves either the old file or the new one,
-    never a ledger cut short. A ledger already up to date gets its row appended.
+    its header and its first row together. The row is on disk (flushed and fsynced) before
+    add() returns.
 
     Parameters
     ----------
@@ -186,15 +179,9 @@ def add(path, turn, as_of, idea, verdict, **cells) -> dict[str, str]:
     # one line of text per cell, no tabs
     row = {column: " ".join(str(cells.get(column, "-")).split()) or "-" for column in COLUMNS}
     path = Path(path)
-    header = "\t".join(COLUMNS) + "\n"
-    line = "\t".join(row.values()) + "\n"
-    written = path.read_text() if path.exists() else ""  # the ledger so far
-    if written and not written.startswith(header):
-        # a ledger from before the newest columns: today's header line over its rows as they are
-        replace_whole(path, header + written.split("\n", 1)[1] + line)
-        return row
+    header = "" if path.exists() else "\t".join(COLUMNS) + "\n"
     with path.open("a") as file:
-        file.write(("" if written else header) + line)
+        file.write(header + "\t".join(row.values()) + "\n")
         # on disk before add() returns: a confirmation's `started` row must outlast a crash
         file.flush()
         os.fsync(file.fileno())
@@ -297,15 +284,10 @@ def lineage(rows, turn) -> list[str]:
     -------
     list[str]
         Turn numbers, newest first: the turn, the challenger it started from, that one's,
-        and so on, ending with the first turn that is no exploration, such as the baseline,
-        or that made a champion, such as a kept idea, whose row says explore when run wrote
-        it between issues #58 and #60.
+        and so on back to the baseline. It walks on past a champion: a confirmation changes
+        no exploration row.
     """
-    explored = {
-        row["turn"]: row
-        for row in rows
-        if row["event"] == EXPLORE and not VERDICTS[row["verdict"]]["champion"]
-    }
+    explored = {row["turn"]: row for row in rows if row["event"] == EXPLORE}
     found = [turn]
     while found[-1] in explored:
         found.append(explored[found[-1]]["against"])
@@ -441,41 +423,15 @@ def faded_count(months_since, validation_months) -> float:
     return sum(months_left) / validation_months
 
 
-def is_try(row) -> bool:
-    """Say whether a row counts as a try: one comparison on the validation period.
-
-    | The row's event | Its verdict | A try |
-    |---|---|---|
-    | confirm | started | Yes, once: written before the judge is asked, so a confirmation that crashes or is cut short still counts |
-    | confirm | KEPT, thrown away or crashed | No: the outcome of a try already counted |
-    | explore, start or advance | any | No: none of them reads the validation period |
-    | - (a row from before the event column) | KEPT or thrown away | Yes, as it always has |
-
-    Parameters
-    ----------
-    row : dict[str, str]
-        A row of the full ledger.
-
-    Returns
-    -------
-    bool
-        True if it is a try.
-    """
-    if row["event"] == CONFIRM:
-        return row["verdict"] == STARTED
-    if row["event"] == "-":  # an old turn judged its idea on the validation period itself
-        return row["verdict"] in (KEPT, THROWN_AWAY)
-    return False
-
-
 def try_count(rows, as_of, validation_months) -> float:
     """Count the tries that still weigh on the validation period. The bar rises with this number.
 
     Parameters
     ----------
     rows : list[dict[str, str]]
-        The full ledger's rows. A row is a try if is_try() says so, and it was judged under
-        the as-of date in its own as_of column.
+        The full ledger's rows. A row is a try if its verdict says so in VERDICTS: a
+        confirmation's `started` row. It was judged under the as-of date in its own as_of
+        column.
     as_of : str
         The current as-of date, written as year-month.
     validation_months : int
@@ -486,7 +442,9 @@ def try_count(rows, as_of, validation_months) -> float:
     float
         The try count: faded_count() of the months the as-of date has advanced since each try.
     """
-    months_since = [months_between(row["as_of"], as_of) for row in rows if is_try(row)]
+    months_since = [
+        months_between(row["as_of"], as_of) for row in rows if VERDICTS[row["verdict"]]["try"]
+    ]
     return faded_count(months_since, validation_months)
 
 

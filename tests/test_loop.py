@@ -1130,8 +1130,9 @@ class Explored:
         named a challenger other than the champion.
     lost_ledger_unchanged : bool
         Whether that stop left the full ledger as it was.
-    created : After
-        After a run on a ledger whose challenger is the champion and whose file is missing.
+    missing : str
+        The line explore stopped with when the challenger file was missing on a ledger whose
+        challenger is the champion.
     reset : tuple[str, str]
         The champion's and the challenger's code after loop.reset().
     """
@@ -1141,12 +1142,13 @@ class Explored:
     turns: list[str]
     lost: str
     lost_ledger_unchanged: bool
-    created: After
+    missing: str
     reset: tuple[str, str]
 
 
-# The top of an agent's copy as the loop wrote it before issue #60: the champion, the try
-# count with the judge's confidence level, and the old practice gate.
+# The top of an agent's copy that the loop no longer writes: the champion, the try count with
+# the judge's confidence level, and an old practice gate. The loop never trusts the copy it
+# finds: it writes it afresh from the full ledger and today's settings.
 STALE_AGENT_LEDGER = (
     "# Champion: turn 0, practice MAE 5.656 MWh\n"
     "# Try count: 12.00. Confidence level for the next idea: a win share of 99.62%"
@@ -1184,7 +1186,7 @@ def explore_once(task, model_code, practice) -> After:
 @pytest.fixture(scope="module")
 def explored(make_task) -> Explored:
     """Run `explore` on a task of its own: twice, then with its challenger file lost, then
-    on a fresh ledger whose challenger file is missing, then reset it.
+    reset it, then on a fresh ledger whose challenger file is missing.
 
     Parameters
     ----------
@@ -1199,7 +1201,6 @@ def explored(make_task) -> Explored:
     task = make_task("explore")
     task.champion.write_text(BASELINE)
     first = explore_once(task, REGRESSION, SMALL_GAIN)  # no ledger yet: it starts one first
-    # the agent's copy as the loop wrote it before issue #60, as the town's still is
     task.agent_ledger.write_text(STALE_AGENT_LEDGER)
     second = explore_once(task, WITH_YESTERDAY, NO_GAIN)
     turns = [row["turn"] for row in ledger.read(task.ledger)]
@@ -1218,9 +1219,13 @@ def explored(make_task) -> Explored:
     reset = (task.champion.read_text(), task.challenger.read_text())
 
     loop.start(task, stand_in_judge({"score": {"mae": 5.656}}, []))
-    task.challenger.unlink()  # a ledger whose challenger is its champion, as the town's is
-    created = explore_once(task, None, SMALL_GAIN)
-    return Explored(first, second, turns, lost, lost_ledger_unchanged, created, reset)
+    task.challenger.unlink()  # the ledger names the baseline as both champion and challenger
+    try:
+        explore_once(task, None, SMALL_GAIN)
+        missing = ""
+    except SystemExit as stop:
+        missing = str(stop.code)
+    return Explored(first, second, turns, lost, lost_ledger_unchanged, missing, reset)
 
 
 def test_explore_with_no_ledger_starts_one_then_plays_turn_1(explored):
@@ -1260,9 +1265,9 @@ def test_a_lost_challenger_file_stops_explore_and_names_the_history_file_to_copy
     assert explored.lost_ledger_unchanged
 
 
-def test_a_ledger_whose_challenger_is_its_champion_gets_its_challenger_file_made_from_it(explored):
-    assert explored.created.challenger == explored.created.champion == BASELINE
-    assert cells(explored.created.row, "turn", "against", "verdict") == ["1", "0", "no change"]
+def test_a_missing_challenger_file_stops_explore_even_when_the_ledger_names_the_champion(explored):
+    assert "challenger.py is missing" in explored.missing
+    assert "turn_0.py" in explored.missing
 
 
 def test_reset_puts_the_baseline_back_into_both_model_files(explored):

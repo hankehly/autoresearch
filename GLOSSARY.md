@@ -126,8 +126,7 @@ does not make keeping a false positive much more likely.
 _Avoid_: rising bar, bar raise
 
 **Try**:
-A model the judge compared with the champion on the validation period: each confirmation,
-and, in the ledger's older rows, each idea an agent submitted.
+A model the judge compared with the champion on the validation period: each confirmation.
 _Avoid_: attempt, submission, test
 
 **Try count**:

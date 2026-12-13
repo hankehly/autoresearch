@@ -266,9 +266,10 @@ Every command that works on a task stops with one line if `--task` is left out, 
 folder that is not there. `build` and the two simulations work on no task: the simulations
 are the town's own, in its `scripts/` folder, and make their own towns.
 
-The town's ledgers and its state/history/ are from the example run below (agent: Claude Sonnet
-via `claude -p`; change the model in loop.py). `uv run loop.py reset --task tasks/town` clears
-them.
+The town is for development: it starts with no ledger, and no run of it is kept in git. What
+a run on it teaches goes into `docs/findings.md`. `uv run loop.py reset --task tasks/town`
+clears a run's ledgers and history. The agent is Claude Sonnet via `claude -p`; change the
+model in loop.py.
 
 ## Code checks
 
@@ -292,6 +293,11 @@ it leaves. Git doesn't share hooks between checkouts, so `uv run pre-commit inst
 it on once in each fresh checkout.
 
 ## The example run (MAE in MWh per day; lower is better)
+
+The town's first run, from before exploration and confirmation were split (issue #60). Its
+ledger and history were reset on 2026-12-13 and are in git at commit `addd403`:
+`git show addd403:tasks/town/state/ledger.tsv`. Each turn below was judged on the
+validation period by itself, so each was a try.
 
                                                   practice year      validation year
     turn  idea                                    MAE    won     MAE    won    needed  verdict              holdout
@@ -350,8 +356,8 @@ verdict. If it also saw validation MAEs, it could use them to pick and combine t
 that came close to being kept, which is tuning on the judge's period one row at a time
 (finding 6 in `docs/findings.md`).
 
-`as_of` is the as-of date the row was measured under. Old rows are never measured again, so
-MAEs from rows with different as-of dates come from different months and can't be compared
+`as_of` is the as-of date the row was measured under. No row is measured again, so MAEs
+from rows with different as-of dates come from different months and can't be compared
 directly. The line on top of the agent's copy always gives the challenger's newest practice
 MAE: after an advance, the one in the `advanced` row. The second line gives the win share a
 candidate needs to replace it, the task's `challenge_pct`.
@@ -363,26 +369,22 @@ the loop checks against a JSON schema. `reply_check` records whether the agent's
 numbers match the loop's: `ok`, `practice mismatch`, `not run` (the agent reported none), or
 `-` when the loop had nothing to compare them with.
 
-`margin` is the margin of error of a judged idea's MAE change (see "The keep rule"). It is
-measured on the validation period, so it is not in the agent's copy. Rows written before it
-existed, the example run's among them, have one cell fewer and are never measured again.
+`margin` is the margin of error of a confirmation's MAE change (see "The keep rule"). It is
+measured on the validation period, so it is not in the agent's copy.
 
-`event`, `against` and `confirmation` came last, for the split between exploration and
-confirmation (`docs/adr/0005`). `event` says what the row records: `start` for the
-baseline's row, `explore` for a turn's, `confirm` for a confirmation's, `advance` for an
-advance's. `against` names the turn of the model the row's model was measured against: on a
-turn's row, the challenger's it started from (the champion's, before issue #60), whose
-practice MAE is in `practice_against` (called `practice_champion` before); on a
+`event` says what the row records: `start` for the baseline's row, `explore` for a turn's,
+`confirm` for a confirmation's, `advance` for an advance's (`docs/adr/0005`). `against` names
+the turn of the model the row's model was measured against: on a turn's row, the
+challenger's it started from, whose practice MAE is in `practice_against`; on a
 confirmation's, the champion's, with the challenger's turn in `turn`. Following `against`
-back through exploration rows rebuilds a challenger's lineage to the champion.
+back through exploration rows rebuilds a challenger's lineage to the baseline.
 `confirmation` is a confirmation's number, 1, 2, 3 and so on, shared by its two rows and
-never reused, and `-` on every other row. Rows written before these columns read `-` in all
-three, and count toward the try count as they always did.
+never reused, and `-` on every other row.
 
     verdict              when                                                        a try?
-    started              a confirmation's first row, before the judge is asked       yes, once
-    KEPT                 judged, and reached the confidence level                    see below
-    thrown away          judged, and didn't reach it                                 see below
+    started              a confirmation's first row, before the judge is asked       yes
+    KEPT                 a confirmation's outcome: reached the confidence level      no
+    thrown away          a confirmation's outcome: didn't reach it                   no
     new challenger       practice win share at or above challenge_pct                no
     dropped on practice  practice win share under challenge_pct                      no
     no change            model.py is identical to the challenger                     no
@@ -391,18 +393,10 @@ three, and count toward the try count as they always did.
     start                the baseline row                                            no
     advanced             the as-of date moved; the challenger was measured again     no
 
-Only a try raises the confidence level. Whether a row is one depends on its `event` too
-(`is_try()` in `ledger.py`):
-
-| The row's event | Its verdict | A try |
-|---|---|---|
-| `confirm` | `started` | Yes, once. It fades from its own as-of date |
-| `confirm` | `KEPT`, `thrown away` or `crashed` | No: its `started` row already counted |
-| `explore`, `start` or `advance` | any | No |
-| `-` (a row written before the event column, such as the example run's) | `KEPT` or `thrown away` | Yes, as it always has |
-
-So three confirmations, kept or not, count 3, and the example run's 16 judged turns still
-count 16. An `advanced` row is not a turn, so it has no turn number. A confirmation's rows
+Only a try raises the confidence level, and the only try is a confirmation's `started` row.
+It is written before the judge is asked, so a confirmation that crashes or is cut short still
+counts once. Its outcome row is not a second try. So three confirmations, kept or not, count
+3, and no exploration turn counts at all. An `advanced` row is not a turn, so it has no turn number. A confirmation's rows
 reuse the challenger's turn number. The agent's copy shows a confirmation's rows with their
 verdict and no validation number, and it shows no try count and no confidence level, so the
 judge's numbers can't steer the agent (finding 10).
@@ -494,7 +488,7 @@ of error is still below zero.
 The margin is read off the same 10,000 bootstrap resamples. Find the MAE change that the
 confidence level's share of the resamples reach or beat (are at or below): that is the upper
 confidence bound. The margin is that bound minus the measured MAE change. Turn 33 of the
-example run, at a 95% confidence level: the MAE change is -0.068 MWh, and in 9,500 of the
+town's first run (under "The example run"), at a 95% confidence level: the MAE change is -0.068 MWh, and in 9,500 of the
 resamples the MAE change is +0.019 MWh or less, so the margin is 0.019 + 0.068 = 0.087 MWh.
 The change plus its margin is above zero, so even at 95% it is thrown away. At its own
 confidence level, 99.69%, the margin is 0.141. The margin goes into the full ledger. If good ideas keep losing to margins

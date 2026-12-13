@@ -273,6 +273,7 @@ COMMANDS = {
     "explore": lambda task: loop.explore(task, 1, no_agent, stand_in_judge([])),
     "advance": lambda task: loop.advance(task, stand_in_judge([])),
     "holdout": lambda task: loop.holdout(task, stand_in_judge([])),
+    "confirm": lambda task: loop.confirm(task, stand_in_judge([])),
 }
 
 
@@ -319,25 +320,23 @@ def test_a_lost_challenger_stops_the_command_when_the_ledger_names_another_chall
 
 
 @pytest.mark.parametrize("command", COMMANDS)
-def test_a_missing_challenger_is_made_from_the_champion_when_the_ledger_names_none_other(
+def test_a_missing_challenger_stops_the_command_even_when_the_ledger_names_the_champion(
     make_task, command
 ):
-    # a ledger whose challenger is its champion, and no challenger file: as the town's is
+    # start() always writes challenger.py, so a missing one is lost, whatever the ledger names
     task = started_task(make_task, f"no_challenger_{command}")
     task.challenger.unlink()
-    if command == "explore":  # one turn that leaves model.py as it found it: no change
-        assert quietly(loop.explore, task, 1, stand_in_agent(BASELINE), stand_in_judge([])) == ""
-    else:
-        assert quietly(COMMANDS[command], task) == ""
-    assert task.challenger.read_text() == BASELINE
+    before = files_of(task)
+    stopped = quietly(COMMANDS[command], task)
+    assert "challenger.py is missing" in stopped
+    assert f"cp {task.history / 'turn_0.py'} {task.challenger}" in stopped
+    assert files_of(task) == before
 
 
 # --- On the command line, the check comes first --------------------------------------------
 
 
-def test_on_the_command_line_a_refused_command_writes_nothing_not_even_the_lengths_record(task):
-    # a ledger from before the loop recorded its lengths, which a command records when it checks them
-    task.lengths_file.unlink()
+def test_on_the_command_line_a_refused_command_writes_nothing(task):
     task.challenger.write_text(EDITED)
     before = files_of(task)
     ran = subprocess.run(

@@ -81,16 +81,15 @@ cited by number are in `docs/findings.md`.
 
   | File | Must hold | The turn of |
   |---|---|---|
-  | `agent/model.py` | `state/history/turn_N.py` | The newest `start` or `KEPT` row: a confirmation's, or an old turn's |
+  | `agent/model.py` | `state/history/turn_N.py` | The newest `start` or `KEPT` row: the baseline, or a kept confirmation |
   | `agent/challenger.py` | `state/history/turn_N.py` | The newest `start`, `KEPT` or `new challenger` row |
 
   A file edited by hand, or missing, stops the command with one line, and nothing is
   written. To recover, copy the history file the line names back over the model file, as
   the line says (`cp .../state/history/turn_12.py .../agent/challenger.py`), and run the
   command again. To keep a change made by hand, let the agent make it in a turn instead:
-  only a ledger row may change a model file. A missing `challenger.py` is made from the
-  champion only when the ledger names the same turn for both, as on a ledger from before
-  the challenger existed, such as the town's: it gets the file on its first command.
+  only a ledger row may change a model file. `start` always writes `challenger.py`, so a
+  missing one was lost, whatever turn the ledger names. Neither check writes anything.
   `reset` is never refused: it puts the baseline into both files whatever they hold.
   A model file is always replaced whole: written to a temporary file beside it, then
   swapped in (`replace_whole()` in `ledger.py`). And a command cut short (an error, a
@@ -120,42 +119,33 @@ cited by number are in `docs/findings.md`.
   each one means (one table, `VERDICTS`), and the questions the loop asks of the ledger: the
   champion (the newest `start` or `KEPT` row), the challenger (the newest `start`, `KEPT` or
   `new challenger` row), a challenger's lineage, the highest turn number, the next
-  confirmation's number, the confirmations started under an as-of date, whether a row is a
-  try (`is_try()`), the try count. It
+  confirmation's number, the confirmations started under an as-of date, the try count. It
   never starts the judge and never reads the task's `state/as_of.txt`: `loop.py` hands it
   the as-of date, the validation period's length and `challenge_pct`. `add()` stops on a
   verdict that is not in the table.
   The task's `state/ledger.tsv` is the full record, validation MAEs
-  included, and the try count behind the confidence level comes from its events, its
-  verdicts and its `as_of` column. Its `agent/ledger.tsv` is the agent's
+  included, and the try count behind the confidence level comes from its verdicts and its
+  `as_of` column. Its `agent/ledger.tsv` is the agent's
   copy, rewritten from it after every turn: practice numbers, verdict and lesson, and no
   number from the validation period. Verdicts: `started` is a confirmation's first row and
   its one try. `KEPT`, `thrown away` and `crashed` are a confirmation's outcome, and not
-  tries: its `started` row counted. On an old turn's row (`-` in `event`), `KEPT` and
-  `thrown away` were judged and count as tries, as they always did. `new challenger`,
+  tries: its `started` row counted. `new challenger`,
   `dropped on practice`, `no change`, `crashed` and `invalid reply` are exploration's and
   don't. `reply_check` in the full ledger says whether the
-  agent's practice numbers matched the loop's. `margin` is the margin of error of a judged
-  idea's MAE change (below). It is measured on the validation period, so the agent's copy
+  agent's practice numbers matched the loop's. `margin` is the margin of error of a
+  confirmation's MAE change (below). It is measured on the validation period, so the agent's copy
   has no such column. After it come `event` (`start`, `explore`, `confirm` or `advance`:
   what the row records), `against` (on a turn's row, the challenger's turn it started
-  from, whose practice MAE is in `practice_against`, called `practice_champion` before
-  issue #58; the champion's on turns before issue #60; on a confirmation's row, the
+  from, whose practice MAE is in `practice_against`; on a confirmation's row, the
   champion's) and `confirmation` (a confirmation's number, shared by its two rows, 1, 2, 3
   and so on and never reused; `-` on every other row, `docs/adr/0005`). The agent's copy
   shows `event` and `against` but not `confirmation`, and a confirmation's rows with their
-  verdict and none of their validation numbers. A new column goes last, so a row written before it existed is a
-  row with fewer cells, which `read()` gives a `-` in each.
-  The first time a row is added to such a ledger, `add()` brings the header line up to date
-  and leaves the old rows as they were written, byte for byte. It does that in one atomic
-  step: the new header, the old rows and the new row go to a temporary file beside the
-  ledger, which then replaces it whole (`replace_whole()`), so a crash or Ctrl-C leaves the
-  old file or the new one, never a ledger cut short. The town's ledger gets its new header
-  this way on its first `explore`. Every row records the as-of date it was
-  measured under (`as_of`); old rows are never measured again. An `advanced` row is added by
+  verdict and none of their validation numbers. `add()` appends a row and flushes it to
+  disk before it returns, and `read()` stops on a row that has not every column. Every row
+  records the as-of date it was measured under (`as_of`); no row is measured again. An `advanced` row is added by
   `loop.py advance`: it has no turn number, is not a try, and holds the challenger's
   practice MAE under the new as-of date, with `-` in `against`, `practice_against` and every
-  validation column (before issue #60 it held the champion's). The baseline's `start` row
+  validation column. The baseline's `start` row
   has `-` in the validation columns too. The agent's copy has two lines on top: the
   challenger's turn with its practice MAE (from its own row, or from the newest `advanced`
   row if that is later; a confirmation's rows hold none), and the win share a candidate needs, `challenge_pct`. It shows no
@@ -358,7 +348,8 @@ cited by number are in `docs/findings.md`.
   at or below: at a 95% confidence level, the MAE change that 9,500 resamples are at or below
   and 500 lie above. The margin of error is that one minus the measured MAE change.
 
-  Example, the town's turn 33 at a 95% confidence level. Its measured MAE change is -0.068
+  Example, turn 33 of the town's first run (README, "The example run"; its record is in git
+  at commit `addd403`) at a 95% confidence level. Its measured MAE change is -0.068
   MWh. Of the 10,000 bootstrap resamples, 9,500 have an MAE change of +0.019 MWh or less.
   The margin of error is 0.019 - (-0.068) = 0.087 MWh. The MAE change plus its margin is
   +0.019, above zero, so at a 95% confidence level turn 33 is thrown away: in more than 5% of
@@ -409,20 +400,10 @@ cited by number are in `docs/findings.md`.
 
   The margin of error is validation information. It goes to the full ledger's `margin`
   column and to the terminal, and never to the agent's ledger or a turn's workspace. The
-  practice comparison (`judge.py practice`, and `agent/practice.py`) gets none. Rows judged
-  before issue #32, the town's 16 among them, keep an empty margin: no old row is measured
-  again.
+  practice comparison (`judge.py practice`, and `agent/practice.py`) gets none.
 - Try count (issue #5; `try_count()` in `ledger.py`; reasons in `docs/adr/0002`). The tries
-  are the rows `is_try()` picks (issue #62):
-
-  | The row's event | Its verdict | A try |
-  |---|---|---|
-  | `confirm` | `started` | Yes, once. It fades from its own as-of date |
-  | `confirm` | any outcome verdict | No |
-  | `explore`, `start` or `advance` | any | No, even `KEPT` or `thrown away`, which `run` wrote with `explore` between issues #58 and #60 |
-  | `-` (rows written before the event column) | `KEPT` or `thrown away` | Yes, as before |
-
-  A confirmation is judged as number "the try count, its own `started` row included": the
+  are the confirmations' `started` rows, one per confirmation (issue #62): its outcome row
+  is not a second try, and no exploration turn, start or advance is one. A confirmation is judged as number "the try count, its own `started` row included": the
   1st confirmation of a fresh ledger is number 1, at a 95% confidence level, as the 1st
   judged turn was. A try counts in proportion to how many of the months it was judged on are still in the
   validation period: for each judged row, `(12 - months between its as-of date and the

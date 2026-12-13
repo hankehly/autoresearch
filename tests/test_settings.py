@@ -558,7 +558,7 @@ def test_after_a_reset_the_research_starts_again_under_the_new_lengths(started_a
 
 @pytest.fixture(scope="module")
 def from_before(make_task) -> loop.Task:
-    """A task whose ledger was started before the loop recorded a ledger's period lengths.
+    """A task whose ledger has lost the record of the period lengths it was started under.
 
     Parameters
     ----------
@@ -574,23 +574,17 @@ def from_before(make_task) -> loop.Task:
     task.champion.write_text(CODES["baseline"].replace("TARGET", "load"))
     with contextlib.redirect_stdout(io.StringIO()):
         loop.start(task, loop.judge)
-    task.lengths_file.unlink()  # as a ledger started before the record existed has none
+    task.lengths_file.unlink()  # start() always writes it: so it was lost
     return task
 
 
-def test_a_ledger_from_before_the_record_is_held_to_the_lengths_it_is_first_checked_under(
-    from_before,
-):
-    # the store reaches no month after the as-of date, so an advance that gets past the
-    # check stops on that
-    first = loop_py(from_before, "advance")
-    assert "Nothing to advance to" in first.stderr, first.stderr[-300:]
-    town = from_before.settings_file.read_text()
-    from_before.settings_file.write_text(
-        town.replace("holdout_months = 6\n", "holdout_months = 3\n")
-    )
+def test_a_ledger_with_no_record_of_its_lengths_stops_the_command_and_names_reset(from_before):
     stopped = loop_py(from_before, "advance")
-    assert f"uv run loop.py reset --task {from_before.folder}" in stopped.stderr, stopped.stderr
+    assert stopped.returncode != 0
+    assert len(stopped.stderr.strip().splitlines()) == 1, stopped.stderr[-300:]
+    assert "period_lengths.json is missing" in stopped.stderr
+    assert f"uv run loop.py reset --task {from_before.folder}" in stopped.stderr
+    assert not from_before.lengths_file.exists()  # not made up from today's settings
 
 
 # --- The reveal lag: a model is handed no answer before the task says it is known -------------
