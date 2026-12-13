@@ -610,6 +610,23 @@ the champion, the practice change and the generalization gap, and the counts so 
 | Actual computations | The same, after remembering: each model and period is scored once per run |
 | Runtime | Seconds, the truth included. The truth is never counted as a model evaluation |
 
+The truth takes most of the time: it fits each new model in 100 towns. Measured on
+2026-12-13 on a 10-core Mac, with one seed, 5,000 turns, 100 towns and the four runs side by
+side (for the first hour other work shared the machine):
+
+| Strategy | Start | Runtime | Of which the truth |
+|---|---|---|---|
+| accumulation | today | 23,567 s (6.5 h) | 97% |
+| accumulation | best-lags | 7,577 s (2.1 h) | 95% |
+| pre-60 | today | 1,099 s (18 min) | 95% |
+| pre-60 | best-lags | 1,273 s (21 min) | 95% |
+
+The four make about the same number of actual computations (20,000 to 23,000). Accumulation
+is slower because its challenger keeps the junk inputs that passed the practice gate by
+chance (80 to 90 in these runs), so each of its fits is larger; pre-60 starts every turn
+from the champion. One seed of all four takes about 9.3 hours of runs, so the long batch of
+30 seeds is about 280 hours of runs: more than a day on 10 cores at best.
+
 ### What a batch writes
 
 A batch is every strategy × starting model × seed asked for, one process per core. Its
