@@ -465,10 +465,10 @@ A run is one strategy, from one starting model, with one seed, under one as-of d
 months the as-of date has moved since it, and the try count comes from
 `ledger.faded_count()`.
 
-| Strategy | Each turn starts from | The candidate goes on when its practice win share against that model reaches `challenge_pct` (90%) and... | A try is |
+| Strategy | Each turn starts from | The candidate goes on when its practice win share against that model reaches the gate and... | A try is |
 |---|---|---|---|
-| `accumulation` (today's loop) | The challenger | ...it becomes the challenger. Every `--confirm-every` turns (50; 0 = never), the challenger is confirmed against the champion | A confirmation that is not refused |
-| `pre-60` (the loop before #60) | The champion | ...it is judged on validation at once. Kept, it becomes the champion | Each judgement that is not refused |
+| `accumulation` (today's loop) | The challenger | Gate: `challenge_pct` (90%). ...it becomes the challenger. Every `--confirm-every` turns (50; 0 = never), the challenger is confirmed against the champion | A confirmation that is not refused |
+| `pre-60` (the loop before #60) | The champion | Gate: 90%, whatever `challenge_pct` is. ...it is judged on validation at once. Kept, it becomes the champion | Each judgement that is not refused |
 
 Each turn the robot has one idea and tries up to 7 versions of it. The version with the
 lowest practice MAE is the candidate. A candidate whose settings are the model the turn
@@ -535,7 +535,7 @@ the challenger against the champion.
 |---|---|
 | The research town of seed s | Generator 3000 + s |
 | The robot's turn t, seed s | `numpy.random.default_rng([s, t, 1])` |
-| Its made-up inputs on turn t | Ids 7t to 7t + 6 (loop_sim.py's `junk()`) |
+| Its made-up inputs on turn t | Ids 7t to 7t + 6 (loop_sim.py's `junk()`), drawn like the weather from the town's first day, 2016-01-01 |
 | Parallel town u, development bank (the default) | Generator 1000 + u |
 | Parallel town u, verification bank (`--bank verification`) | Generator 5000 + u |
 | The bootstrap resamples | The judge's `re_deals()`, unchanged: seed 0 |
@@ -611,7 +611,7 @@ the champion, the practice change and the generalization gap, and the counts so 
 | Runtime | Seconds, the truth included. The truth is never counted as a model evaluation |
 
 The truth takes most of the time: it fits each new model in 100 towns. Measured on
-2026-12-13 on a 10-core Mac, with one seed, 5,000 turns, 100 towns and the four runs side by
+2026-12-13 (commit 53d0349) on a 10-core Mac, with one seed, 5,000 turns, 100 towns and the four runs side by
 side (for the first hour other work shared the machine):
 
 | Strategy | Start | Runtime | Of which the truth |

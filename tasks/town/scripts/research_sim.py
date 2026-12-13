@@ -8,8 +8,8 @@ strategies on a made-up town, with loop_sim.py's random-tweak robot standing in 
   win share against the challenger reaches challenge_pct. Every confirm_every turns the
   challenger is confirmed against the champion on validation, by production's rules.
 - pre-60 (the real loop before #60): each turn starts from the champion. A candidate whose
-  practice win share against the champion reaches challenge_pct is judged on validation at
-  once, and each judgement is a try. A candidate identical to one already judged is refused,
+  practice win share against the champion reaches PRE_60_GATE_PCT (90%, whatever
+  challenge_pct is) is judged on validation at once, and each judgement is a try. A candidate identical to one already judged is refused,
   using no try: the old brief's rule 2, which the agent obeyed and the framework never
   enforced.
 
@@ -86,6 +86,7 @@ COUNT_COLUMNS = {
 
 # The truth is measured on the validation months, the holdout months, and both together
 PERIODS = ["val", "holdout", "both"]
+PRE_60_GATE_PCT = 90  # pre-60's practice gate: fixed, as in the loop before #60
 STANDARD_ERRORS = 2  # a true verdict's rule of thumb: beyond 2 paired standard errors
 # The columns of a row from compared(), and of confirmations.csv after the run's key, written
 # out so that a batch with no confirmation still writes the file's header
@@ -598,7 +599,8 @@ def simulate(strategy, start, lab, rules) -> Result:
         against = lab.score(parent, "practice")
         best = int(np.argmin([errors.mean() for errors in practice]))
         candidate = versions[best]
-        passed, win_pct = gate(against, practice[best], rules.challenge_pct)
+        pct = rules.challenge_pct if accumulating else PRE_60_GATE_PCT
+        passed, win_pct = gate(against, practice[best], pct)
         unchanged = lab.name(candidate) == lab.name(parent)
         passed = passed and not unchanged
         row = {
@@ -957,6 +959,7 @@ def run_batch(asked) -> None:
         "confirm_every": asked.confirm_every,
         "checkpoint_every": asked.checkpoint_every,
         "challenge_pct": asked.challenge_pct,
+        "pre_60_gate_pct": PRE_60_GATE_PCT,
         "validation_months": asked.validation_months,
     }
     seeds = list(range(asked.first_seed, asked.first_seed + asked.seeds))
@@ -1119,7 +1122,8 @@ def arguments() -> argparse.Namespace:
         "--challenge-pct",
         type=float,
         default=task["challenge_pct"],
-        help=f"the practice gate, in %% (default the town's, {task['challenge_pct']})",
+        help=f"accumulation's practice gate, in %% (default the town's, {task['challenge_pct']});"
+        f" pre-60's is {PRE_60_GATE_PCT}",
     )
     for name, default in [("training_months", TRAINING_MONTHS), *lengths.items()]:
         run.add_argument(
@@ -1135,7 +1139,7 @@ def arguments() -> argparse.Namespace:
     lags.add_argument("--towns", type=int, default=100)
     lags.add_argument("--bank", choices=list(BANKS), default="development")
     asked = parser.parse_args()
-    if asked.command == "run" and (asked.towns < 2 or asked.turns < 1 or asked.seeds < 1):
+    if asked.towns < 2 or (asked.command == "run" and (asked.turns < 1 or asked.seeds < 1)):
         parser.error("--towns must be at least 2, and --turns and --seeds at least 1")
     # Research towns are drawn from 3000 + s and parallel towns from 1000 + u, 2000 + u,
     # 5000 + u and 6000 + u: within these limits no two towns share a generator.

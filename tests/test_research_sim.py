@@ -213,13 +213,13 @@ class Lab:
         """Forget nothing: the stand-in holds nothing worth forgetting."""
 
 
-def rules(turns, confirm_every) -> R.Rules:
-    """The rules of a lifecycle run, with the town's challenge_pct of 90."""
+def rules(turns, confirm_every, challenge_pct=90) -> R.Rules:
+    """The rules of a lifecycle run, by default with the town's challenge_pct of 90."""
     return R.Rules(
         turns=turns,
         confirm_every=confirm_every,
         checkpoint_every=4,
-        challenge_pct=90,
+        challenge_pct=challenge_pct,
         validation_months=12,
     )
 
@@ -300,7 +300,8 @@ def test_one_pre_60_lifecycle_judges_keeps_throws_away_and_refuses_an_idea_alrea
         true={"a": 3.0, "b": 2.9, "c": 3.0, "e": 3.0},
         same_as={},
     )
-    result = R.simulate(R.PRE_60, "a", lab, rules(turns=4, confirm_every=2))
+    # pre-60's gate is 90% whatever challenge_pct is: at 101 no candidate could pass it
+    result = R.simulate(R.PRE_60, "a", lab, rules(turns=4, confirm_every=2, challenge_pct=101))
 
     assert [row["gate"] for row in result.turns] == [R.TO_JUDGE] * 3 + [R.DROPPED]
     assert [row["champion"] for row in result.turns] == ["b"] * 4

@@ -159,18 +159,21 @@ class Town:
 
     def __init__(self, seed, later_seed=None, days=DAYS, began=BEGAN) -> None:
         self.seed = seed
-        self.set_calendar(days)
+        self.set_calendar(days, began)
         self.set_weather_and_load(*make_town(seed, later_seed, days, began))
 
-    def set_calendar(self, days) -> None:
+    def set_calendar(self, days, began=BEGAN) -> None:
         """Set the town's days: the weekday and month of each, and where each month starts.
 
         Parameters
         ----------
         days : pd.DatetimeIndex
             The town's days, one after another, starting on the 1st of a month.
+        began : str
+            The first day drawn, as in make_town(). The made-up inputs are drawn from it too.
         """
         self.days, self.n = days, len(days)
+        self.skip = (days[0] - pd.Timestamp(began)).days  # the days drawn before the first
         self.dow = days.dayofweek.to_numpy()
         self.moy = days.month.to_numpy() - 1
         self.first = first_days(days)
@@ -203,15 +206,19 @@ def junk(jid, town) -> np.ndarray:
     """A made-up input with no link to the load.
 
     Even ids: an events calendar (10% of days). Odd ids: a slow, humidity-like series.
-    Every parallel town gets its own fresh draw, one value for each of its days.
+    Every parallel town gets its own fresh draw, one value for each of its days. Like the
+    weather, it is drawn from the town's first drawn day, so a day's value does not depend
+    on which of the days a town keeps.
     """
-    key = (jid, town.seed, town.n)
+    key = (jid, town.seed, town.skip, town.n)
     if key not in JUNK:
         rng = np.random.default_rng([jid, town.seed])
+        drawn = town.skip + town.n
         if jid % 2 == 0:
-            JUNK[key] = (rng.random(town.n) < 0.1).astype(float)
+            values = (rng.random(drawn) < 0.1).astype(float)
         else:
-            JUNK[key] = lfilter([np.sqrt(1 - 0.95**2)], [1, -0.95], rng.normal(size=town.n))
+            values = lfilter([np.sqrt(1 - 0.95**2)], [1, -0.95], rng.normal(size=drawn))
+        JUNK[key] = values[town.skip :]
     return JUNK[key]
 
 
