@@ -307,13 +307,14 @@ def test_the_towns_data_is_not_in_git():
     assert ignored.returncode == 0  # 0: git ignores it
 
 
-def test_the_towns_scripts_folder_holds_its_five_scripts_and_the_top_level_one_is_gone():
+def test_the_towns_scripts_folder_holds_its_six_scripts_and_the_top_level_one_is_gone():
     assert tracked("tasks/town/scripts") == [
         "answer_key.py",
         "bundle_sim.py",
         "ingest.py",
         "loop_sim.py",
         "make_data.py",
+        "research_sim.py",
     ]
     assert tracked("scripts") == []
 

@@ -43,9 +43,10 @@ extraPaths = ["judge", "agent", "tasks/town/scripts", "tasks/tepco/scripts", "do
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]        # `uv run pytest` runs every test in tests/
-# So a test file can `import loop`, `import store` and `import judge`, and the one test file
-# that reads made-up files with a task's own reader can import it: `import fetch`.
-pythonpath = [".", "judge", "tasks/tepco/scripts"]
+# So a test file can `import loop`, `import store` and `import judge`, the one test file
+# that reads made-up files with a task's own reader can import it (`import fetch`), and the
+# one that checks the research simulator's decisions can import it: `import research_sim`.
+pythonpath = [".", "judge", "tasks/tepco/scripts", "tasks/town/scripts"]
 
 [tool.ruff]
 line-length = 100

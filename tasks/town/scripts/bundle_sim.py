@@ -36,18 +36,11 @@ class EventTown(S.Town):
 
     def __init__(self, seed) -> None:
         self.seed = seed
+        self.set_calendar(S.DAYS)
         t, y = S.make_town(seed)
         for jid in EVENTS:
             y = np.round(y + BETA * S.junk(jid, self), 1)
-        self.t, self.y = t, y
-        onehot = np.eye(7)[S.DOW]
-        self.cy = np.concatenate([[0.0], np.cumsum(y)])
-        self.cD = np.vstack([np.zeros(7), np.cumsum(onehot, axis=0)])
-        centered = pd.Series(y).rolling(7, center=True, min_periods=7).mean().to_numpy()
-        gap = np.nan_to_num(y - centered)
-        ok = ~np.isnan(centered)
-        self.cGap = np.vstack([np.zeros(7), np.cumsum(onehot * (gap * ok)[:, None], axis=0)])
-        self.cCnt = np.vstack([np.zeros(7), np.cumsum(onehot * ok[:, None], axis=0)])
+        self.set_weather_and_load(t, y)
 
 
 def compare(old, new) -> tuple[float, float, bool]:

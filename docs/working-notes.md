@@ -49,11 +49,14 @@ checks in full. `CLAUDE.md` has the short version.
   | `answer_key.py` | `uv run judge/judge.py score val tasks/town/scripts/answer_key.py --as-of 2025-12 --task tasks/town` | Needed: it is a model, and the judge scores it |
   | `loop_sim.py` | `uv run tasks/town/scripts/loop_sim.py` (about 5 minutes), or the same with `advance` (about 16 minutes) | None: it makes its own towns |
   | `bundle_sim.py` | `uv run tasks/town/scripts/bundle_sim.py` (about 30 seconds) | None: it makes its own towns |
+  | `research_sim.py` | The smoke test: `uv run tasks/town/scripts/research_sim.py run --out scratch/<date>-smoke --turns 100 --seeds 2 --towns 10` (about 10 seconds). The long batch: `uv run tasks/town/scripts/research_sim.py run --out scratch/<date>-long --turns 5000 --seeds 30 --towns 100` (RUNTIME_LONG). The lags' true effects: `uv run tasks/town/scripts/research_sim.py lags` (about 6 seconds) | None: it makes its own towns |
 
   A task's scripts may import the framework: the town's put the repo root on Python's path,
   three folders up from their own file. The framework imports nothing from a task. No test
   runs the simulations (they are too slow), so after moving or renaming anything they
-  import (`judge.py`, `ledger.py`, `make_data.py`), run both by hand.
+  import (`judge.py`, `ledger.py`, `make_data.py`, `loop_sim.py`), run all three by hand.
+  `research_sim.py`'s smoke test, run twice into two folders, must write the same
+  `config.json`, `turns.csv`, `checkpoints.csv` and `confirmations.csv` both times.
 - `tests/` holds the tests, which run with pytest. One command from the repo root runs them all:
   `uv run pytest` (about 3.5 minutes; Docker running, no token, no `make_data.py` first). One file:
   `uv run pytest tests/test_store.py`. Tests by name: `uv run pytest -k proxy`. `tests/conftest.py`
@@ -271,6 +274,15 @@ checks in full. `CLAUDE.md` has the short version.
   `check.py` prints, the task's baseline and its as-of date are in no test: run the command
   by hand. The file reads two files of `tasks/tepco`, its settings and its brief, and
   writes none.
+- If you change `tasks/town/scripts/research_sim.py`, run `tests/test_research_sim.py`
+  (about 15 s, Docker stopped). It checks each of the simulator's decisions on made-up
+  arrays: the practice gate and the validation verdict against the judge's own
+  `win_share()` and `bar()`, when a confirmation is due and when it is refused, the pre-60
+  refusal, what a keep and a throw-away do, and the true verdicts and outcomes. Then it runs
+  two whole lifecycles through the simulator's engine with a stand-in lab of made-up
+  arrays. It builds no town and runs no simulation. `research_sim.py` is on pytest's path
+  (`pyproject.toml`), so the test can `import research_sim`; importing it reads the town's
+  `task.toml` and writes nothing.
 - A model gets its `history` without a copy being made (pandas copy-on-write, switched on
   in `runner.py` and `agent/practice.py`). Writing to `history` is safe: the
   next call still sees the original table. Known cost that stays: the runner rebuilds its

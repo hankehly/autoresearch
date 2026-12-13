@@ -51,17 +51,38 @@ START_AS_OF = pd.Period("2025-12", "M")  # the as-of date every run starts under
 # The town's period lengths, from its settings file: tasks/town/task.toml, one folder up.
 LENGTHS = settings.lengths(settings.read(Path(__file__).resolve().parents[1]))
 
+
+def first_days(days) -> dict[pd.Period, int]:
+    """Find where each month starts in a run of days.
+
+    Parameters
+    ----------
+    days : pd.DatetimeIndex
+        A run of days, one after another, starting on the 1st of a month.
+
+    Returns
+    -------
+    dict[pd.Period, int]
+        Each month's first day, as a position in `days`. The month after the last one is here
+        too: it is where the last one ends.
+    """
+    months = pd.period_range(days[0], days[-1], freq="M")
+    return {
+        month: int(days.searchsorted(month.start_time))
+        for month in pd.period_range(months[0], months[-1] + 1, freq="M")
+    }
+
+
+# The first day the real town's generator draws: make_data.py's own first day. A town drawn
+# from an earlier day (research_sim.py's) is a town of its own, not the real town stretched back.
+BEGAN = "2023-01-01"
 # The three years the town began with, and one year of its pretend future: enough months
 # for 12 batches with a one-month advance between them.
-DAYS = pd.date_range("2023-01-01", "2026-12-31", freq="D")
+DAYS = pd.date_range(BEGAN, "2026-12-31", freq="D")
 N = len(DAYS)
 DOW = DAYS.dayofweek.to_numpy()
 MOY = DAYS.month.to_numpy() - 1
-# Where each month starts in DAYS. The month after the last one is here too: it is where the last one ends.
-FIRST = {
-    month: int(DAYS.searchsorted(month.start_time))
-    for month in pd.period_range("2023-01", "2027-01", freq="M")
-}
+FIRST = first_days(DAYS)  # where each month starts in DAYS
 # The months of DAYS, written as the data store lists its months: what the judge's periods() is handed.
 STORED = [str(month) for month in pd.period_range(DAYS[0], DAYS[-1], freq="M")]
 
@@ -79,7 +100,7 @@ def periods(as_of) -> dict[str, list[pd.Period]]:
     dict[str, list[pd.Period]]
         The months of "training", "practice", "val" and "holdout", oldest first, as the
         judge counts them back from the as-of date. They are months to count with, where
-        the judge gives text: FIRST is looked up by them.
+        the judge gives text: a town's `first` is looked up by them.
     """
     found = judge.periods(str(as_of), STORED, **LENGTHS)
     return {name: [pd.Period(month, "M") for month in months] for name, months in found.items()}
@@ -89,47 +110,90 @@ def periods(as_of) -> dict[str, list[pd.Period]]:
 PRACTICE, VAL, HOLDOUT = (periods(START_AS_OF)[name] for name in ("practice", "val", "holdout"))
 
 
-def make_town(seed, later_seed=None) -> tuple[np.ndarray, np.ndarray]:
+def make_town(seed, later_seed=None, days=DAYS, began=BEGAN) -> tuple[np.ndarray, np.ndarray]:
     """Make a town with make_data.py's recipe, drawn the way make_data.py draws the real one.
 
-    The days the town began with come from one generator, and the days after them from a
-    second, as one run to the end of the pretend future. Seeds 7 and 8 make the real town.
+    The days from `began` to 2025-12-31 come from one generator, and the days after them
+    from a second, as one run to the end of the pretend future. Seeds 7 and 8 make the real
+    town, from the default `began`.
 
     Parameters
     ----------
     seed : int
-        The generator for the days the town began with.
+        The generator for the days up to 2025-12-31.
     later_seed : int, optional
-        The generator for the days after them. Left out, it is seed + 1.
+        The generator for the days after them. Left out, it is seed + 1. It is not used
+        when `days` ends by 2025-12-31.
+    days : pd.DatetimeIndex
+        The days to give back, one after another: DAYS, or another run of them.
+    began : str
+        The first day drawn, as year-month-day: BEGAN, or an earlier day. The same seed
+        from another first day is another town.
 
     Returns
     -------
     tuple[np.ndarray, np.ndarray]
-        The temperature forecast (C) and the load (MWh) of each day in DAYS.
+        The temperature forecast (C) and the load (MWh) of each day in `days`.
+
+    Raises
+    ------
+    ValueError
+        If `days` starts before `began`.
     """
     # the same two runs of days as make() in make_data.py draws
-    began_with = pd.date_range("2023-01-01", "2025-12-31", freq="D")
-    future = pd.date_range("2026-01-01", "2042-12-31", freq="D")
+    began_with = pd.date_range(began, "2025-12-31", freq="D")
     first, spell = make_data.town(began_with, np.random.default_rng(seed))
-    later, _ = make_data.town(
-        future, np.random.default_rng(seed + 1 if later_seed is None else later_seed), spell
-    )
-    # the simulation needs only the first of the future's years
-    days = pd.concat([first, later]).iloc[:N]
-    return days.temp_forecast.to_numpy(), days.load.to_numpy()
+    drawn = [first]
+    if days[-1] > began_with[-1]:  # the pretend future is drawn only when it is needed
+        future = pd.date_range("2026-01-01", "2042-12-31", freq="D")
+        later, _ = make_data.town(
+            future, np.random.default_rng(seed + 1 if later_seed is None else later_seed), spell
+        )
+        drawn.append(later)
+    skip = (days[0] - began_with[0]).days  # the days drawn before the first one wanted
+    if skip < 0:
+        raise ValueError(f"The days start on {days[0]:%Y-%m-%d}, before the first day drawn.")
+    wanted = pd.concat(drawn).iloc[skip : skip + len(days)]
+    return wanted.temp_forecast.to_numpy(), wanted.load.to_numpy()
 
 
 class Town:
-    """One town's four years: its forecast temperatures (t) and loads (y).
+    """One town's days: its forecast temperatures (t) and loads (y), by default over DAYS.
 
-    The other fields are running totals of the loads, kept so that a model can be scored on
-    any stretch of days without adding them up again.
+    The other fields are its calendar and running totals of the loads, kept so that a model
+    can be scored on any stretch of days without adding them up again.
     """
 
-    def __init__(self, seed, later_seed=None) -> None:
+    def __init__(self, seed, later_seed=None, days=DAYS, began=BEGAN) -> None:
         self.seed = seed
-        self.t, self.y = make_town(seed, later_seed)
-        onehot = np.eye(7)[DOW]
+        self.set_calendar(days)
+        self.set_weather_and_load(*make_town(seed, later_seed, days, began))
+
+    def set_calendar(self, days) -> None:
+        """Set the town's days: the weekday and month of each, and where each month starts.
+
+        Parameters
+        ----------
+        days : pd.DatetimeIndex
+            The town's days, one after another, starting on the 1st of a month.
+        """
+        self.days, self.n = days, len(days)
+        self.dow = days.dayofweek.to_numpy()
+        self.moy = days.month.to_numpy() - 1
+        self.first = first_days(days)
+
+    def set_weather_and_load(self, t, y) -> None:
+        """Set the forecast temperatures and the loads, and the running totals of the loads.
+
+        Parameters
+        ----------
+        t : np.ndarray
+            The temperature forecast of each of the town's days (C).
+        y : np.ndarray
+            The load of each day (MWh).
+        """
+        self.t, self.y = t, y
+        onehot = np.eye(7)[self.dow]
         self.cy = np.concatenate([[0.0], np.cumsum(self.y)])
         self.cD = np.vstack([np.zeros(7), np.cumsum(onehot, axis=0)])
         centered = pd.Series(self.y).rolling(7, center=True, min_periods=7).mean().to_numpy()
@@ -146,15 +210,15 @@ def junk(jid, town) -> np.ndarray:
     """A made-up input with no link to the load.
 
     Even ids: an events calendar (10% of days). Odd ids: a slow, humidity-like series.
-    Every parallel town gets its own fresh draw.
+    Every parallel town gets its own fresh draw, one value for each of its days.
     """
-    key = (jid, town.seed)
+    key = (jid, town.seed, town.n)
     if key not in JUNK:
         rng = np.random.default_rng([jid, town.seed])
         if jid % 2 == 0:
-            JUNK[key] = (rng.random(N) < 0.1).astype(float)
+            JUNK[key] = (rng.random(town.n) < 0.1).astype(float)
         else:
-            JUNK[key] = lfilter([np.sqrt(1 - 0.95**2)], [1, -0.95], rng.normal(size=N))
+            JUNK[key] = lfilter([np.sqrt(1 - 0.95**2)], [1, -0.95], rng.normal(size=town.n))
     return JUNK[key]
 
 
@@ -165,7 +229,7 @@ def dow_offsets(town, h0, s) -> np.ndarray:
     return np.where(cnts > 0, sums / np.maximum(cnts, 1), 0.0)
 
 
-def month_effects(resid, idx) -> np.ndarray:
+def month_effects(resid, idx, moy) -> np.ndarray:
     """The average leftover miss in each of the 12 calendar months (0 for a month with no days).
 
     Parameters
@@ -174,9 +238,11 @@ def month_effects(resid, idx) -> np.ndarray:
         What the fitted model still missed on each training day.
     idx : numpy.ndarray
         Which day each of those misses belongs to.
+    moy : numpy.ndarray
+        The calendar month of each of the town's days, 0 for January.
     """
-    sums = np.bincount(MOY[idx], weights=resid, minlength=12)
-    cnts = np.bincount(MOY[idx], minlength=12)
+    sums = np.bincount(moy[idx], weights=resid, minlength=12)
+    cnts = np.bincount(moy[idx], minlength=12)
     return np.where(cnts > 0, sums / np.maximum(cnts, 1), 0.0)
 
 
@@ -217,18 +283,18 @@ def run_month(p, town, F, cF, h0, s, e) -> np.ndarray:
         def change(k: np.ndarray) -> np.ndarray:
             return F[k] - (cF[k] - cF[k - w]) / w
 
-        X, target = change(i), town.y[i] - off[DOW[i]] - level(i)
+        X, target = change(i), town.y[i] - off[town.dow[i]] - level(i)
         coef = np.linalg.lstsq(X, target, rcond=None)[0] if len(i) > 30 else np.zeros(F.shape[1])
         used = coef.copy()
         used[:2] *= p["shrink"]
-        pred = level(j) + off[DOW[j]] + change(j) @ used
+        pred = level(j) + off[town.dow[j]] + change(j) @ used
         resid = target - X @ coef
     else:  # absolute: load straight from temperature, weekday and any extra inputs
         i = np.arange(h0, s)
 
         def design(k: np.ndarray) -> np.ndarray:
             return np.column_stack(
-                [np.ones(len(k)), F[k]] + ([np.eye(7)[DOW[k]][:, 1:]] if p["dow"] else [])
+                [np.ones(len(k)), F[k]] + ([np.eye(7)[town.dow[k]][:, 1:]] if p["dow"] else [])
             )
 
         Z = design(i)
@@ -238,32 +304,88 @@ def run_month(p, town, F, cF, h0, s, e) -> np.ndarray:
         pred = design(j) @ used
         resid = town.y[i] - Z @ coef
     if p["moy"]:
-        pred = pred + month_effects(resid, i)[MOY[j]]
+        pred = pred + month_effects(resid, i, town.moy)[town.moy[j]]
     return pred
 
 
-def errors(p, town, month_list) -> np.ndarray:
-    """Walk forward a month at a time, exactly like the judge. Returns each day's miss.
+def lagged(x, k) -> np.ndarray:
+    """Shift a daily series k days later: each day gets the value of k days before.
+
+    The first k days, which have no day that far back, get the first day's value.
+
+    Parameters
+    ----------
+    x : numpy.ndarray
+        One value per day.
+    k : int
+        How many days back, at least 1.
+
+    Returns
+    -------
+    numpy.ndarray
+        As long as x.
+    """
+    return np.concatenate([np.full(k, x[0]), x[:-k]])
+
+
+def inputs(p, town) -> np.ndarray:
+    """Work out a model's inputs on each of a town's days.
+
+    They are the heating and cooling degrees of the day's forecast (how far it is below the
+    model's th and above its tc), then the same degrees of the forecast k days back for each
+    k in the model's "lags", if it has any, then its made-up inputs. A forecast k days back
+    was known before the day was predicted.
+
+    Parameters
+    ----------
+    p : dict
+        The model's settings.
+    town : Town
+        The town.
+
+    Returns
+    -------
+    numpy.ndarray
+        One row per day and one column per input.
+    """
+    columns = [np.maximum(p["th"] - town.t, 0), np.maximum(town.t - p["tc"], 0)]
+    for k in p.get("lags", ()):
+        before = lagged(town.t, k)
+        columns += [np.maximum(p["th"] - before, 0), np.maximum(before - p["tc"], 0)]
+    return np.column_stack(columns + [junk(jid, town) for jid in p["junk"]])
+
+
+def predictions(p, town, month_list) -> np.ndarray:
+    """Walk forward a month at a time, exactly like the judge. Returns each day's guessed load.
 
     It walks under the town's reveal lag of 1 and no other: each day's load is known before
     the next day is guessed.
     """
-    cols = [np.maximum(p["th"] - town.t, 0), np.maximum(town.t - p["tc"], 0)]
-    F = np.column_stack(cols + [junk(jid, town) for jid in p["junk"]])
+    F = inputs(p, town)
     cF = np.vstack([np.zeros(F.shape[1]), np.cumsum(F, axis=0)])
     out = []
     for m in month_list:
-        s, e = FIRST[m], FIRST[m + 1]
-        h0 = 0 if p["hist"] >= 99 else FIRST.get(m - p["hist"], 0)
-        out.append(np.abs(town.y[s:e] - run_month(p, town, F, cF, h0, s, e)))
+        s, e = town.first[m], town.first[m + 1]
+        h0 = 0 if p["hist"] >= 99 else town.first.get(m - p["hist"], 0)
+        out.append(run_month(p, town, F, cF, h0, s, e))
     return np.concatenate(out)
+
+
+def month_days(town, month_list) -> np.ndarray:
+    """The positions of these months' days in a town's days, oldest first."""
+    return np.concatenate([np.arange(town.first[m], town.first[m + 1]) for m in month_list])
+
+
+def errors(p, town, month_list) -> np.ndarray:
+    """Walk forward a month at a time, exactly like the judge. Returns each day's miss."""
+    return np.abs(town.y[month_days(town, month_list)] - predictions(p, town, month_list))
 
 
 def answer_key_errors(town, month_list) -> np.ndarray:
     """Each day's miss, over these months, of the recipe that made the data."""
-    idx = np.concatenate([np.arange(FIRST[m], FIRST[m + 1]) for m in month_list])
+    idx = month_days(town, month_list)
     t = town.t[idx]
-    weekend = np.select([DOW[idx] == 5, DOW[idx] == 6], [-8.0, -12.0], 0.0)
+    weekend = np.select([town.dow[idx] == 5, town.dow[idx] == 6], [-8.0, -12.0], 0.0)
     return np.abs(
         town.y[idx] - (100 + 1.8 * np.maximum(0, 16 - t) + 2.5 * np.maximum(0, t - 22) + weekend)
     )

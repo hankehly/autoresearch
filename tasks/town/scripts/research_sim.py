@@ -1,0 +1,996 @@
+"""Simulate the research loop over thousands of turns, and check every decision against the truth.
+
+loop_sim.py simulates the loop as it was before #60. This file simulates two research
+strategies on a made-up town, with loop_sim.py's random-tweak robot standing in for the agent:
+
+- accumulation (today's loop, docs/adr/0005): each turn starts from the challenger. The
+  robot's best version on practice, the candidate, replaces the challenger when its practice
+  win share against the challenger reaches challenge_pct. Every confirm_every turns the
+  challenger is confirmed against the champion on validation, by production's rules.
+- pre-60 (the real loop before #60): each turn starts from the champion. A candidate whose
+  practice win share against the champion reaches challenge_pct is judged on validation at
+  once, and each judgement is a try. A candidate identical to one already judged is refused,
+  using no try: the old brief's rule 2, which the agent obeyed and the framework never
+  enforced.
+
+Every turn's candidate is measured against the model it was compared with in parallel towns
+(the same recipe, fresh weather and noise), and so is every confirmation, so each decision
+can be called a true or false positive or negative. The simulator chooses no settings.
+
+    uv run tasks/town/scripts/research_sim.py run --out FOLDER [options]   # a batch of runs
+    uv run tasks/town/scripts/research_sim.py lags                         # the lags' true effects
+
+`run --help` lists the options. A batch writes config.json, turns.csv, checkpoints.csv and
+confirmations.csv into FOLDER, which must not hold results already, and runtime.csv, the
+one file that differs between two runs of the same command. docs/how-it-works.md has the
+columns, the seeds and the limits.
+"""
+
+import argparse
+import hashlib
+import itertools
+import json
+import multiprocessing
+import subprocess
+import sys
+import time
+from collections import Counter
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+# This file is tasks/town/scripts/research_sim.py, so the repo root is three folders up.
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "judge"))
+# Imported after the path is set. The gate, the bar, the periods and the try count are the
+# framework's own functions, and the town, the walk and the robot are loop_sim.py's.
+import judge
+import ledger
+import loop_sim as S
+import settings
+
+ROOT = Path(__file__).resolve().parents[3]
+TASK = Path(__file__).resolve().parents[1]  # the town's folder, whose task.toml gives the defaults
+ACCUMULATION, PRE_60 = "accumulation", "pre-60"
+STRATEGIES = [ACCUMULATION, PRE_60]
+
+# The gate's verdicts, in turns.csv
+NEW_CHALLENGER = "new challenger"  # accumulation: the candidate replaced the challenger
+TO_JUDGE = "to the judge"  # pre-60: the candidate went to the judge
+DROPPED = "dropped on practice"
+NO_CHANGE = "no change"  # the candidate is the model the turn started from
+
+# Confirmations, in confirmations.csv
+STARTED, SKIPPED = "started", "skipped"
+KEPT, THROWN = "KEPT", "thrown away"
+REFUSE_SAME = "the challenger is the champion"
+REFUSE_PAIR = "this pair was already confirmed"
+REFUSE_JUDGED = "this candidate was already judged"
+
+# True verdicts on a paired true MAE change, and the outcomes of a decision
+BETTER, WORSE = "truly better", "truly worse"
+CLOSE, EQUIVALENT = "too close to call", "equivalent"
+TRUE_POSITIVE, FALSE_NEGATIVE = "true positive", "false negative"
+FALSE_POSITIVE, TRUE_NEGATIVE = "false positive", "true negative"
+# What checkpoints.csv counts, for the gate and for confirmations: the four outcomes, too
+# close to call, and equivalent (which is counted again within false positive or true negative)
+COUNTED = [TRUE_POSITIVE, FALSE_NEGATIVE, FALSE_POSITIVE, TRUE_NEGATIVE, CLOSE, EQUIVALENT]
+
+# The truth is measured on the validation months, the holdout months, and both together
+PERIODS = ["val", "holdout", "both"]
+STANDARD_ERRORS = 2  # a true verdict's rule of thumb: beyond 2 paired standard errors
+
+AS_OF = S.START_AS_OF  # one as-of date per run
+ORIGIN = "2016-01-01"  # every town is drawn from this day on, so a day's weather never depends on the period lengths
+TRAINING_MONTHS = 24  # the default length of the training period: the months before practice
+RESEARCH_TOWN = 3000  # the research town of the run with seed s is drawn from generator 3000 + s
+# The banks of parallel towns: town u is drawn from generator first + u (the days after
+# 2025-12, should a run ever need them, from later + u)
+BANKS = {"development": (1000, 2000), "verification": (5000, 6000)}
+ROBOT = 1  # tells the robot's generators apart from any other drawn from the same seed
+NEW_INPUT_SHARE = 0.5  # half the robot's ideas add a made-up input, as in loop_sim.py
+LAGS = (1, 2, 3)  # the lagged heating and cooling degrees the robot can add or take away
+IDEAS = [*S.SETTINGS, *(f"lag {k}" for k in LAGS)]  # each picked as often as any other
+
+TODAY = dict(S.TODAY, lags=())  # improvement-rich: turn 2's model
+# Improvement-scarce: about as good as this kind of model gets, plus lag 1. `lags` measured
+# each lag as truly better from BEST on the development bank, but once lag 1 is in, lag 2 or
+# 3 is too close to call, and both together truly worse (docs/how-it-works.md).
+BEST_LAGS = dict(S.BEST, lags=(1,))
+STARTS = {"today": TODAY, "best-lags": BEST_LAGS}
+
+RESULTS = ["config.json", "turns.csv", "checkpoints.csv", "confirmations.csv", "runtime.csv"]
+
+
+# ---------------- the decisions: plain functions of loss arrays and names ----------------
+
+
+def gate(old, new, challenge_pct) -> tuple[bool, float]:
+    """Decide the practice gate: whether the candidate's practice win share reaches challenge_pct.
+
+    It is the loop's own test: the judge's win_share(), in % rounded to two decimals as the
+    judge reports it, against the task's challenge_pct.
+
+    Parameters
+    ----------
+    old : np.ndarray
+        The daily errors, on practice, of the model the candidate is compared with.
+    new : np.ndarray
+        The candidate's, on the same days.
+    challenge_pct : float
+        The win share, in %, the candidate must reach.
+
+    Returns
+    -------
+    tuple[bool, float]
+        Whether it passed, and its win share in %.
+    """
+    win_pct = round(100 * judge.win_share(old, new), 2)
+    return win_pct >= challenge_pct, win_pct
+
+
+def judge_validation(old, new, number) -> tuple[bool, float, float]:
+    """Give the judge's verdict on validation: whether the win share reaches the confidence level.
+
+    Parameters
+    ----------
+    old : np.ndarray
+        The champion's daily errors on the research town's validation period.
+    new : np.ndarray
+        The challenger's (pre-60: the candidate's), on the same days.
+    number : float
+        The number it is judged as: the try count, this try included (judge.bar()).
+
+    Returns
+    -------
+    tuple[bool, float, float]
+        Whether it is kept, its win share in %, and the confidence level in %.
+    """
+    share, must_win = judge.win_share(old, new), judge.bar(number)
+    return share >= must_win, round(100 * share, 2), round(100 * must_win, 2)
+
+
+def confirmation_due(turn, confirm_every) -> bool:
+    """Is a confirmation due after this turn? Every confirm_every turns, never if it is 0."""
+    return bool(confirm_every) and turn % confirm_every == 0
+
+
+def confirmation_refusal(challenger, champion, confirmed) -> str | None:
+    """Production's refusals of a confirmation, which use no try.
+
+    Parameters
+    ----------
+    challenger : str
+        The challenger's model ID.
+    champion : str
+        The champion's.
+    confirmed : set[tuple[str, str]]
+        Every (challenger, champion) pair already confirmed under this as-of date.
+
+    Returns
+    -------
+    str | None
+        Why it is refused, or None if it goes ahead.
+    """
+    if challenger == champion:
+        return REFUSE_SAME
+    if (challenger, champion) in confirmed:
+        return REFUSE_PAIR
+    return None
+
+
+def judged_refusal(candidate, judged) -> str | None:
+    """The pre-60 loop's refusal, which uses no try: a candidate already judged under this as-of date.
+
+    Parameters
+    ----------
+    candidate : str
+        The candidate's model ID.
+    judged : set[str]
+        The model IDs already judged under this as-of date.
+
+    Returns
+    -------
+    str | None
+        Why it is refused, or None if it goes to the judge.
+    """
+    return REFUSE_JUDGED if candidate in judged else None
+
+
+def after_confirmation(kept, challenger, champion) -> tuple[str, str]:
+    """What a confirmation does: a keep makes the challenger the champion; a throw-away changes nothing.
+
+    Returns
+    -------
+    tuple[str, str]
+        The challenger and the champion after it. The challenger stays either way.
+    """
+    return challenger, challenger if kept else champion
+
+
+def paired_change(old, new) -> tuple[float, float]:
+    """A true MAE change, paired on the same towns, and its standard error.
+
+    Parameters
+    ----------
+    old : np.ndarray
+        One true MAE per parallel town for the model compared with.
+    new : np.ndarray
+        The new model's, on the same towns.
+
+    Returns
+    -------
+    tuple[float, float]
+        The mean of the town-by-town differences (new minus old: below zero is better), and
+        their standard deviation divided by the square root of the number of towns.
+    """
+    differences = new - old
+    return float(differences.mean()), float(differences.std(ddof=1) / np.sqrt(len(differences)))
+
+
+def true_verdict(change, se, equivalent) -> str:
+    """Read a paired true MAE change: truly better, truly worse, too close to call, or equivalent.
+
+    Parameters
+    ----------
+    change : float
+        The paired true MAE change.
+    se : float
+        Its standard error.
+    equivalent : bool
+        Whether the two models make the same predictions on every day in every parallel town.
+
+    Returns
+    -------
+    str
+        EQUIVALENT if so; otherwise BETTER below -2 standard errors, WORSE above +2, and
+        CLOSE in between. The 2 is a rule of thumb, not a proof.
+    """
+    if equivalent:
+        return EQUIVALENT
+    if change < -STANDARD_ERRORS * se:
+        return BETTER
+    if change > STANDARD_ERRORS * se:
+        return WORSE
+    return CLOSE
+
+
+def outcome(verdict, accepted) -> str:
+    """The outcome of a decision, from the true verdict and whether the decision accepted.
+
+    Truly better: a true positive if accepted, a false negative if not. Truly worse or
+    equivalent: a false positive if accepted, a true negative if not. Too close to call is
+    reported on its own.
+    """
+    if verdict == CLOSE:
+        return CLOSE
+    if verdict == BETTER:
+        return TRUE_POSITIVE if accepted else FALSE_NEGATIVE
+    return FALSE_POSITIVE if accepted else TRUE_NEGATIVE
+
+
+def checkpoint_turns(turns, every) -> list[int]:
+    """The turns after which a checkpoint is taken: every `every` turns, and 0, 100, 1,000, 5,000 and the last."""
+    named = {0, 100, 1000, 5000, turns}
+    regular = set(range(every, turns + 1, every)) if every else set()
+    return sorted(t for t in named | regular if t <= turns)
+
+
+# ---------------- the engine: one run, against any lab ----------------
+
+
+@dataclass
+class Truth:
+    """A model's true MAEs: one per parallel town for each of PERIODS, and a digest of its predictions."""
+
+    maes: dict[str, np.ndarray]
+    digest: str
+
+
+@dataclass
+class Rules:
+    """The settings of one run that the engine reads."""
+
+    turns: int
+    confirm_every: int  # 0: never. Accumulation only
+    checkpoint_every: int  # 0: only at the named turns
+    challenge_pct: float
+    validation_months: int  # what a try's fading would be counted against, after an advance
+
+
+@dataclass
+class Result:
+    """What one run records: a row per turn, per confirmation, and per checkpoint."""
+
+    turns: list[dict] = field(default_factory=list)
+    confirmations: list[dict] = field(default_factory=list)
+    checkpoints: list[dict] = field(default_factory=list)
+
+
+def compared(lab, old, new) -> dict:
+    """Measure a new model against an old one in the lab's parallel towns.
+
+    Returns
+    -------
+    dict
+        true_change_<period> and se_<period> for each of PERIODS, and true_verdict, read
+        off the validation and holdout months together.
+    """
+    a, b = lab.truth(old), lab.truth(new)
+    row = {}
+    for period in PERIODS:
+        row[f"true_change_{period}"], row[f"se_{period}"] = paired_change(
+            a.maes[period], b.maes[period]
+        )
+    row["true_verdict"] = true_verdict(
+        row["true_change_both"], row["se_both"], a.digest == b.digest
+    )
+    return row
+
+
+def count(counts, verdict, accepted) -> str:
+    """Count a decision's outcome, and its verdict too if it is EQUIVALENT. Returns the outcome."""
+    result = outcome(verdict, accepted)
+    counts[result] += 1
+    if verdict == EQUIVALENT:
+        counts[EQUIVALENT] += 1
+    return result
+
+
+def confirm(
+    lab, turn, challenger, champion, tries, refusal, validation_months
+) -> tuple[dict, bool]:
+    """Judge the challenger against the champion on validation, or record why not.
+
+    Parameters
+    ----------
+    lab : TownLab or a stand-in
+        The lab.
+    turn : int
+        The turn it follows.
+    challenger, champion : model
+        The two models compared.
+    tries : list[int]
+        One entry per try so far: the months the as-of date has advanced since it (always 0
+        here). A started confirmation adds its own.
+    refusal : str | None
+        Why it is refused, if it is.
+    validation_months : int
+        The validation period's length, which a try's weight would fade against after an advance.
+
+    Returns
+    -------
+    tuple[dict, bool]
+        Its row for confirmations.csv, and whether the challenger was kept.
+    """
+    row = {
+        "turn": turn,
+        "challenger": lab.name(challenger),
+        "champion": lab.name(champion),
+        "status": SKIPPED if refusal else STARTED,
+        "refusal": refusal or "",
+        "try_number": np.nan,
+        "bar_pct": np.nan,
+        "win_pct": np.nan,
+        "verdict": "",
+    }
+    if refusal:
+        return row, False
+    tries.append(0)  # the started row is the try, before the judge is asked
+    number = ledger.faded_count(tries, validation_months)
+    kept, win_pct, bar_pct = judge_validation(
+        lab.score(champion, "val"), lab.score(challenger, "val"), number
+    )
+    row |= {
+        "try_number": number,
+        "bar_pct": bar_pct,
+        "win_pct": win_pct,
+        "verdict": KEPT if kept else THROWN,
+    }
+    row |= compared(lab, champion, challenger)
+    return row, kept
+
+
+def checkpoint(lab, turn, champion, challenger, counts, tries, validation_months) -> dict:
+    """Record where a run stands after a turn.
+
+    Parameters
+    ----------
+    lab : TownLab or a stand-in
+        The lab.
+    turn : int
+        The turn.
+    champion : model
+        The champion.
+    challenger : model or None
+        The challenger, or None in the pre-60 loop, which has none.
+    counts : dict[str, Counter]
+        The outcomes so far, at the "gate" and at "confirmation".
+    tries : list[int]
+        The tries so far.
+    validation_months : int
+        The validation period's length (confirm()).
+
+    Returns
+    -------
+    dict
+        Its row for checkpoints.csv.
+    """
+    row = {
+        "turn": turn,
+        "champion": lab.name(champion),
+        "challenger": "" if challenger is None else lab.name(challenger),
+    }
+    models = {"champion": champion} | ({} if challenger is None else {"challenger": challenger})
+    for role, model in models.items():
+        maes = lab.truth(model).maes
+        for period in PERIODS:
+            row[f"{role}_mae_{period}"] = float(maes[period].mean())
+            row[f"{role}_se_{period}"] = float(
+                maes[period].std(ddof=1) / np.sqrt(len(maes[period]))
+            )
+    if challenger is None:
+        row |= {
+            f"{key}_{period}": np.nan
+            for key in ("challenger_mae", "challenger_se", "true_change", "se")
+            for period in PERIODS
+        }
+        row |= {"true_verdict": "", "practice_change": np.nan, "generalization_gap": np.nan}
+    else:
+        row |= compared(lab, champion, challenger)
+        practice = lab.peek(challenger, "practice").mean() - lab.peek(champion, "practice").mean()
+        row["practice_change"] = float(practice)
+        row["generalization_gap"] = float(practice - row["true_change_both"])
+    for stage in ("gate", "confirmation"):
+        for kind in COUNTED:
+            row[f"{stage}_{kind.replace(' ', '_')}"] = counts[stage][kind]
+    row |= {
+        "tries": ledger.faded_count(tries, validation_months),
+        "model_evaluations": lab.evaluations,
+        "actual_computations": lab.computations,
+    }
+    return row
+
+
+def simulate(strategy, start, lab, rules) -> Result:
+    """Run one research strategy from a starting model, recording every decision and its truth.
+
+    Parameters
+    ----------
+    strategy : str
+        ACCUMULATION or PRE_60.
+    start : model
+        The baseline: the first champion, and in accumulation the first challenger.
+    lab : TownLab or a stand-in
+        Where models are proposed, scored and measured. It has name(model),
+        propose(parent, turn), score(model, period) (counted), peek(model, period) (not
+        counted), truth(model), end_turn(models), and the counts `evaluations` and
+        `computations`.
+    rules : Rules
+        The run's settings.
+
+    Returns
+    -------
+    Result
+        The run's rows. Model columns hold model IDs; challenger is empty in the pre-60 loop.
+    """
+    accumulating = strategy == ACCUMULATION
+    champion = challenger = start
+    tries, confirmed, judged = [], set(), set()
+    counts = {"gate": Counter(), "confirmation": Counter()}
+    result = Result()
+    checkpoints = set(checkpoint_turns(rules.turns, rules.checkpoint_every))
+    months = rules.validation_months
+
+    def take_checkpoint(turn: int) -> None:
+        result.checkpoints.append(
+            checkpoint(
+                lab, turn, champion, challenger if accumulating else None, counts, tries, months
+            )
+        )
+
+    if 0 in checkpoints:
+        take_checkpoint(0)
+    for turn in range(1, rules.turns + 1):
+        # the robot tries its versions on practice, and the best is the candidate
+        parent = challenger if accumulating else champion
+        idea, versions = lab.propose(parent, turn)
+        practice = [lab.score(version, "practice") for version in versions]
+        against = lab.score(parent, "practice")
+        best = int(np.argmin([errors.mean() for errors in practice]))
+        candidate = versions[best]
+        passed, win_pct = gate(against, practice[best], rules.challenge_pct)
+        unchanged = lab.name(candidate) == lab.name(parent)
+        passed = passed and not unchanged
+        row = {
+            "turn": turn,
+            "idea": idea,
+            "versions": len(versions),
+            "parent": lab.name(parent),
+            "candidate": lab.name(candidate),
+            "practice_win_pct": win_pct,
+        }
+        truth = compared(lab, parent, candidate)
+        practice_change = float(practice[best].mean() - against.mean())
+        if unchanged:
+            row["gate"] = NO_CHANGE
+        elif passed:
+            row["gate"] = NEW_CHALLENGER if accumulating else TO_JUDGE
+        else:
+            row["gate"] = DROPPED
+        gate_outcome = count(counts["gate"], truth["true_verdict"], passed)
+
+        if accumulating:
+            if passed:
+                challenger = candidate
+            if confirmation_due(turn, rules.confirm_every):
+                refusal = confirmation_refusal(lab.name(challenger), lab.name(champion), confirmed)
+                done, kept = confirm(lab, turn, challenger, champion, tries, refusal, months)
+                if not refusal:
+                    confirmed.add((lab.name(challenger), lab.name(champion)))
+                    done["true_outcome"] = count(counts["confirmation"], done["true_verdict"], kept)
+                    challenger, champion = after_confirmation(kept, challenger, champion)
+                result.confirmations.append(done)
+        elif passed:
+            refusal = judged_refusal(lab.name(candidate), judged)
+            done, kept = confirm(lab, turn, candidate, champion, tries, refusal, months)
+            if not refusal:
+                judged.add(lab.name(candidate))
+                done["true_outcome"] = count(counts["confirmation"], done["true_verdict"], kept)
+                _, champion = after_confirmation(kept, candidate, champion)
+            result.confirmations.append(done)
+
+        row |= {
+            "challenger": lab.name(challenger) if accumulating else "",
+            "champion": lab.name(champion),
+            "practice_change": practice_change,
+            **truth,
+            "outcome": gate_outcome,
+            "generalization_gap": practice_change - truth["true_change_both"],
+        }
+        result.turns.append(row)
+        lab.end_turn([champion, challenger])
+        if turn in checkpoints:
+            take_checkpoint(turn)
+    return result
+
+
+# ---------------- the town lab: the research town, the robot and the parallel towns ----------------
+
+
+def model_id(p) -> str:
+    """Name a model by its settings, so the same model always has the same ID.
+
+    Parameters
+    ----------
+    p : dict
+        The model's settings.
+
+    Returns
+    -------
+    str
+        Every setting, written out: for example "anchored th=18 tc=18 win=7 hist=99 shrink=1
+        dow=1 moy=0 lags=none junk=none". A parent's ID and its candidate's differ in what
+        the idea changed.
+    """
+    lags = "+".join(str(k) for k in p["lags"]) or "none"
+    junk = "+".join(str(jid) for jid in p["junk"]) or "none"
+    return (
+        f"{p['mode']} th={p['th']:g} tc={p['tc']:g} win={p['win']} hist={p['hist']}"
+        f" shrink={p['shrink']:g} dow={int(p['dow'])} moy={int(p['moy'])}"
+        f" lags={lags} junk={junk}"
+    )
+
+
+def propose(p, turn, seed) -> tuple[str, list[dict]]:
+    """The robot's idea for a turn, and the versions of it that it tries on practice.
+
+    Turn t of a run with seed s draws from a generator of its own, made from (s, t), so two
+    strategies on the same seed get the same draws on the same turn, whatever came before.
+    Half the ideas add a made-up input (loop_sim.py's junk), and the rest pick one of IDEAS:
+    a setting, tweaked by loop_sim.py's propose(), or a lag, added if the model lacks it and
+    taken away if it has it.
+
+    Parameters
+    ----------
+    p : dict
+        The model the turn starts from.
+    turn : int
+        The turn, from 1.
+    seed : int
+        The run's seed.
+
+    Returns
+    -------
+    tuple[str, list[dict]]
+        The idea, and up to 7 versions of the model with it.
+    """
+    rng = np.random.default_rng([seed, turn, ROBOT])
+    if rng.random() < NEW_INPUT_SHARE:
+        idea = "new input"
+    else:
+        # the window is a setting of the anchored model only
+        idea = str(rng.choice([i for i in IDEAS if not (i == "win" and p["mode"] == "absolute")]))
+    if idea.startswith("lag "):
+        k = int(idea.removeprefix("lag "))
+        return idea, [dict(p, lags=tuple(sorted(set(p["lags"]) ^ {k})))]
+    # the made-up inputs of turn t get ids 7t to 7t + 6: no other turn uses them
+    return idea, S.propose(p, idea, rng, itertools.count(7 * turn))
+
+
+@dataclass
+class Layout:
+    """The run's days and periods, under its one as-of date."""
+
+    days: pd.DatetimeIndex
+    periods: dict[str, list[pd.Period]]  # "training", "practice", "val", "holdout"
+
+
+def layout(months, as_of=AS_OF) -> Layout:
+    """Lay out a run's days: training, practice, validation and holdout, ending at the as-of date.
+
+    Parameters
+    ----------
+    months : dict[str, int]
+        The lengths, in months: "training_months", "practice_months", "validation_months"
+        and "holdout_months".
+    as_of : pd.Period
+        The as-of date.
+
+    Returns
+    -------
+    Layout
+        The days, from the first training month to the as-of date, and the periods, as the
+        judge's periods() counts them back from the as-of date.
+
+    Raises
+    ------
+    ValueError
+        If the days would start before ORIGIN.
+    """
+    first = as_of - sum(months.values()) + 1
+    days = pd.date_range(first.start_time, as_of.end_time.normalize(), freq="D")
+    if days[0] < pd.Timestamp(ORIGIN):
+        raise ValueError(f"The periods would start in {first}, before {ORIGIN}: make them shorter.")
+    stored = [str(month) for month in pd.period_range(first, as_of, freq="M")]
+    found = judge.periods(
+        str(as_of),
+        stored,
+        holdout_months=months["holdout_months"],
+        validation_months=months["validation_months"],
+        practice_months=months["practice_months"],
+    )
+    return Layout(days, {name: [pd.Period(m, "M") for m in found[name]] for name in found})
+
+
+def make_bank(bank, towns, days) -> list[S.Town]:
+    """Draw a bank's parallel towns over a run's days.
+
+    Parameters
+    ----------
+    bank : str
+        "development" or "verification" (BANKS).
+    towns : int
+        How many.
+    days : pd.DatetimeIndex
+        The run's days.
+
+    Returns
+    -------
+    list[S.Town]
+        The towns, drawn from ORIGIN on, so a town's weather on a day is the same whatever
+        the period lengths.
+    """
+    first, later = BANKS[bank]
+    return [S.Town(first + u, later + u, days=days, began=ORIGIN) for u in range(towns)]
+
+
+class TownLab:
+    """The research town a run is scored on, the robot, and the parallel towns that give the truth.
+
+    Every score and every truth is worked out once per model and remembered. `evaluations`
+    counts the scores the strategy asks for; `computations` counts those worked out, so
+    after the remembering.
+    """
+
+    def __init__(self, seed, bank_towns, layout) -> None:
+        self.seed, self.bank, self.layout = seed, bank_towns, layout
+        self.town = S.Town(RESEARCH_TOWN + seed, days=layout.days, began=ORIGIN)
+        self.scores, self.truths = {}, {}
+        self.evaluations = self.computations = 0
+        self.truth_seconds = 0.0
+        val, holdout = layout.periods["val"], layout.periods["holdout"]
+        self.truth_months = val + holdout
+        self.val_days = len(S.month_days(self.town, val))
+
+    def name(self, p) -> str:
+        """The model's ID (model_id())."""
+        return model_id(p)
+
+    def propose(self, parent, turn) -> tuple[str, list[dict]]:
+        """The robot's idea and versions for the turn (propose())."""
+        return propose(parent, turn, self.seed)
+
+    def score(self, p, period) -> np.ndarray:
+        """A model's daily errors on a period of the research town, counted as a model evaluation."""
+        self.evaluations += 1
+        key = (model_id(p), period)
+        if key not in self.scores:
+            self.computations += 1
+            self.scores[key] = S.errors(p, self.town, self.layout.periods[period])
+        return self.scores[key]
+
+    def peek(self, p, period) -> np.ndarray:
+        """The same daily errors for a measurement, not the strategy: neither counted nor remembered."""
+        key = (model_id(p), period)
+        if key in self.scores:
+            return self.scores[key]
+        return S.errors(p, self.town, self.layout.periods[period])
+
+    def truth(self, p) -> Truth:
+        """A model's true MAEs in the parallel towns, on the validation and holdout months."""
+        key = model_id(p)
+        if key not in self.truths:
+            began = time.perf_counter()
+            digest = hashlib.sha256()
+            maes = {period: [] for period in PERIODS}
+            for town in self.bank:
+                guessed = S.predictions(p, town, self.truth_months)
+                digest.update(guessed.tobytes())
+                misses = np.abs(town.y[S.month_days(town, self.truth_months)] - guessed)
+                maes["val"].append(misses[: self.val_days].mean())
+                maes["holdout"].append(misses[self.val_days :].mean())
+                maes["both"].append(misses.mean())
+            self.truths[key] = Truth(
+                {period: np.array(values) for period, values in maes.items()}, digest.hexdigest()
+            )
+            self.truth_seconds += time.perf_counter() - began
+        return self.truths[key]
+
+    def end_turn(self, models) -> None:
+        """Forget the made-up inputs no model still in play has: they take room in every town."""
+        live = {jid for p in models for jid in p["junk"]}
+        for key in [key for key in S.JUNK if key[0] not in live]:
+            del S.JUNK[key]
+
+
+# ---------------- a batch: runs spread over the machine's cores ----------------
+
+BANK_TOWNS = []  # the parallel towns of the process's batch, drawn once per process
+
+
+def draw_bank(bank, towns, months) -> None:
+    """Draw the batch's parallel towns once, for every run the process makes."""
+    BANK_TOWNS[:] = make_bank(bank, towns, layout(months).days)
+
+
+def run_one(job) -> tuple[dict, Result, float, float]:
+    """Make one run of a batch.
+
+    Parameters
+    ----------
+    job : dict
+        "strategy", "start", "seed", "months" (the lengths), and the Rules' fields.
+
+    Returns
+    -------
+    tuple[dict, Result, float, float]
+        The run's key (strategy, start, seed), its rows, its seconds, and its seconds spent
+        measuring the truth.
+    """
+    began = time.perf_counter()
+    S.JUNK.clear()
+    lab = TownLab(job["seed"], BANK_TOWNS, layout(job["months"]))
+    rules = Rules(**{name: job[name] for name in Rules.__dataclass_fields__})
+    result = simulate(job["strategy"], STARTS[job["start"]], lab, rules)
+    key = {"strategy": job["strategy"], "start": job["start"], "seed": job["seed"]}
+    return key, result, time.perf_counter() - began, lab.truth_seconds
+
+
+def git_state() -> dict:
+    """The commit the batch ran from, and whether the worktree had changes not committed."""
+    commit = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True
+    ).stdout.strip()
+    status = subprocess.run(
+        ["git", "status", "--porcelain"], cwd=ROOT, capture_output=True, text=True
+    ).stdout
+    return {"commit": commit, "dirty": bool(status.strip())}
+
+
+def need_empty(out) -> None:
+    """Stop if the folder already holds a batch's results, writing nothing."""
+    held = [name for name in RESULTS if (out / name).exists()]
+    if held:
+        sys.exit(f"{out} already holds results ({', '.join(held)}): name another folder.")
+
+
+def run_batch(asked) -> None:
+    """Make every run of a batch, one process per core, and write the results."""
+    out = Path(asked.out)
+    need_empty(out)
+    months = {
+        "training_months": asked.training_months,
+        "practice_months": asked.practice_months,
+        "validation_months": asked.validation_months,
+        "holdout_months": asked.holdout_months,
+    }
+    found = layout(months)  # stops here if the periods do not fit
+    rules = {
+        "turns": asked.turns,
+        "confirm_every": asked.confirm_every,
+        "checkpoint_every": asked.checkpoint_every,
+        "challenge_pct": asked.challenge_pct,
+        "validation_months": asked.validation_months,
+    }
+    seeds = list(range(asked.first_seed, asked.first_seed + asked.seeds))
+    jobs = [
+        {"strategy": strategy, "start": start, "seed": seed, "months": months, **rules}
+        for strategy in asked.strategies
+        for start in asked.starts
+        for seed in seeds
+    ]
+    first, later = BANKS[asked.bank]
+    config = {
+        "strategies": asked.strategies,
+        "starts": {name: model_id(STARTS[name]) for name in asked.starts},
+        "seeds": seeds,
+        "research_town_seeds": [RESEARCH_TOWN + seed for seed in seeds],
+        "robot": f"turn t of seed s draws from numpy's default_rng([s, t, {ROBOT}])",
+        **rules,
+        "towns": asked.towns,
+        "bank": {
+            "name": asked.bank,
+            "seeds": [first + u for u in range(asked.towns)],
+            "later_seeds": [later + u for u in range(asked.towns)],
+        },
+        "as_of": str(AS_OF),
+        "origin": ORIGIN,
+        **months,
+        "periods": {name: [str(m[0]), str(m[-1])] for name, m in found.periods.items()},
+        "truth_months": "the validation and holdout months together; each also alone",
+        "generalization_gap": "practice MAE change on the research town minus the true MAE"
+        " change on the validation and holdout months together",
+        "git": git_state(),
+    }
+
+    began = time.perf_counter()
+    if asked.processes == 1:
+        draw_bank(asked.bank, asked.towns, months)
+        done = [run_one(job) for job in jobs]
+    else:
+        context = multiprocessing.get_context("spawn")
+        with context.Pool(
+            asked.processes, initializer=draw_bank, initargs=(asked.bank, asked.towns, months)
+        ) as pool:
+            done = pool.map(run_one, jobs, chunksize=1)
+    seconds = time.perf_counter() - began
+
+    tables = {"turns": [], "checkpoints": [], "confirmations": []}
+    runtime = []
+    for key, result, run_seconds, truth_seconds in done:
+        for name in tables:
+            tables[name] += [key | row for row in getattr(result, name)]
+        last = result.checkpoints[-1]
+        runtime.append(
+            key
+            | {
+                "seconds": round(run_seconds, 2),
+                "truth_seconds": round(truth_seconds, 2),
+                "model_evaluations": last["model_evaluations"],
+                "actual_computations": last["actual_computations"],
+            }
+        )
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "config.json").write_text(json.dumps(config, indent=2) + "\n")
+    for name, rows in tables.items():
+        pd.DataFrame(rows).to_csv(out / f"{name}.csv", index=False)
+    runtime.append({"strategy": "batch", "seconds": round(seconds, 2)})  # every run, start to end
+    whole = ["seed", "model_evaluations", "actual_computations"]
+    pd.DataFrame(runtime).astype(dict.fromkeys(whole, "Int64")).to_csv(
+        out / "runtime.csv", index=False
+    )
+    summarize(pd.DataFrame(tables["checkpoints"]), seconds, out)
+
+
+def summarize(checkpoints, seconds, out) -> None:
+    """Print each strategy's counts at the last turn, averaged over seeds."""
+    last = checkpoints[checkpoints.turn == checkpoints.turn.max()]
+    columns = [
+        f"{stage}_{kind.replace(' ', '_')}"
+        for stage in ("gate", "confirmation")
+        for kind in COUNTED
+    ]
+    columns += ["tries", "champion_mae_both", "model_evaluations", "actual_computations"]
+    print(last.groupby(["start", "strategy"])[columns].mean().round(3).T.to_string())
+    print(f"\nWrote {out}/ in {seconds:.1f} s.")
+
+
+def measure_lags(asked) -> None:
+    """Print the true effect of each lag: added alone to TODAY and to BEST, and added to lag 1.
+
+    Each row compares a model with the same model plus one more lag, on the validation and
+    holdout months together, in the bank's parallel towns.
+    """
+    months = {
+        "training_months": TRAINING_MONTHS,
+        **settings.lengths(settings.read(TASK)),
+    }
+    found = layout(months)
+    lab = TownLab(0, make_bank(asked.bank, asked.towns, found.days), found)
+    print(
+        f"{asked.towns} towns of the {asked.bank} bank; the validation and holdout months together"
+    )
+    steps = [((), 1), ((), 2), ((), 3), ((1,), 2), ((1,), 3), ((1, 2), 3)]
+    for name, start in [("TODAY", TODAY), ("BEST", dict(S.BEST, lags=()))]:
+        for before, k in steps:
+            old = dict(start, lags=before)
+            row = compared(lab, old, dict(start, lags=(*before, k)))
+            had = f" with lags {'+'.join(map(str, before))}" if before else ""
+            print(
+                f"{name}{had}, adding lag {k}: {row['true_change_both']:+.4f}"
+                f"  SE {row['se_both']:.4f}  {row['true_verdict']}"
+            )
+
+
+def arguments() -> argparse.Namespace:
+    """Read the command line."""
+    lengths = settings.lengths(settings.read(TASK))
+    task = settings.read(TASK)
+    parser = argparse.ArgumentParser(
+        description="Simulate the research loop over thousands of turns."
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+    run = commands.add_parser("run", help="make a batch of runs and write its results")
+    run.add_argument(
+        "--out", required=True, help="the folder for the results; it must not hold any"
+    )
+    run.add_argument("--strategies", nargs="+", choices=STRATEGIES, default=STRATEGIES)
+    run.add_argument("--starts", nargs="+", choices=list(STARTS), default=list(STARTS))
+    run.add_argument("--seeds", type=int, default=2, help="how many seeds (default 2)")
+    run.add_argument("--first-seed", type=int, default=0, help="the first seed (default 0)")
+    run.add_argument("--turns", type=int, default=100, help="turns per run (default 100)")
+    run.add_argument("--towns", type=int, default=100, help="parallel towns (default 100)")
+    run.add_argument("--bank", choices=list(BANKS), default="development")
+    run.add_argument(
+        "--confirm-every",
+        type=int,
+        default=50,
+        help="turns between confirmations; 0 = never (default 50)",
+    )
+    run.add_argument(
+        "--checkpoint-every", type=int, default=50, help="turns between checkpoints (default 50)"
+    )
+    run.add_argument(
+        "--challenge-pct",
+        type=float,
+        default=task["challenge_pct"],
+        help=f"the practice gate, in %% (default the town's, {task['challenge_pct']})",
+    )
+    for name, default in [("training_months", TRAINING_MONTHS), *lengths.items()]:
+        run.add_argument(
+            f"--{name.replace('_', '-')}", type=int, default=default, help=f"(default {default})"
+        )
+    run.add_argument(
+        "--processes",
+        type=int,
+        default=multiprocessing.cpu_count(),
+        help="runs at once (default: one per core)",
+    )
+    lags = commands.add_parser("lags", help="measure the true effect of each lag")
+    lags.add_argument("--towns", type=int, default=100)
+    lags.add_argument("--bank", choices=list(BANKS), default="development")
+    asked = parser.parse_args()
+    if asked.command == "run" and (asked.towns < 2 or asked.turns < 1 or asked.seeds < 1):
+        parser.error("--towns must be at least 2, and --turns and --seeds at least 1")
+    return asked
+
+
+if __name__ == "__main__":
+    asked = arguments()
+    if asked.command == "run":
+        run_batch(asked)
+    else:
+        measure_lags(asked)

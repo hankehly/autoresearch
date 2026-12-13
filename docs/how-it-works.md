@@ -18,7 +18,7 @@ cited by number are in `docs/findings.md`.
   | `agent/ledger.tsv` | The agent's copy of the ledger | The loop, each turn |
   | `state/` | The as-of date, the full ledger, the period lengths it was started under, the history | The loop only |
   | `data/store/` | The data store, not in git | The loop, the judge and the task's scripts, through `store.py` |
-  | `scripts/` | The task's own programs. The town's: the data maker, the ingest script, the answer key and the two simulations | A person or a test, which runs them from the repo root. The framework imports none of them |
+  | `scripts/` | The task's own programs. The town's: the data maker, the ingest script, the answer key and the three simulations | A person or a test, which runs them from the repo root. The framework imports none of them |
 
   The top-level `agent/` holds what is the same for every task: `practice.py` and
   `rules.md`. In `loop.py`, `Task` names each of these paths, and every function that works
@@ -440,3 +440,184 @@ cited by number are in `docs/findings.md`.
   and `bar()`, and `ledger.faded_count()`, the function `ledger.try_count()` itself uses.
 - `tasks/town/scripts/bundle_sim.py` tests whether small changes add up (finding 6):
   `uv run tasks/town/scripts/bundle_sim.py`, about 30 seconds.
+- `tasks/town/scripts/research_sim.py` simulates the research loop as it is today, and as
+  it was before #60, over thousands of turns, and checks every decision against the truth
+  (issue #70). It is described in the next section.
+
+## The research simulator
+
+`loop_sim.py` asks what the loop before #60 kept. `research_sim.py` asks the same of the
+loop with a challenger: how often the practice gate and each confirmation get it right, how
+much a run's practice numbers overstate what it truly gained, and what that costs. It
+chooses no settings: it runs the settings it is given, and writes what happened. Comparing
+strategies, thresholds, schedules and period lengths is #71's and #74's work.
+
+    uv run tasks/town/scripts/research_sim.py run --out FOLDER [options]   # a batch of runs
+    uv run tasks/town/scripts/research_sim.py lags                         # the lags' true effects
+
+`run --help` lists the options. Every one has a default, and the period lengths and
+`challenge_pct` default to the town's `task.toml`.
+
+### What one run does
+
+A run is one strategy, from one starting model, with one seed, under one as-of date
+(2025-12). Nothing in it stops advances from being added later: a try is recorded as the
+months the as-of date has moved since it, and the try count comes from
+`ledger.faded_count()`.
+
+| Strategy | Each turn starts from | The candidate goes on when its practice win share against that model reaches `challenge_pct` (90%) and... | A try is |
+|---|---|---|---|
+| `accumulation` (today's loop) | The challenger | ...it becomes the challenger. Every `--confirm-every` turns (50; 0 = never), the challenger is confirmed against the champion | A confirmation that is not refused |
+| `pre-60` (the loop before #60) | The champion | ...it is judged on validation at once. Kept, it becomes the champion | Each judgement that is not refused |
+
+Each turn the robot has one idea and tries up to 7 versions of it. The version with the
+lowest practice MAE is the candidate. A candidate whose settings are the model the turn
+started from is `no change` and passes no gate.
+
+| Refused, using no try, when... | Strategy | Production's rule |
+|---|---|---|
+| The challenger is the champion | `accumulation` | `need_confirmable()` |
+| This challenger was already confirmed against this champion | `accumulation` | `need_new_pair()` |
+| This candidate was already judged under this as-of date | `pre-60` | The old brief's rule 2. The agent obeyed it; the framework never enforced it, so this simulates an agent that obeys |
+
+A confirmation is judged as production's: the judge's `win_share()` on the research town's
+validation period against `bar()` of the try count, this try included. Kept, the challenger
+becomes the champion; thrown away, the challenger stays. The pre-60 strategy adds none of
+the new design's safeguards.
+
+### The truth
+
+The research town is the one a run is scored on. The truth comes from a bank of parallel
+towns: the same recipe, with fresh weather and noise. Every town is drawn from 2016-01-01,
+and its days are cut to the run's periods. So a town's weather on a given day does not
+depend on the period lengths.
+
+- **True MAE**: a model's MAE averaged over the parallel towns, on the same months in each:
+  the validation months, the holdout months, and both together.
+- Every turn's candidate is measured against the model the turn compared it with, accepted
+  or not. The other versions are not measured. Every confirmation is measured the same way.
+- **Paired change**: the town-by-town differences in true MAE (new minus old), averaged.
+  Its standard error is their standard deviation divided by the square root of the number
+  of towns. Pairing on the same towns removes most of the weather they share.
+
+| True verdict | When the paired change on validation and holdout together is... |
+|---|---|
+| Equivalent | Of two models with the same prediction on every day in every parallel town. This is observed equivalence: two models equivalent in this bank may differ in another town |
+| Truly better | Below -2 standard errors |
+| Truly worse | Above +2 standard errors |
+| Too close to call | Between the two |
+
+The 2 is a rule of thumb, not a proof. With 100 towns, a change of 0.002 MWh is usually too
+close to call.
+
+| True verdict | Accepted | Rejected |
+|---|---|---|
+| Truly better | True positive | False negative |
+| Truly worse | False positive | True negative |
+| Equivalent | False positive | True negative |
+| Too close to call | Reported on its own | Reported on its own |
+
+At the practice gate, accepted means the candidate passed the gate, and the outcomes are
+the exploratory false positive and false negative (`GLOSSARY.md`). At a confirmation,
+accepted means kept. Equivalent is also counted on its own, beside the four outcomes.
+
+The **generalization gap** is a candidate's practice MAE change on the research town minus
+its true MAE change on validation and holdout together, against the same model. Below zero,
+practice overstated the gain. It is recorded for every candidate, and at checkpoints for
+the challenger against the champion.
+
+### Seeds and banks
+
+| What | Drawn from |
+|---|---|
+| The research town of seed s | Generator 3000 + s |
+| The robot's turn t, seed s | `numpy.random.default_rng([s, t, 1])` |
+| Its made-up inputs on turn t | Ids 7t to 7t + 6 (loop_sim.py's `junk()`) |
+| Parallel town u, development bank (the default) | Generator 1000 + u |
+| Parallel town u, verification bank (`--bank verification`) | Generator 5000 + u |
+| The bootstrap resamples | The judge's `re_deals()`, unchanged: seed 0 |
+
+So two strategies on the same seed see the same research town and the same robot draws on
+the same turn, whatever happened before. Every comparison of one period length meets the
+same 10,000 resamples, as in production: a run never draws its own.
+
+The development bank is for building and choosing. The verification bank is for checking a
+choice once. **Once verification results have been seen, choosing a policy again needs a
+fresh verification bank**, with new seeds: reusing it would fit the choice to it.
+
+### The robot, and how it differs from the agent
+
+The robot is loop_sim.py's: half its ideas add a made-up input that is pure noise in this
+town (an events calendar or a humidity-like series). The other half pick one of the model's
+settings, or one of three lags, each as often as any other:
+
+- the settings: the model's form (anchored to last week, or absolute), the heating and
+  cooling thresholds, the window, the history, the shrinkage, the weekday and month effects;
+- lag 1, 2 or 3: the heating and cooling degrees of the temperature forecast 1, 2 or 3 days
+  back. The robot adds the lag, or takes it away if the model has it. A forecast that far
+  back was known when the day was predicted.
+
+It is not the agent. It reads no ledger, writes no lessons, never plans, and never builds
+on what it learned. Its search space is these settings and nothing else: it cannot find an
+idea outside them, and it never tries two changes at once. It does try one idea in 7
+versions and pick the best on practice, as the agent did on turn 3. So it measures the
+loop's statistics, not the agent's judgement.
+
+The true effects of the lags, from `research_sim.py lags` on 2026-12-13 (100 towns of the
+development bank, default periods: 24 months of training, then 12, 12 and 6). The change is
+the true MAE change on validation and holdout together, in MWh:
+
+| Model | Adding | Change | Standard error | Verdict |
+|---|---|---|---|---|
+| TODAY | lag 1 | -0.0266 | 0.0023 | Truly better |
+| TODAY | lag 2 | -0.0040 | 0.0012 | Truly better |
+| TODAY | lag 3 | +0.0016 | 0.0007 | Truly worse |
+| TODAY with lag 1 | lag 2 | +0.0028 | 0.0006 | Truly worse |
+| TODAY with lag 1 | lag 3 | +0.0020 | 0.0006 | Truly worse |
+| BEST | lag 1 | -0.0513 | 0.0028 | Truly better |
+| BEST | lag 2 | -0.0263 | 0.0020 | Truly better |
+| BEST | lag 3 | -0.0180 | 0.0020 | Truly better |
+| BEST with lag 1 | lag 2 | +0.0000 | 0.0008 | Too close to call |
+| BEST with lag 1 | lag 3 | +0.0003 | 0.0009 | Too close to call |
+| BEST with lags 1 and 2 | lag 3 | +0.0020 | 0.0007 | Truly worse |
+
+So yesterday's forecast carries nearly all the gain. The raw lagged forecast, as a
+straight-line input, was truly worse in the grilling of #70, so the robot does not use that
+form. The two starting models are:
+
+| `--starts` | Model | What is left to find |
+|---|---|---|
+| `today` | Turn 2's model (loop_sim.py's TODAY) | A lot: improvement-rich |
+| `best-lags` | loop_sim.py's BEST, plus lag 1 | Little: improvement-scarce. Not exhausted, because two settings changed together may still help |
+
+### Checkpoints and cost
+
+A checkpoint is taken every `--checkpoint-every` turns (50), and after turns 0, 100, 1,000
+and 5,000 and the last, where the run has them. It records the champion's and the
+challenger's true MAEs with their standard errors, the challenger's paired change against
+the champion, the practice change and the generalization gap, and the counts so far.
+
+| Cost | What it counts |
+|---|---|
+| Model evaluations | A model scored on the research town's practice or validation period, each time the strategy asks: a turn's versions and its starting model (8 for 7 versions), and 2 for each judgement |
+| Actual computations | The same, after remembering: each model and period is scored once per run |
+| Runtime | Seconds, the truth included. The truth is never counted as a model evaluation |
+
+### What a batch writes
+
+A batch is every strategy × starting model × seed asked for, one process per core. Its
+`--out` folder must hold no results yet: the batch stops, writing nothing, if it does. A
+model's ID is its settings written out (for example `anchored th=18 tc=18 win=7 hist=99
+shrink=1 dow=1 moy=0 lags=1 junk=none`), so the same model always has the same ID, and a
+lineage can be followed from `parent` to `candidate`. Nothing is written into a task's
+`state/`.
+
+| File | One row per | Columns |
+|---|---|---|
+| `config.json` | The batch | Every setting, the seeds, the research towns' and the bank's generators, the strategies, the starting models' IDs, the periods, the git commit and whether the worktree had changes |
+| `turns.csv` | Turn | strategy, start, seed, turn, idea, versions, parent (the model the turn started from), candidate, practice_win_pct, gate (`new challenger`, `to the judge`, `dropped on practice` or `no change`), challenger and champion (after the turn; challenger is empty in pre-60), practice_change, true_change and se for val, holdout and both, true_verdict, outcome (the gate's), generalization_gap |
+| `confirmations.csv` | Confirmation (pre-60: judgement) | strategy, start, seed, turn, challenger (pre-60: the candidate), champion, status (`started` or `skipped`), refusal, try_number (the number judged as), bar_pct, win_pct, verdict (`KEPT` or `thrown away`), true_change and se for val, holdout and both, true_verdict, true_outcome. The true columns are empty when it was skipped |
+| `checkpoints.csv` | Checkpoint | strategy, start, seed, turn, champion, challenger, their true MAEs and standard errors for val, holdout and both, true_change and se for each, true_verdict, practice_change, generalization_gap, the counts of each outcome at the gate and at confirmations (true_positive, false_negative, false_positive, true_negative, too_close_to_call, equivalent), tries, model_evaluations, actual_computations. The last turn's row holds the run's counts |
+| `runtime.csv` | Run, and one for the batch | seconds, truth_seconds, model_evaluations, actual_computations. The one file that differs between two runs of the same command |
+
+Two runs of the same command write the same four other files, byte for byte.
