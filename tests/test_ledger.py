@@ -35,7 +35,7 @@ def cells(row, *names) -> list[str]:
 # --- The verdicts, and what each one means ----------------------------------------------
 
 
-def test_there_are_nine_verdicts():
+def test_there_are_ten_verdicts():
     assert list(ledger.VERDICTS) == [
         "start",
         "KEPT",
@@ -46,14 +46,39 @@ def test_there_are_nine_verdicts():
         "crashed",
         "invalid reply",
         "advanced",
+        "started",
     ]
 
 
-def test_only_kept_and_thrown_away_count_as_a_try():
-    assert [verdict for verdict, means in ledger.VERDICTS.items() if means["try"]] == [
-        "KEPT",
-        "thrown away",
-    ]
+# --- What counts as a try (issue #62) ------------------------------------------------------
+# The table in issue #62: a confirmation's `started` row is its one try. Its outcome row is
+# not, and neither is any exploration, start or advance row. A row written before the event
+# column counts as it always has: KEPT and thrown away.
+
+
+@pytest.mark.parametrize(
+    "event, verdict, counts",
+    [
+        ("confirm", "started", True),
+        ("confirm", "KEPT", False),
+        ("confirm", "thrown away", False),
+        ("confirm", "crashed", False),
+        ("explore", "new challenger", False),
+        ("explore", "dropped on practice", False),
+        ("explore", "crashed", False),
+        ("explore", "KEPT", False),  # as run wrote it between issues #58 and #60
+        ("explore", "thrown away", False),
+        ("start", "start", False),
+        ("advance", "advanced", False),
+        ("-", "KEPT", True),
+        ("-", "thrown away", True),
+        ("-", "start", False),
+        ("-", "dropped on practice", False),
+        ("-", "crashed", False),
+    ],
+)
+def test_a_row_is_a_try_by_its_event_and_its_verdict(event, verdict, counts):
+    assert ledger.is_try(row(1, verdict, event=event)) is counts
 
 
 def test_only_start_and_kept_make_a_champion():
@@ -141,6 +166,33 @@ def test_each_try_fades_from_the_as_of_date_in_its_own_row():
         row(2, "thrown away", as_of="2026-03"),  # 3 months before: counts 9/12
     ]
     assert ledger.try_count(rows, "2026-06", 12) == 6 / 12 + 9 / 12
+
+
+# The same eight tries, made by confirmations: each a `started` row and its outcome row.
+EIGHT_CONFIRMATIONS = [row(0, "start", event="start")] + [
+    row(turn, verdict, event="confirm", against="0", confirmation=number)
+    for number, turn in enumerate([1, 3, 4, 6, 7, 9, 11, 12], 1)
+    for verdict in ("started", "KEPT" if turn in (1, 7) else "thrown away")
+]
+
+
+@pytest.mark.parametrize(
+    "as_of, try_count",
+    [("2025-12", "8.00"), ("2026-01", "7.33"), ("2026-06", "4.00"), ("2026-12", "0.00")],
+)
+def test_eight_confirmations_count_and_fade_as_eight_old_tries_do(as_of, try_count):
+    assert f"{ledger.try_count(EIGHT_CONFIRMATIONS, as_of, 12):.2f}" == try_count
+
+
+def test_a_confirmation_cut_short_after_its_started_row_still_counts_one_try():
+    rows = [row(0, "start", event="start"), row(1, "started", event="confirm", confirmation=1)]
+    assert ledger.try_count(rows, "2025-12", 12) == 1
+
+
+def test_old_tries_and_confirmations_count_together():
+    rows = [*EIGHT_TRIES, row(13, "started", event="confirm", confirmation=1)]
+    rows += [row(13, "thrown away", event="confirm", confirmation=1)]
+    assert ledger.try_count(rows, "2025-12", 12) == 9
 
 
 def test_with_a_24_month_validation_period_a_try_fades_half_as_fast():
@@ -231,6 +283,55 @@ def test_the_champion_is_the_last_kept_idea_and_stays_through_an_advance():
 def test_champions_lists_the_baseline_and_every_kept_idea_oldest_first():
     rows = [*FIVE_ROWS, row(4, "KEPT", as_of="2026-06")]
     assert [champion["turn"] for champion in ledger.champions(rows)] == ["0", "1", "4"]
+
+
+def test_a_confirmation_that_keeps_the_challenger_makes_it_the_champion_as_an_old_kept_row_did():
+    rows = [
+        *[{**r, "event": "-"} for r in FIVE_ROWS],  # turn 1 kept by an old turn
+        row(4, "new challenger", as_of="2026-06", event="explore", against="1"),
+        row(4, "started", as_of="2026-06", event="confirm", against="1", confirmation=1),
+    ]
+    assert ledger.champion(rows)["turn"] == "1"  # started keeps nothing
+    rows += [row(4, "KEPT", as_of="2026-06", event="confirm", against="1", confirmation=1)]
+    assert ledger.champion(rows)["turn"] == "4"
+    assert [champion["turn"] for champion in ledger.champions(rows)] == ["0", "1", "4"]
+    assert ledger.challenger(rows)["turn"] == "4"  # the challenger stays as it is
+
+
+def test_a_confirmation_thrown_away_or_crashed_changes_neither_model():
+    for outcome in ("thrown away", "crashed"):
+        rows = [*EXPLORED, row(3, "started", event="confirm", against="0", confirmation=1)]
+        rows += [row(3, outcome, event="confirm", against="0", confirmation=1)]
+        assert ledger.champion(rows)["turn"] == "0"
+        assert ledger.challenger(rows)["turn"] == "3"
+
+
+def test_the_first_confirmation_is_number_1():
+    assert ledger.next_confirmation(EXPLORED) == 1
+
+
+def test_confirmation_numbers_follow_the_highest_and_a_lone_started_row_uses_one_up():
+    rows = [*EXPLORED, row(3, "started", event="confirm", confirmation=1)]  # cut short
+    assert ledger.next_confirmation(rows) == 2
+    rows += [row(3, "started", event="confirm", confirmation=2)]
+    rows += [row(3, "thrown away", event="confirm", confirmation=2)]
+    assert ledger.next_confirmation(rows) == 3
+
+
+def test_a_confirmation_reuses_its_challengers_turn_number_so_the_next_turn_is_unchanged():
+    rows = [*EXPLORED, row(3, "started", as_of="2026-06", event="confirm", confirmation=1)]
+    assert ledger.last_turn(rows) == ledger.last_turn(EXPLORED) == 4
+
+
+def test_started_lists_the_confirmations_started_under_one_as_of_date():
+    rows = [
+        *EXPLORED,
+        row(3, "started", as_of="2025-12", event="confirm", against="0", confirmation=1),
+        row(3, "thrown away", as_of="2025-12", event="confirm", against="0", confirmation=1),
+        row(3, "started", as_of="2026-06", event="confirm", against="0", confirmation=2),
+    ]
+    assert [r["confirmation"] for r in ledger.started(rows, "2026-06")] == ["2"]
+    assert [r["confirmation"] for r in ledger.started(rows, "2025-12")] == ["1"]
 
 
 def test_the_newest_turn_skips_an_advances_row_which_has_no_number():
@@ -664,3 +765,61 @@ def test_the_agents_copy_has_one_row_per_ledger_row_with_practice_numbers_and_th
 
 def test_the_agents_copy_ends_with_a_new_line():
     assert ledger.agent_copy(FIVE_ROWS, challenge_pct=90, unit="MWh").endswith("\n")
+
+
+# --- The agent's copy of a confirmation's rows (issue #62) ----------------------------------
+
+CONFIRMED = [
+    *EXPLORED,
+    row(
+        3,
+        "started",
+        as_of="2026-06",
+        event="confirm",
+        against="0",
+        confirmation="1",
+        idea="confirmation 1: the challenger (turn 3) against the champion (turn 0)",
+    ),
+    row(
+        3,
+        "KEPT",
+        as_of="2026-06",
+        event="confirm",
+        against="0",
+        confirmation="1",
+        idea="confirmation 1: the challenger (turn 3) against the champion (turn 0)",
+        val_mae="2.811",
+        win_pct="99.87",
+        bar_pct="95.0",
+        margin="0.123",
+    ),
+]
+CONFIRMED_COPY = ledger.agent_copy(CONFIRMED, challenge_pct=90, unit="GW").splitlines()
+
+
+def test_the_agents_copy_shows_a_confirmations_two_rows_with_their_verdicts():
+    assert [line.split("\t") for line in CONFIRMED_COPY[-2:]] == [
+        [
+            "3",
+            "confirm",
+            "2026-06",
+            "confirmation 1: the challenger (turn 3) against the champion (turn 0)",
+            "0",
+            "-",
+            "-",
+            "-",
+            verdict,
+            "-",
+        ]
+        for verdict in ("started", "KEPT")
+    ]
+
+
+def test_the_agents_copy_holds_no_validation_number_from_a_confirmation():
+    copy = "\n".join(CONFIRMED_COPY)
+    assert [number for number in ("2.811", "99.87", "95.0", "0.123") if number in copy] == []
+
+
+def test_after_a_kept_confirmation_the_agents_copy_still_gives_the_challengers_practice_mae():
+    # the confirmation's rows hold no practice MAE: the challenger's is in its own row
+    assert CONFIRMED_COPY[0] == "# Challenger: turn 3, practice MAE 2.88 GW"
