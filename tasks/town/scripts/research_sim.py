@@ -1116,7 +1116,10 @@ def arguments() -> argparse.Namespace:
         help="turns between confirmations; 0 = never (default 50)",
     )
     run.add_argument(
-        "--checkpoint-every", type=int, default=50, help="turns between checkpoints (default 50)"
+        "--checkpoint-every",
+        type=int,
+        default=50,
+        help="turns between checkpoints; 0 = only turns 0, 100, 1000, 5000 and the last (default 50)",
     )
     run.add_argument(
         "--challenge-pct",
@@ -1148,6 +1151,14 @@ def arguments() -> argparse.Namespace:
         and not 0 <= asked.first_seed <= asked.first_seed + asked.seeds <= 1000
     ):
         parser.error("the seeds must lie within 0 to 999 and --towns be at most 1000")
+    if asked.command == "run":
+        months = [asked.training_months, *(getattr(asked, name) for name in lengths)]
+        if min(months) < 1 or asked.processes < 1:
+            parser.error("each period length and --processes must be at least 1")
+        if asked.confirm_every < 0 or asked.checkpoint_every < 0:
+            parser.error("--confirm-every and --checkpoint-every must be at least 0")
+        if not 0 < asked.challenge_pct <= 100:  # also refuses nan
+            parser.error("--challenge-pct must be above 0 and at most 100")
     return asked
 
 
