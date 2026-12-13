@@ -28,6 +28,8 @@ The lessons are meant to carry over to real problems like these.
   `model.py`, the agent's ledger), `state/`, `data/` and `scripts/` (the town's:
   `make_data.py`, `ingest.py`, `answer_key.py` and the two simulations). The top-level
   `agent/` holds what every task shares: `practice.py` and `rules.md`.
+- The town is for development: reset it freely and commit none of its runs. What a run
+  teaches goes to `docs/findings.md`. Its first run is in git at commit `addd403`.
 - `tasks/tepco` is the second task: each day's peak electricity demand in the Tokyo area,
   from published files. It has its settings, brief, baseline, as-of date and data store, and
   two batches have been run on it (finding 10). On 2026-12-10 it was reset to its baseline
@@ -60,6 +62,8 @@ The lessons are meant to carry over to real problems like these.
   what each command measures.
 - Two ledgers (`ledger.py`), both in the task's folder: `state/ledger.tsv` is the full record.
   `agent/ledger.tsv` is the agent's copy, with no number from the validation period.
+  The loop reads no older format, not even in `reset`: every ledger written before
+  confirmations was reset on 2026-12-13.
 - The ledger is the record, so both model files must match the history files of the turns
   it names. A file edited by hand or lost stops `explore`, `confirm`, `advance` and `holdout` with the
   `cp` that puts it back (issue #61). A command cut short puts back the files it wrote.

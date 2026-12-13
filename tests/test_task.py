@@ -294,8 +294,9 @@ def test_the_top_level_agent_folder_holds_only_the_practice_script_and_the_loops
     assert tracked("agent") == ["practice.py", "rules.md"]
 
 
-def test_the_towns_agent_folder_holds_its_brief_its_champion_and_the_agents_ledger():
-    assert tracked("tasks/town/agent") == ["ledger.tsv", "model.py", "program.md"]
+def test_the_towns_agent_folder_holds_its_brief_and_its_champion():
+    # the town is for development: no run of it is kept, so it has no ledger in git
+    assert tracked("tasks/town/agent") == ["model.py", "program.md"]
 
 
 def test_the_towns_data_is_not_in_git():

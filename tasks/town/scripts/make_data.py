@@ -18,7 +18,7 @@ It rebuilds two folders in the task's folder from nothing (see store.py for the 
 
 We write the recipe ourselves, so we know the best score any model could get
 (answer_key.py, beside this file). The days 2023-01-01 to 2025-12-31 are the ones the
-town's ledger, its state/history/ and the findings in docs/findings.md describe, so they
+town's first run (in git at commit addd403) and the findings in docs/findings.md describe, so they
 must never change, whatever the settings: they come from their own random generator, in
 the same order of draws as always.
 tests/test_store.py checks them.

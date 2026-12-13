@@ -7,8 +7,8 @@ What is undecided or unproven. The findings cited by number are in `docs/finding
   running batches, here and on the real data, and try a longer validation period: the
   pretend future has the months, after an advance. Since issue #32 the loop prints and
   records each judged idea's margin of error, which is that measurement for one idea at its
-  own confidence level. The town's ledger has none yet: its 16 judged rows were written
-  before. Unproven: how many judged ideas it takes before the margins in a ledger say
+  own confidence level. The town's old run had none (its 16 judged rows were written
+  before), and the town was reset on 2026-12-13. Unproven: how many judged ideas it takes before the margins in a ledger say
   whether a validation period is long enough, since a margin read off one period is rough
   itself. On the TEPCO task the small ideas' margins ran 0.025 to 0.123 GW at confidence
   levels near 99.5%, 1.5% to 7.6% of the champion's MAE (finding 10).

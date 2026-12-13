@@ -315,9 +315,7 @@ def need_same_lengths(task) -> None:
     """Stop if a task's settings give other period lengths than its ledger was started under.
 
     Every row of one ledger is measured under the same periods: start() records the lengths
-    when it starts the ledger, and only reset() clears the record. A ledger started before
-    the loop kept this record gets one the first time it is checked: the lengths the settings
-    give then.
+    when it starts the ledger, and only reset() clears the record. It writes nothing.
 
     Parameters
     ----------
@@ -327,12 +325,18 @@ def need_same_lengths(task) -> None:
     Raises
     ------
     SystemExit
-        If the lengths differ, with one line that names reset.
+        If the lengths differ, or the record is missing beside a ledger, with one line that
+        names reset.
     """
     if not task.ledger.exists():
         return  # nothing to hold to: start() records the lengths with the ledger's first row
     if not task.lengths_file.exists():
-        record_lengths(task)  # a ledger from before the record existed
+        # start() always writes it: today's settings can't say what the ledger was started under
+        sys.exit(
+            f"{task.named}: {task.lengths_file.name} is missing, so the period lengths its"
+            " ledger was started under are not known. To start again:"
+            f" uv run loop.py reset --task {task.named}"
+        )
     started = json.loads(task.lengths_file.read_text())
     now = settings.lengths(task.settings)
     if started != now:
@@ -756,13 +760,9 @@ def need_in_step(task) -> None:
     the ledger names as the champion (the newest `start` or `KEPT` row), and the challenger's
     file that of the turn it names as the challenger (the newest `start`, `KEPT` or `new
     challenger` row). A file edited by hand, or lost, stops the command before it writes
-    anything, so no model is ever overwritten without a ledger row.
-
-    A ledger started before the challenger existed, such as the town's, names no challenger
-    but its champion: its missing challenger file is made as a copy of the champion, once
-    both files have passed. If the ledger names another challenger, a missing file means
-    the challenger was lost, and copying the champion would throw away what exploration
-    built: that is a mismatch like any other.
+    anything, so no model is ever overwritten without a ledger row. start() always writes
+    the challenger's file, so a missing one was lost, whatever turn the ledger names. It
+    writes nothing.
 
     Parameters
     ----------
@@ -780,9 +780,6 @@ def need_in_step(task) -> None:
     rows = ledger.read(task.ledger)
     champion, challenger = ledger.champion(rows)["turn"], ledger.challenger(rows)["turn"]
     need_model(task, task.champion, "champion", champion)
-    if not task.challenger.exists() and challenger == champion:
-        # the ledger names no challenger but the champion, which has just passed
-        ledger.replace_whole(task.challenger, task.champion.read_bytes())
     need_model(task, task.challenger, "challenger", challenger)
 
 
@@ -976,8 +973,7 @@ def turn_steps(task, t, agent, judge) -> None:
 def explore(task, turns, agent, judge) -> None:
     """Play exploration turns, carrying on from the task's ledger and its challenger.
 
-    With no ledger yet, the research starts from the baseline first (start()). A ledger from
-    before the challenger existed gets its challenger file from the champion. Before any
+    With no ledger yet, the research starts from the baseline first (start()). Before any
     turn, both model files must be the models the ledger names (need_in_step()). The next
     turn is numbered one more than the ledger's highest.
 
@@ -1121,20 +1117,14 @@ def need_confirmable(task) -> None:
             f"{task.named}: there is no ledger, so there is nothing to confirm. Nothing was done."
             f" To build a challenger first: uv run loop.py explore 5 --task {task.named}"
         )
+    need_in_step(task)
     rows = ledger.read(task.ledger)
-    champion = ledger.champion(rows)["turn"]
-    # the line issue #62 gives, word for word
-    nothing = f"The challenger is the champion (turn {champion}): nothing to confirm."
-    if ledger.challenger(rows)["turn"] == champion and not task.challenger.exists():
-        # a ledger that names no challenger but the champion, as the town's: need_in_step()
-        # would make challenger.py from the champion, a write. Check the champion alone
-        need_model(task, task.champion, "champion", champion)
-        sys.exit(nothing)
-    need_in_step(
-        task
-    )  # both files exist here, or the ledger names another challenger: it writes nothing
     if task.challenger.read_bytes() == task.champion.read_bytes():
-        sys.exit(nothing)
+        # the line issue #62 gives, word for word
+        sys.exit(
+            f"The challenger is the champion (turn {ledger.champion(rows)['turn']}):"
+            " nothing to confirm."
+        )
     need_new_pair(task, rows, read_as_of(task))
 
 
@@ -1258,7 +1248,7 @@ def advance(task, judge, to=None) -> None:
     if not task.ledger.exists():
         # as `explore` does: the baseline's row records the as-of date the research started under
         start(task, judge)
-    need_in_step(task)  # and a ledger from before the challenger gets its file
+    need_in_step(task)
     try:
         # the measuring writes nothing, so cut short here, there is nothing to put back
         found = periods(task, new, judge)
@@ -1412,11 +1402,10 @@ if __name__ == "__main__":
         build()
         sys.exit()
     task = Task(asked.task)
-    # reset puts the baseline into both files, and may change the lengths. confirm checks in
-    # an order of its own, below, so that a refusal writes nothing at all
-    if asked.command not in ("reset", "confirm"):
-        # first, so a refused command writes nothing: need_same_lengths() may record the
-        # lengths of an older ledger. explore(), advance() and holdout() check again themselves
+    # reset puts the baseline into both files, and may change the lengths
+    if asked.command != "reset":
+        # first, before anything is built: neither writes anything. explore(), confirm(),
+        # advance() and holdout() check the model files again themselves
         need_in_step(task)
         need_same_lengths(task)
     if asked.command == "explore":
@@ -1427,10 +1416,9 @@ if __name__ == "__main__":
         explore(task, asked.turns, run_agent, judge)
     elif asked.command == "confirm":
         store.need(task.store, task.settings["target"])
-        # refused, or Docker stopped, it says so in one line, writing nothing and building nothing
+        # refused, or Docker stopped, it says so in one line, building nothing
         need_confirmable(task)
         need_ready(task, judge)
-        need_same_lengths(task)  # last: on an older ledger it records the lengths, a write
         build(["model-sandbox"])  # the one image a comparison runs in, as the files describe it
         confirm(task, judge)  # which checks both again, then writes its started row
     elif asked.command == "advance":
