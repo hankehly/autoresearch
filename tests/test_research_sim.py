@@ -8,8 +8,8 @@ the practice gate, when a confirmation is due and when one is refused, the pre-#
 an idea already judged, what a keep and a throw-away do to the challenger and the champion,
 and the true verdict and outcome of each decision. This file checks each of them, then one
 whole research lifecycle run through the simulator's own engine with a stand-in lab of
-made-up arrays. No town is built and no simulation is run: the file takes about 15
-seconds, most of them in the judge's 10,000 bootstrap resamples, with Docker stopped.
+made-up arrays. No town is built and no simulation is run: the file takes about a
+second, with Docker stopped.
 """
 
 import numpy as np

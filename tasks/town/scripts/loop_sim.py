@@ -128,17 +128,12 @@ def make_town(seed, later_seed=None, days=DAYS, began=BEGAN) -> tuple[np.ndarray
         The days to give back, one after another: DAYS, or another run of them.
     began : str
         The first day drawn, as year-month-day: BEGAN, or an earlier day. The same seed
-        from another first day is another town.
+        from another first day is another town. It must be no later than days[0].
 
     Returns
     -------
     tuple[np.ndarray, np.ndarray]
         The temperature forecast (C) and the load (MWh) of each day in `days`.
-
-    Raises
-    ------
-    ValueError
-        If `days` starts before `began`.
     """
     # the same two runs of days as make() in make_data.py draws
     began_with = pd.date_range(began, "2025-12-31", freq="D")
@@ -151,8 +146,6 @@ def make_town(seed, later_seed=None, days=DAYS, began=BEGAN) -> tuple[np.ndarray
         )
         drawn.append(later)
     skip = (days[0] - began_with[0]).days  # the days drawn before the first one wanted
-    if skip < 0:
-        raise ValueError(f"The days start on {days[0]:%Y-%m-%d}, before the first day drawn.")
     wanted = pd.concat(drawn).iloc[skip : skip + len(days)]
     return wanted.temp_forecast.to_numpy(), wanted.load.to_numpy()
 
@@ -356,10 +349,24 @@ def inputs(p, town) -> np.ndarray:
 
 
 def predictions(p, town, month_list) -> np.ndarray:
-    """Walk forward a month at a time, exactly like the judge. Returns each day's guessed load.
+    """Walk forward a month at a time, exactly like the judge, and guess each day's load.
 
     It walks under the town's reveal lag of 1 and no other: each day's load is known before
     the next day is guessed.
+
+    Parameters
+    ----------
+    p : dict
+        The model's settings.
+    town : Town
+        The town.
+    month_list : list[pd.Period]
+        The months to guess, oldest first.
+
+    Returns
+    -------
+    np.ndarray
+        The guessed load (MWh) of each of their days, oldest first.
     """
     F = inputs(p, town)
     cF = np.vstack([np.zeros(F.shape[1]), np.cumsum(F, axis=0)])
@@ -372,12 +379,40 @@ def predictions(p, town, month_list) -> np.ndarray:
 
 
 def month_days(town, month_list) -> np.ndarray:
-    """The positions of these months' days in a town's days, oldest first."""
+    """Find these months' days in a town's days.
+
+    Parameters
+    ----------
+    town : Town
+        The town.
+    month_list : list[pd.Period]
+        The months, oldest first.
+
+    Returns
+    -------
+    np.ndarray
+        The position of each of their days in the town's days, oldest first.
+    """
     return np.concatenate([np.arange(town.first[m], town.first[m + 1]) for m in month_list])
 
 
 def errors(p, town, month_list) -> np.ndarray:
-    """Walk forward a month at a time, exactly like the judge. Returns each day's miss."""
+    """Walk forward a month at a time, exactly like the judge, and measure each day's miss.
+
+    Parameters
+    ----------
+    p : dict
+        The model's settings.
+    town : Town
+        The town.
+    month_list : list[pd.Period]
+        The months to score, oldest first.
+
+    Returns
+    -------
+    np.ndarray
+        The absolute error (MWh) of each of their days, oldest first.
+    """
     return np.abs(town.y[month_days(town, month_list)] - predictions(p, town, month_list))
 
 

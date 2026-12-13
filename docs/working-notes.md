@@ -275,7 +275,7 @@ checks in full. `CLAUDE.md` has the short version.
   by hand. The file reads two files of `tasks/tepco`, its settings and its brief, and
   writes none.
 - If you change `tasks/town/scripts/research_sim.py`, run `tests/test_research_sim.py`
-  (about 15 s, Docker stopped). It checks each of the simulator's decisions on made-up
+  (about 1 s, Docker stopped). It checks each of the simulator's decisions on made-up
   arrays: the practice gate and the validation verdict against the judge's own
   `win_share()` and `bar()`, when a confirmation is due and when it is refused, the pre-60
   refusal, what a keep and a throw-away do, and the true verdicts and outcomes. Then it runs

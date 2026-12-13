@@ -77,6 +77,12 @@ FALSE_POSITIVE, TRUE_NEGATIVE = "false positive", "true negative"
 # What checkpoints.csv counts, for the gate and for confirmations: the four outcomes, too
 # close to call, and equivalent (which is counted again within false positive or true negative)
 COUNTED = [TRUE_POSITIVE, FALSE_NEGATIVE, FALSE_POSITIVE, TRUE_NEGATIVE, CLOSE, EQUIVALENT]
+# Their columns in checkpoints.csv, by stage and what is counted: "gate_true_positive", ...
+COUNT_COLUMNS = {
+    (stage, kind): f"{stage}_{kind.replace(' ', '_')}"
+    for stage in ("gate", "confirmation")
+    for kind in COUNTED
+}
 
 # The truth is measured on the validation months, the holdout months, and both together
 PERIODS = ["val", "holdout", "both"]
@@ -153,7 +159,20 @@ def judge_validation(old, new, number) -> tuple[bool, float, float]:
 
 
 def confirmation_due(turn, confirm_every) -> bool:
-    """Is a confirmation due after this turn? Every confirm_every turns, never if it is 0."""
+    """Say whether a confirmation is due after a turn.
+
+    Parameters
+    ----------
+    turn : int
+        The turn, from 1.
+    confirm_every : int
+        The turns between two confirmations. 0 turns confirmations off.
+
+    Returns
+    -------
+    bool
+        True after every confirm_every-th turn, and never when confirm_every is 0.
+    """
     return bool(confirm_every) and turn % confirm_every == 0
 
 
@@ -200,7 +219,16 @@ def judged_refusal(candidate, judged) -> str | None:
 
 
 def after_confirmation(kept, challenger, champion) -> tuple[str, str]:
-    """What a confirmation does: a keep makes the challenger the champion; a throw-away changes nothing.
+    """Apply a confirmation: a keep makes the challenger the champion; a throw-away changes nothing.
+
+    Parameters
+    ----------
+    kept : bool
+        Whether the judge kept the challenger.
+    challenger : model
+        The challenger.
+    champion : model
+        The champion.
 
     Returns
     -------
@@ -227,7 +255,12 @@ def paired_change(old, new) -> tuple[float, float]:
         their standard deviation divided by the square root of the number of towns.
     """
     differences = new - old
-    return float(differences.mean()), float(differences.std(ddof=1) / np.sqrt(len(differences)))
+    return float(differences.mean()), standard_error(differences)
+
+
+def standard_error(values) -> float:
+    """The standard error of a mean across towns: the standard deviation over the square root of the count."""
+    return float(values.std(ddof=1) / np.sqrt(len(values)))
 
 
 def true_verdict(change, se, equivalent) -> str:
@@ -258,11 +291,21 @@ def true_verdict(change, se, equivalent) -> str:
 
 
 def outcome(verdict, accepted) -> str:
-    """The outcome of a decision, from the true verdict and whether the decision accepted.
+    """Name the outcome of a decision, from the true verdict and whether the decision accepted.
 
-    Truly better: a true positive if accepted, a false negative if not. Truly worse or
-    equivalent: a false positive if accepted, a true negative if not. Too close to call is
-    reported on its own.
+    Parameters
+    ----------
+    verdict : str
+        The true verdict (true_verdict()).
+    accepted : bool
+        Whether the decision accepted: the gate passed, or the judge kept.
+
+    Returns
+    -------
+    str
+        Truly better: TRUE_POSITIVE if accepted, FALSE_NEGATIVE if not. Truly worse or
+        equivalent: FALSE_POSITIVE if accepted, TRUE_NEGATIVE if not. Too close to call:
+        CLOSE, reported on its own.
     """
     if verdict == CLOSE:
         return CLOSE
@@ -272,7 +315,21 @@ def outcome(verdict, accepted) -> str:
 
 
 def checkpoint_turns(turns, every) -> list[int]:
-    """The turns after which a checkpoint is taken: every `every` turns, and 0, 100, 1,000, 5,000 and the last."""
+    """List the turns after which a checkpoint is taken.
+
+    Parameters
+    ----------
+    turns : int
+        The run's turns.
+    every : int
+        The turns between two regular checkpoints. 0: only the named ones.
+
+    Returns
+    -------
+    list[int]
+        Every `every`-th turn, and turns 0, 100, 1,000, 5,000 and the last, those the run
+        has, in order.
+    """
     named = {0, 100, 1000, 5000, turns}
     regular = set(range(every, turns + 1, every)) if every else set()
     return sorted(t for t in named | regular if t <= turns)
@@ -301,6 +358,23 @@ class Rules:
 
 
 @dataclass
+class Progress:
+    """A run's tries and the outcomes counted so far."""
+
+    validation_months: int  # what a try's weight fades against, once the as-of date advances
+    # One entry per try: the months the as-of date has advanced since it, always 0 under one
+    # as-of date. Kept so a run with advances can count its tries as production does.
+    tries: list[int] = field(default_factory=list)
+    counts: dict[str, Counter] = field(
+        default_factory=lambda: {"gate": Counter(), "confirmation": Counter()}
+    )
+
+    def try_count(self) -> float:
+        """The try count, as production counts it (ledger.faded_count())."""
+        return ledger.faded_count(self.tries, self.validation_months)
+
+
+@dataclass
 class Result:
     """What one run records: a row per turn, per confirmation, and per checkpoint."""
 
@@ -311,6 +385,15 @@ class Result:
 
 def compared(lab, old, new) -> dict:
     """Measure a new model against an old one in the lab's parallel towns.
+
+    Parameters
+    ----------
+    lab : TownLab or a stand-in
+        The lab (simulate()).
+    old : model
+        The model compared with.
+    new : model
+        The new model.
 
     Returns
     -------
@@ -331,7 +414,22 @@ def compared(lab, old, new) -> dict:
 
 
 def count(counts, verdict, accepted) -> str:
-    """Count a decision's outcome, and its verdict too if it is EQUIVALENT. Returns the outcome."""
+    """Count a decision's outcome, and its verdict too if it is EQUIVALENT.
+
+    Parameters
+    ----------
+    counts : Counter
+        The counts of one kind of decision (the gate's or the confirmations'), added to.
+    verdict : str
+        The true verdict.
+    accepted : bool
+        Whether the decision accepted.
+
+    Returns
+    -------
+    str
+        The outcome (outcome()).
+    """
     result = outcome(verdict, accepted)
     counts[result] += 1
     if verdict == EQUIVALENT:
@@ -339,10 +437,11 @@ def count(counts, verdict, accepted) -> str:
     return result
 
 
-def confirm(
-    lab, turn, challenger, champion, tries, refusal, validation_months
-) -> tuple[dict, bool]:
+def confirm(lab, turn, challenger, champion, refusal, run) -> tuple[dict, bool]:
     """Judge the challenger against the champion on validation, or record why not.
+
+    A confirmation that goes ahead adds its try to the run's tries, and its outcome to the
+    run's counts of confirmations.
 
     Parameters
     ----------
@@ -352,13 +451,10 @@ def confirm(
         The turn it follows.
     challenger, champion : model
         The two models compared.
-    tries : list[int]
-        One entry per try so far: the months the as-of date has advanced since it (always 0
-        here). A started confirmation adds its own.
     refusal : str | None
         Why it is refused, if it is.
-    validation_months : int
-        The validation period's length, which a try's weight would fade against after an advance.
+    run : Progress
+        The run's tries and counts so far.
 
     Returns
     -------
@@ -378,8 +474,8 @@ def confirm(
     }
     if refusal:
         return row, False
-    tries.append(0)  # the started row is the try, before the judge is asked
-    number = ledger.faded_count(tries, validation_months)
+    run.tries.append(0)  # the started row is the try, before the judge is asked
+    number = run.try_count()
     kept, win_pct, bar_pct = judge_validation(
         lab.score(champion, "val"), lab.score(challenger, "val"), number
     )
@@ -390,10 +486,11 @@ def confirm(
         "verdict": KEPT if kept else THROWN,
     }
     row |= compared(lab, champion, challenger)
+    row["true_outcome"] = count(run.counts["confirmation"], row["true_verdict"], kept)
     return row, kept
 
 
-def checkpoint(lab, turn, champion, challenger, counts, tries, validation_months) -> dict:
+def checkpoint(lab, turn, champion, challenger, run) -> dict:
     """Record where a run stands after a turn.
 
     Parameters
@@ -406,12 +503,8 @@ def checkpoint(lab, turn, champion, challenger, counts, tries, validation_months
         The champion.
     challenger : model or None
         The challenger, or None in the pre-60 loop, which has none.
-    counts : dict[str, Counter]
-        The outcomes so far, at the "gate" and at "confirmation".
-    tries : list[int]
-        The tries so far.
-    validation_months : int
-        The validation period's length (confirm()).
+    run : Progress
+        The run's tries and counts so far.
 
     Returns
     -------
@@ -428,9 +521,7 @@ def checkpoint(lab, turn, champion, challenger, counts, tries, validation_months
         maes = lab.truth(model).maes
         for period in PERIODS:
             row[f"{role}_mae_{period}"] = float(maes[period].mean())
-            row[f"{role}_se_{period}"] = float(
-                maes[period].std(ddof=1) / np.sqrt(len(maes[period]))
-            )
+            row[f"{role}_se_{period}"] = standard_error(maes[period])
     if challenger is None:
         row |= {
             f"{key}_{period}": np.nan
@@ -443,11 +534,10 @@ def checkpoint(lab, turn, champion, challenger, counts, tries, validation_months
         practice = lab.peek(challenger, "practice").mean() - lab.peek(champion, "practice").mean()
         row["practice_change"] = float(practice)
         row["generalization_gap"] = float(practice - row["true_change_both"])
-    for stage in ("gate", "confirmation"):
-        for kind in COUNTED:
-            row[f"{stage}_{kind.replace(' ', '_')}"] = counts[stage][kind]
+    for (stage, kind), column in COUNT_COLUMNS.items():
+        row[column] = run.counts[stage][kind]
     row |= {
-        "tries": ledger.faded_count(tries, validation_months),
+        "tries": run.try_count(),
         "model_evaluations": lab.evaluations,
         "actual_computations": lab.computations,
     }
@@ -478,17 +568,14 @@ def simulate(strategy, start, lab, rules) -> Result:
     """
     accumulating = strategy == ACCUMULATION
     champion = challenger = start
-    tries, confirmed, judged = [], set(), set()
-    counts = {"gate": Counter(), "confirmation": Counter()}
+    confirmed, judged = set(), set()
+    run = Progress(rules.validation_months)
     result = Result()
     checkpoints = set(checkpoint_turns(rules.turns, rules.checkpoint_every))
-    months = rules.validation_months
 
     def take_checkpoint(turn: int) -> None:
         result.checkpoints.append(
-            checkpoint(
-                lab, turn, champion, challenger if accumulating else None, counts, tries, months
-            )
+            checkpoint(lab, turn, champion, challenger if accumulating else None, run)
         )
 
     if 0 in checkpoints:
@@ -520,27 +607,26 @@ def simulate(strategy, start, lab, rules) -> Result:
             row["gate"] = NEW_CHALLENGER if accumulating else TO_JUDGE
         else:
             row["gate"] = DROPPED
-        gate_outcome = count(counts["gate"], truth["true_verdict"], passed)
+        gate_outcome = count(run.counts["gate"], truth["true_verdict"], passed)
 
         if accumulating:
             if passed:
                 challenger = candidate
             if confirmation_due(turn, rules.confirm_every):
-                refusal = confirmation_refusal(lab.name(challenger), lab.name(champion), confirmed)
-                done, kept = confirm(lab, turn, challenger, champion, tries, refusal, months)
+                pair = (lab.name(challenger), lab.name(champion))
+                refusal = confirmation_refusal(*pair, confirmed)
+                confirmation, kept = confirm(lab, turn, challenger, champion, refusal, run)
+                result.confirmations.append(confirmation)
                 if not refusal:
-                    confirmed.add((lab.name(challenger), lab.name(champion)))
-                    done["true_outcome"] = count(counts["confirmation"], done["true_verdict"], kept)
+                    confirmed.add(pair)
                     challenger, champion = after_confirmation(kept, challenger, champion)
-                result.confirmations.append(done)
         elif passed:
             refusal = judged_refusal(lab.name(candidate), judged)
-            done, kept = confirm(lab, turn, candidate, champion, tries, refusal, months)
+            confirmation, kept = confirm(lab, turn, candidate, champion, refusal, run)
+            result.confirmations.append(confirmation)
             if not refusal:
                 judged.add(lab.name(candidate))
-                done["true_outcome"] = count(counts["confirmation"], done["true_verdict"], kept)
                 _, champion = after_confirmation(kept, candidate, champion)
-            result.confirmations.append(done)
 
         row |= {
             "challenger": lab.name(challenger) if accumulating else "",
@@ -762,7 +848,17 @@ BANK_TOWNS = []  # the parallel towns of the process's batch, drawn once per pro
 
 
 def draw_bank(bank, towns, months) -> None:
-    """Draw the batch's parallel towns once, for every run the process makes."""
+    """Draw the batch's parallel towns once, for every run the process makes.
+
+    Parameters
+    ----------
+    bank : str
+        "development" or "verification".
+    towns : int
+        How many.
+    months : dict[str, int]
+        The period lengths (layout()).
+    """
     BANK_TOWNS[:] = make_bank(bank, towns, layout(months).days)
 
 
@@ -790,7 +886,13 @@ def run_one(job) -> tuple[dict, Result, float, float]:
 
 
 def git_state() -> dict:
-    """The commit the batch ran from, and whether the worktree had changes not committed."""
+    """Find the commit the batch runs from, and whether the worktree has changes not committed.
+
+    Returns
+    -------
+    dict
+        "commit", the commit's hash, and "dirty", True if `git status` lists any change.
+    """
     commit = subprocess.run(
         ["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True
     ).stdout.strip()
@@ -801,14 +903,36 @@ def git_state() -> dict:
 
 
 def need_empty(out) -> None:
-    """Stop if the folder already holds a batch's results, writing nothing."""
+    """Stop if a folder already holds a batch's results, writing nothing.
+
+    Parameters
+    ----------
+    out : Path
+        The folder asked for. It need not exist.
+
+    Raises
+    ------
+    SystemExit
+        If it holds any of RESULTS, with one line naming them.
+    """
     held = [name for name in RESULTS if (out / name).exists()]
     if held:
         sys.exit(f"{out} already holds results ({', '.join(held)}): name another folder.")
 
 
 def run_batch(asked) -> None:
-    """Make every run of a batch, one process per core, and write the results."""
+    """Make every run of a batch, one process per core, and write the results.
+
+    Parameters
+    ----------
+    asked : argparse.Namespace
+        The command line's `run` options (arguments()).
+
+    Raises
+    ------
+    SystemExit
+        If the folder already holds results (need_empty()).
+    """
     out = Path(asked.out)
     need_empty(out)
     months = {
@@ -817,7 +941,7 @@ def run_batch(asked) -> None:
         "validation_months": asked.validation_months,
         "holdout_months": asked.holdout_months,
     }
-    found = layout(months)  # stops here if the periods do not fit
+    run_layout = layout(months)  # stops here if the periods do not fit
     rules = {
         "turns": asked.turns,
         "confirm_every": asked.confirm_every,
@@ -849,7 +973,7 @@ def run_batch(asked) -> None:
         "as_of": str(AS_OF),
         "origin": ORIGIN,
         **months,
-        "periods": {name: [str(m[0]), str(m[-1])] for name, m in found.periods.items()},
+        "periods": {name: [str(m[0]), str(m[-1])] for name, m in run_layout.periods.items()},
         "truth_months": "the validation and holdout months together; each also alone",
         "generalization_gap": "practice MAE change on the research town minus the true MAE"
         " change on the validation and holdout months together",
@@ -896,13 +1020,19 @@ def run_batch(asked) -> None:
 
 
 def summarize(checkpoints, seconds, out) -> None:
-    """Print each strategy's counts at the last turn, averaged over seeds."""
+    """Print each strategy's counts at the last turn, averaged over seeds.
+
+    Parameters
+    ----------
+    checkpoints : pd.DataFrame
+        The batch's checkpoints.csv.
+    seconds : float
+        The batch's runtime.
+    out : Path
+        The folder written.
+    """
     last = checkpoints[checkpoints.turn == checkpoints.turn.max()]
-    columns = [
-        f"{stage}_{kind.replace(' ', '_')}"
-        for stage in ("gate", "confirmation")
-        for kind in COUNTED
-    ]
+    columns = list(COUNT_COLUMNS.values())
     columns += ["tries", "champion_mae_both", "model_evaluations", "actual_computations"]
     print(last.groupby(["start", "strategy"])[columns].mean().round(3).T.to_string())
     print(f"\nWrote {out}/ in {seconds:.1f} s.")
@@ -913,13 +1043,18 @@ def measure_lags(asked) -> None:
 
     Each row compares a model with the same model plus one more lag, on the validation and
     holdout months together, in the bank's parallel towns.
+
+    Parameters
+    ----------
+    asked : argparse.Namespace
+        The command line's `lags` options (arguments()).
     """
     months = {
         "training_months": TRAINING_MONTHS,
         **settings.lengths(settings.read(TASK)),
     }
-    found = layout(months)
-    lab = TownLab(0, make_bank(asked.bank, asked.towns, found.days), found)
+    run_layout = layout(months)
+    lab = TownLab(0, make_bank(asked.bank, asked.towns, run_layout.days), run_layout)
     print(
         f"{asked.towns} towns of the {asked.bank} bank; the validation and holdout months together"
     )
@@ -936,9 +1071,15 @@ def measure_lags(asked) -> None:
 
 
 def arguments() -> argparse.Namespace:
-    """Read the command line."""
-    lengths = settings.lengths(settings.read(TASK))
+    """Read the command line.
+
+    Returns
+    -------
+    argparse.Namespace
+        The command, "run" or "lags", and its options.
+    """
     task = settings.read(TASK)
+    lengths = settings.lengths(task)
     parser = argparse.ArgumentParser(
         description="Simulate the research loop over thousands of turns."
     )
@@ -985,6 +1126,13 @@ def arguments() -> argparse.Namespace:
     asked = parser.parse_args()
     if asked.command == "run" and (asked.towns < 2 or asked.turns < 1 or asked.seeds < 1):
         parser.error("--towns must be at least 2, and --turns and --seeds at least 1")
+    # Research towns are drawn from 3000 + s and parallel towns from 1000 + u, 2000 + u,
+    # 5000 + u and 6000 + u: within these limits no two towns share a generator.
+    if asked.towns > 1000 or (
+        asked.command == "run"
+        and not 0 <= asked.first_seed <= asked.first_seed + asked.seeds <= 1000
+    ):
+        parser.error("the seeds must lie within 0 to 999 and --towns be at most 1000")
     return asked
 
 

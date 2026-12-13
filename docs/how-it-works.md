@@ -502,13 +502,14 @@ depend on the period lengths.
 
 | True verdict | When the paired change on validation and holdout together is... |
 |---|---|
-| Equivalent | Of two models with the same prediction on every day in every parallel town. This is observed equivalence: two models equivalent in this bank may differ in another town |
+| Equivalent | Of two models with the same prediction on every day of the validation and holdout months in every parallel town. This is observed equivalence: two models equivalent here may differ on other days or in another town |
 | Truly better | Below -2 standard errors |
 | Truly worse | Above +2 standard errors |
 | Too close to call | Between the two |
 
 The 2 is a rule of thumb, not a proof. With 100 towns, a change of 0.002 MWh is usually too
-close to call.
+close to call. The verdict is read off validation and holdout together; the changes and
+standard errors of each alone are reported beside it.
 
 | True verdict | Accepted | Rejected |
 |---|---|---|
@@ -519,7 +520,9 @@ close to call.
 
 At the practice gate, accepted means the candidate passed the gate, and the outcomes are
 the exploratory false positive and false negative (`GLOSSARY.md`). At a confirmation,
-accepted means kept. Equivalent is also counted on its own, beside the four outcomes.
+accepted means kept. Equivalent is also counted on its own, beside the four outcomes. A
+`no change` turn, whose candidate is the model it started from, is counted at the gate as
+equivalent and a true negative.
 
 The **generalization gap** is a candidate's practice MAE change on the research town minus
 its true MAE change on validation and holdout together, against the same model. Below zero,
@@ -536,6 +539,9 @@ the challenger against the champion.
 | Parallel town u, development bank (the default) | Generator 1000 + u |
 | Parallel town u, verification bank (`--bank verification`) | Generator 5000 + u |
 | The bootstrap resamples | The judge's `re_deals()`, unchanged: seed 0 |
+
+Seeds must lie within 0 to 999 and `--towns` be at most 1000, so no two towns share a
+generator.
 
 So two strategies on the same seed see the same research town and the same robot draws on
 the same turn, whatever happened before. Every comparison of one period length meets the
@@ -581,14 +587,15 @@ the true MAE change on validation and holdout together, in MWh:
 | BEST with lag 1 | lag 3 | +0.0003 | 0.0009 | Too close to call |
 | BEST with lags 1 and 2 | lag 3 | +0.0020 | 0.0007 | Truly worse |
 
-So yesterday's forecast carries nearly all the gain. The raw lagged forecast, as a
-straight-line input, was truly worse in the grilling of #70, so the robot does not use that
-form. The two starting models are:
+So yesterday's forecast carries nearly all the gain. The grilling of #70 measured lag 1 at
+-0.023 from TODAY and -0.046 from BEST, on loop_sim.py's towns, which have 6 months of
+training before practice; the 24 months here fit it better. The raw lagged forecast, as a
+straight-line input, was truly worse there, so the robot does not use that form. The two starting models are:
 
 | `--starts` | Model | What is left to find |
 |---|---|---|
 | `today` | Turn 2's model (loop_sim.py's TODAY) | A lot: improvement-rich |
-| `best-lags` | loop_sim.py's BEST, plus lag 1 | Little: improvement-scarce. Not exhausted, because two settings changed together may still help |
+| `best-lags` | loop_sim.py's BEST, plus lag 1 | Little: improvement-scarce. Not exhausted, because two settings changed together may still help. Lags 2 and 3 are left out: each is truly better from BEST alone, but too close to call once lag 1 is in |
 
 ### Checkpoints and cost
 
@@ -599,7 +606,7 @@ the champion, the practice change and the generalization gap, and the counts so 
 
 | Cost | What it counts |
 |---|---|
-| Model evaluations | A model scored on the research town's practice or validation period, each time the strategy asks: a turn's versions and its starting model (8 for 7 versions), and 2 for each judgement |
+| Model evaluations | A model scored on the research town's practice or validation period, each time the strategy asks: a turn's versions and its starting model (8 for 7 versions, 2 for an idea with one version), and 2 for each judgement |
 | Actual computations | The same, after remembering: each model and period is scored once per run |
 | Runtime | Seconds, the truth included. The truth is never counted as a model evaluation |
 
