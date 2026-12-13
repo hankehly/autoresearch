@@ -565,7 +565,9 @@ settings, or one of three lags, each as often as any other:
 
 It is not the agent. It reads no ledger, writes no lessons, never plans, and never builds
 on what it learned. Its search space is these settings and nothing else: it cannot find an
-idea outside them, and it never tries two changes at once. It does try one idea in 7
+idea outside them, and it changes one setting at a time, with one exception: 6 of the 7
+versions of a change of form also redraw the heating and cooling thresholds, since a
+threshold that suits one form may not suit the other. It does try one idea in 7
 versions and pick the best on practice, as the agent did on turn 3. So it measures the
 loop's statistics, not the agent's judgement.
 
