@@ -39,6 +39,8 @@ batch has been run on it yet (`tasks/tepco/README.md`).
                   loop_sim.py    simulates whole batches of 300 ideas, in one batch or over 12
                                  batches with advances, and checks every keep against the truth
                   bundle_sim.py  tests whether small changes add up when submitted together
+                  research_sim.py  simulates today's challenger loop and the loop before #60
+                                 over thousands of turns, and checks every decision against the truth
       tepco/    each day's peak electricity demand in the Tokyo area:
         task.toml  its settings: the target column (peak), its unit (GW), periods of
                    6, 12 and 12 months and a reveal lag of 2 days
@@ -259,11 +261,12 @@ Needs Docker Desktop (running), Claude Code and [uv](https://docs.astral.sh/uv/)
     uv run tasks/town/scripts/loop_sim.py           # simulated batches of 300 ideas, no agent needed (about 5 minutes)
     uv run tasks/town/scripts/loop_sim.py advance   # the same 300 ideas over 12 batches with advances (about 16 minutes)
     uv run tasks/town/scripts/bundle_sim.py         # whether ten small changes add up when submitted together (about 30 seconds)
+    uv run tasks/town/scripts/research_sim.py run --out scratch/FOLDER --turns 100 --seeds 2 --towns 10   # the research simulator's smoke test (about 10 seconds)
     uv run tasks/tepco/scripts/fetch.py --task tasks/tepco   # build the TEPCO task's store from published files, or add the months that have ended since (about 60 downloads the first time)
     uv run tasks/tepco/scripts/check.py --task tasks/tepco   # check the TEPCO task by hand: its store, and its champion's practice MAE beside TEPCO's own forecast's (about 10 seconds)
 
 Every command that works on a task stops with one line if `--task` is left out, or names a
-folder that is not there. `build` and the two simulations work on no task: the simulations
+folder that is not there. `build` and the three simulations work on no task: the simulations
 are the town's own, in its `scripts/` folder, and make their own towns.
 
 The town is for development: it starts with no ledger, and no run of it is kept in git. What

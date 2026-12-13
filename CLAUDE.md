@@ -26,7 +26,7 @@ The lessons are meant to carry over to real problems like these.
   A folder is a task when it has `task.toml`: its target column, unit, period lengths and
   reveal lag (`settings.py`). It also holds its own `agent/` (its brief `program.md`, the champion
   `model.py`, the agent's ledger), `state/`, `data/` and `scripts/` (the town's:
-  `make_data.py`, `ingest.py`, `answer_key.py` and the two simulations). The top-level
+  `make_data.py`, `ingest.py`, `answer_key.py` and the three simulations). The top-level
   `agent/` holds what every task shares: `practice.py` and `rules.md`.
 - The town is for development: reset it freely and commit none of its runs. What a run
   teaches goes to `docs/findings.md`. Its first run is in git at commit `addd403`.
@@ -114,19 +114,22 @@ The lessons are meant to carry over to real problems like these.
   | How a task is named, `Task` in `loop.py`, either file of the brief, or an import in the framework | `tests/test_task.py` | About 10 s |
   | `settings.py`, or a place that uses a setting: the target, the unit, a period length, the reveal lag or `challenge_pct` | `tests/test_settings.py` | About 1.5 min |
   | `tasks/tepco/scripts/fetch.py`, `check_store()` or `reference_miss()` in `tasks/tepco/scripts/check.py`, or the TEPCO task's brief | `tests/test_tepco.py` | About 2 s, no network, no Docker |
+  | The decisions or the engine (`simulate()`) in `tasks/town/scripts/research_sim.py` | `tests/test_research_sim.py` | About 1 s, no Docker |
 
 - Copies that are kept in step by hand:
 
   | If you change | Change with it |
   |---|---|
-  | The judge's walk or bootstrap | `docker/model-sandbox/runner.py` and `agent/practice.py` (tests compare them) and `errors()` in `tasks/town/scripts/loop_sim.py` (no test compares it, and it walks under the town's reveal lag of 1 only) |
+  | The judge's walk or bootstrap | `docker/model-sandbox/runner.py` and `agent/practice.py` (tests compare them) and `predictions()` in `tasks/town/scripts/loop_sim.py`, which its `errors()` and `research_sim.py` use (no test compares it, and it walks under the town's reveal lag of 1 only) |
   | How the judge cuts a period into weeks (`weeks()`) | `whole_weeks()` in `loop.py`, which gives the brief its week count (`tests/test_periods.py` compares them) |
   | The numpy, pandas or pyarrow version | `pyproject.toml` and both sandbox Dockerfiles |
 
 - No code the judge runs goes in the agent's folder (`docs/adr/0003`).
 - No Python file outside `tasks/` and `tests/` imports from a task's folder: a test fails
-  if one does. A task's scripts may import the framework. No test runs the town's
-  simulations: `docs/working-notes.md` says when to run them by hand.
+  if one does. A task's scripts may import the framework. No test runs a town's
+  simulation or builds its towns: a test may import a simulation's decision functions and
+  check them on made-up arrays (`tests/test_research_sim.py`). `docs/working-notes.md` says
+  when to run the simulations by hand.
 - A function that works on a task is handed it. Nothing reads a task from a global or an
   environment variable, and no test works on `tasks/town` or `tasks/tepco`.
 - In `loop.py`, `judge/`, `agent/`, `docker/` and a task's brief, write periods as rules,
