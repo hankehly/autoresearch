@@ -277,8 +277,8 @@ checks in full. `CLAUDE.md` has the short version.
 - If you change `tasks/town/scripts/research_sim.py`, run `tests/test_research_sim.py`
   (about 1 s, Docker stopped). It checks each of the simulator's decisions on made-up
   arrays: the practice gate and the validation verdict against the judge's own
-  `win_share()` and `bar()`, when a confirmation is due and when it is refused, the pre-60
-  refusal, what a keep and a throw-away do, and the true verdicts and outcomes. Then it runs
+  `win_share()` and `bar()`, when a confirmation is due and when it is refused, the direct
+  strategy's refusal, what a keep and a throw-away do, and the true verdicts and outcomes. Then it runs
   two whole lifecycles through the simulator's engine with a stand-in lab of made-up
   arrays. It builds no town and runs no simulation. `research_sim.py` is on pytest's path
   (`pyproject.toml`), so the test can `import research_sim`; importing it reads the town's

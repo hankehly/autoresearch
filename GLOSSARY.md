@@ -255,3 +255,15 @@ _Avoid_: practice-to-truth gap, optimism
 One model scored on one period of the research town, the practice or the validation period,
 counted each time a research strategy asks for it. Measuring true MAE is not one.
 _Avoid_: computation, scoring call
+
+**Accumulation**:
+A research strategy in which each turn starts from the challenger, an idea that passes the
+practice gate becomes the new challenger, and the challenger is confirmed against the
+champion at set intervals. It is today's loop.
+_Avoid_: challenger strategy, batched
+
+**Direct**:
+A research strategy in which each turn starts from the champion, and an idea that passes the
+practice gate is judged on validation at once, each judgement a try. It copies the loop as it
+was before the challenger existed.
+_Avoid_: pre-60, greedy, stepwise

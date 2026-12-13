@@ -4,7 +4,7 @@
 
 tasks/town/scripts/research_sim.py simulates the research loop over thousands of turns on a
 made-up town. Every decision it makes is a plain function of loss arrays and model names:
-the practice gate, when a confirmation is due and when one is refused, the pre-#60 refusal of
+the practice gate, when a confirmation is due and when one is refused, the direct strategy's refusal of
 an idea already judged, what a keep and a throw-away do to the challenger and the champion,
 and the true verdict and outcome of each decision. This file checks each of them, then one
 whole research lifecycle run through the simulator's own engine with a stand-in lab of
@@ -94,7 +94,7 @@ def test_a_confirmation_is_refused_when_the_pair_was_already_confirmed():
     assert R.confirmation_refusal("a", "b", {("b", "a")}) is None
 
 
-def test_the_pre_60_loop_refuses_an_idea_already_judged():
+def test_the_direct_strategy_refuses_an_idea_already_judged():
     assert R.judged_refusal("b", {"b"}) == R.REFUSE_JUDGED
     assert R.judged_refusal("c", {"b"}) is None
 
@@ -287,7 +287,7 @@ def test_one_accumulation_lifecycle_passes_and_fails_the_gate_keeps_throws_away_
     assert last["actual_computations"] == len(lab.asked)
 
 
-def test_one_pre_60_lifecycle_judges_keeps_throws_away_and_refuses_an_idea_already_judged():
+def test_one_direct_lifecycle_judges_keeps_throws_away_and_refuses_an_idea_already_judged():
     lab = Lab(
         script={
             1: ("th", ["b"]),  # passes the gate against a, judged and kept
@@ -300,8 +300,8 @@ def test_one_pre_60_lifecycle_judges_keeps_throws_away_and_refuses_an_idea_alrea
         true={"a": 3.0, "b": 2.9, "c": 3.0, "e": 3.0},
         same_as={},
     )
-    # pre-60's gate is 90% whatever challenge_pct is: at 101 no candidate could pass it
-    result = R.simulate(R.PRE_60, "a", lab, rules(turns=4, confirm_every=2, challenge_pct=101))
+    # the direct strategy's gate is 90% whatever challenge_pct is: at 101 no candidate could pass it
+    result = R.simulate(R.DIRECT, "a", lab, rules(turns=4, confirm_every=2, challenge_pct=101))
 
     assert [row["gate"] for row in result.turns] == [R.TO_JUDGE] * 3 + [R.DROPPED]
     assert [row["champion"] for row in result.turns] == ["b"] * 4

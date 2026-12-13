@@ -7,8 +7,8 @@ strategies on a made-up town, with loop_sim.py's random-tweak robot standing in 
   robot's best version on practice, the candidate, replaces the challenger when its practice
   win share against the challenger reaches challenge_pct. Every confirm_every turns the
   challenger is confirmed against the champion on validation, by production's rules.
-- pre-60 (the real loop before #60): each turn starts from the champion. A candidate whose
-  practice win share against the champion reaches PRE_60_GATE_PCT (90%, whatever
+- direct (the real loop before #60): each turn starts from the champion. A candidate whose
+  practice win share against the champion reaches DIRECT_GATE_PCT (90%, whatever
   challenge_pct is) is judged on validation at once, and each judgement is a try. A candidate identical to one already judged is refused,
   using no try: the old brief's rule 2, which the agent obeyed and the framework never
   enforced.
@@ -53,12 +53,12 @@ import settings
 
 ROOT = Path(__file__).resolve().parents[3]
 TASK = Path(__file__).resolve().parents[1]  # the town's folder, whose task.toml gives the defaults
-ACCUMULATION, PRE_60 = "accumulation", "pre-60"
-STRATEGIES = [ACCUMULATION, PRE_60]
+ACCUMULATION, DIRECT = "accumulation", "direct"
+STRATEGIES = [ACCUMULATION, DIRECT]
 
 # The gate's verdicts, in turns.csv
 NEW_CHALLENGER = "new challenger"  # accumulation: the candidate replaced the challenger
-TO_JUDGE = "to the judge"  # pre-60: the candidate went to the judge
+TO_JUDGE = "to the judge"  # direct: the candidate went to the judge
 DROPPED = "dropped on practice"
 NO_CHANGE = "no change"  # the candidate is the model the turn started from
 
@@ -86,7 +86,7 @@ COUNT_COLUMNS = {
 
 # The truth is measured on the validation months, the holdout months, and both together
 PERIODS = ["val", "holdout", "both"]
-PRE_60_GATE_PCT = 90  # pre-60's practice gate: fixed, as in the loop before #60
+DIRECT_GATE_PCT = 90  # the direct strategy's practice gate: fixed, as in the loop before #60
 STANDARD_ERRORS = 2  # a true verdict's rule of thumb: beyond 2 paired standard errors
 # The columns of a row from compared(), and of confirmations.csv after the run's key, written
 # out so that a batch with no confirmation still writes the file's header
@@ -156,7 +156,7 @@ def judge_validation(old, new, number) -> tuple[bool, float, float]:
     old : np.ndarray
         The champion's daily errors on the research town's validation period.
     new : np.ndarray
-        The challenger's (pre-60: the candidate's), on the same days.
+        The challenger's (direct: the candidate's), on the same days.
     number : float
         The number it is judged as: the try count, this try included (judge.bar()).
 
@@ -212,7 +212,7 @@ def confirmation_refusal(challenger, champion, confirmed) -> str | None:
 
 
 def judged_refusal(candidate, judged) -> str | None:
-    """The pre-60 loop's refusal, which uses no try: a candidate already judged under this as-of date.
+    """The direct strategy's refusal, which uses no try: a candidate already judged under this as-of date.
 
     Parameters
     ----------
@@ -513,7 +513,7 @@ def checkpoint(lab, turn, champion, challenger, run) -> dict:
     champion : model
         The champion.
     challenger : model or None
-        The challenger, or None in the pre-60 loop, which has none.
+        The challenger, or None in the direct strategy, which has none.
     run : Progress
         The run's tries and counts so far.
 
@@ -561,7 +561,7 @@ def simulate(strategy, start, lab, rules) -> Result:
     Parameters
     ----------
     strategy : str
-        ACCUMULATION or PRE_60.
+        ACCUMULATION or DIRECT.
     start : model
         The baseline: the first champion, and in accumulation the first challenger.
     lab : TownLab or a stand-in
@@ -575,7 +575,7 @@ def simulate(strategy, start, lab, rules) -> Result:
     Returns
     -------
     Result
-        The run's rows. Model columns hold model IDs; challenger is empty in the pre-60 loop.
+        The run's rows. Model columns hold model IDs; challenger is empty in the direct strategy.
     """
     accumulating = strategy == ACCUMULATION
     champion = challenger = start
@@ -599,7 +599,7 @@ def simulate(strategy, start, lab, rules) -> Result:
         against = lab.score(parent, "practice")
         best = int(np.argmin([errors.mean() for errors in practice]))
         candidate = versions[best]
-        pct = rules.challenge_pct if accumulating else PRE_60_GATE_PCT
+        pct = rules.challenge_pct if accumulating else DIRECT_GATE_PCT
         passed, win_pct = gate(against, practice[best], pct)
         unchanged = lab.name(candidate) == lab.name(parent)
         passed = passed and not unchanged
@@ -959,7 +959,7 @@ def run_batch(asked) -> None:
         "confirm_every": asked.confirm_every,
         "checkpoint_every": asked.checkpoint_every,
         "challenge_pct": asked.challenge_pct,
-        "pre_60_gate_pct": PRE_60_GATE_PCT,
+        "direct_gate_pct": DIRECT_GATE_PCT,
         "validation_months": asked.validation_months,
     }
     seeds = list(range(asked.first_seed, asked.first_seed + asked.seeds))
@@ -1126,7 +1126,7 @@ def arguments() -> argparse.Namespace:
         type=float,
         default=task["challenge_pct"],
         help=f"accumulation's practice gate, in %% (default the town's, {task['challenge_pct']});"
-        f" pre-60's is {PRE_60_GATE_PCT}",
+        f" the direct strategy's is {DIRECT_GATE_PCT}",
     )
     for name, default in [("training_months", TRAINING_MONTHS), *lengths.items()]:
         run.add_argument(

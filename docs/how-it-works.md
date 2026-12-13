@@ -468,7 +468,7 @@ months the as-of date has moved since it, and the try count comes from
 | Strategy | Each turn starts from | The candidate goes on when its practice win share against that model reaches the gate and... | A try is |
 |---|---|---|---|
 | `accumulation` (today's loop) | The challenger | Gate: `challenge_pct` (90%). ...it becomes the challenger. Every `--confirm-every` turns (50; 0 = never), the challenger is confirmed against the champion | A confirmation that is not refused |
-| `pre-60` (the loop before #60) | The champion | Gate: 90%, whatever `challenge_pct` is. ...it is judged on validation at once. Kept, it becomes the champion | Each judgement that is not refused |
+| `direct` (the loop before #60) | The champion | Gate: 90%, whatever `challenge_pct` is. ...it is judged on validation at once. Kept, it becomes the champion | Each judgement that is not refused |
 
 Each turn the robot has one idea and tries up to 7 versions of it. The version with the
 lowest practice MAE is the candidate. A candidate whose settings are the model the turn
@@ -478,11 +478,11 @@ started from is `no change` and passes no gate.
 |---|---|---|
 | The challenger is the champion | `accumulation` | `need_confirmable()` |
 | This challenger was already confirmed against this champion | `accumulation` | `need_new_pair()` |
-| This candidate was already judged under this as-of date | `pre-60` | The old brief's rule 2. The agent obeyed it; the framework never enforced it, so this simulates an agent that obeys |
+| This candidate was already judged under this as-of date | `direct` | The old brief's rule 2. The agent obeyed it; the framework never enforced it, so this simulates an agent that obeys |
 
 A confirmation is judged as production's: the judge's `win_share()` on the research town's
 validation period against `bar()` of the try count, this try included. Kept, the challenger
-becomes the champion; thrown away, the challenger stays. The pre-60 strategy adds none of
+becomes the champion; thrown away, the challenger stays. The direct strategy adds none of
 the new design's safeguards.
 
 ### The truth
@@ -620,12 +620,12 @@ side (for the first hour other work shared the machine):
 |---|---|---|---|
 | accumulation | today | 23,567 s (6.5 h) | 97% |
 | accumulation | best-lags | 7,577 s (2.1 h) | 95% |
-| pre-60 | today | 1,099 s (18 min) | 95% |
-| pre-60 | best-lags | 1,273 s (21 min) | 95% |
+| direct | today | 1,099 s (18 min) | 95% |
+| direct | best-lags | 1,273 s (21 min) | 95% |
 
 The four make about the same number of actual computations (20,000 to 23,000). Accumulation
 is slower because its challenger keeps the junk inputs that passed the practice gate by
-chance (80 to 90 in these runs), so each of its fits is larger; pre-60 starts every turn
+chance (80 to 90 in these runs), so each of its fits is larger; the direct strategy starts every turn
 from the champion. One seed of all four takes about 9.3 hours of runs, so the long batch of
 30 seeds is about 280 hours of runs: more than a day on 10 cores at best.
 
@@ -641,8 +641,8 @@ lineage can be followed from `parent` to `candidate`. Nothing is written into a 
 | File | One row per | Columns |
 |---|---|---|
 | `config.json` | The batch | Every setting, the seeds, the research towns' and the bank's generators, the strategies, the starting models' IDs, the periods, the git commit and whether the worktree had changes |
-| `turns.csv` | Turn | strategy, start, seed, turn, idea, versions, parent (the model the turn started from), candidate, practice_win_pct, gate (`new challenger`, `to the judge`, `dropped on practice` or `no change`), challenger and champion (after the turn; challenger is empty in pre-60), practice_change, true_change and se for val, holdout and both, true_verdict, outcome (the gate's), generalization_gap |
-| `confirmations.csv` | Confirmation (pre-60: judgement) | strategy, start, seed, turn, challenger (pre-60: the candidate), champion, status (`started` or `skipped`), refusal, try_number (the number judged as), bar_pct, win_pct, verdict (`KEPT` or `thrown away`), true_change and se for val, holdout and both, true_verdict, true_outcome. The true columns are empty when it was skipped |
+| `turns.csv` | Turn | strategy, start, seed, turn, idea, versions, parent (the model the turn started from), candidate, practice_win_pct, gate (`new challenger`, `to the judge`, `dropped on practice` or `no change`), challenger and champion (after the turn; challenger is empty in direct), practice_change, true_change and se for val, holdout and both, true_verdict, outcome (the gate's), generalization_gap |
+| `confirmations.csv` | Confirmation (direct: judgement) | strategy, start, seed, turn, challenger (direct: the candidate), champion, status (`started` or `skipped`), refusal, try_number (the number judged as), bar_pct, win_pct, verdict (`KEPT` or `thrown away`), true_change and se for val, holdout and both, true_verdict, true_outcome. The true columns are empty when it was skipped |
 | `checkpoints.csv` | Checkpoint | strategy, start, seed, turn, champion, challenger, their true MAEs and standard errors for val, holdout and both, true_change and se for each, true_verdict, practice_change, generalization_gap, the counts of each outcome at the gate and at confirmations (true_positive, false_negative, false_positive, true_negative, too_close_to_call, equivalent), tries, model_evaluations, actual_computations. The last turn's row holds the run's counts |
 | `runtime.csv` | Run, and one for the batch | seconds, truth_seconds, model_evaluations, actual_computations. The one file that differs between two runs of the same command |
 
