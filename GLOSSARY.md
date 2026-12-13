@@ -147,8 +147,22 @@ zero.
 _Avoid_: luck, chance, noise
 
 **False positive**:
-An idea the judge kept that is not truly better than the champion it replaced.
-_Avoid_: lucky keep, fluke
+An idea the judge kept that is not truly better than the champion it replaced. In a
+simulation: one that is truly worse than the champion or equivalent to it.
+_Avoid_: lucky keep, fluke, false promotion
+
+**Exploratory false positive**:
+A candidate that replaced the challenger on the practice gate and is not truly better than
+it. In a simulation: one that is truly worse than the challenger or equivalent to it.
+_Avoid_: lucky challenger
+
+**False negative**:
+A challenger the judge threw away that is truly better than the champion.
+_Avoid_: missed confirmation, missed improvement
+
+**Exploratory false negative**:
+A candidate the practice gate turned away that is truly better than the challenger.
+_Avoid_: missed exploratory improvement
 
 **Holdout MAE**:
 A model's MAE on the holdout period.
@@ -189,3 +203,55 @@ To move the as-of date forward so that months which have arrived since become pa
 It moves to the store's newest month, or to an earlier month a person chooses, which leaves the
 months after it for later advances.
 _Avoid_: roll, slide, shift
+
+### Simulation
+
+**Parallel town**:
+A copy of the made-up town made from the same recipe with fresh weather and noise. No
+decision in a simulated research run reads one; they exist only to measure true MAE.
+_Avoid_: universe, multiverse, truth town
+
+**True MAE**:
+A model's MAE averaged over the parallel towns, on the same months in each. It is an
+estimate, with a standard error across the towns, and two models are compared on the same
+towns.
+_Avoid_: truth, real error, genuine performance
+
+**Truly better**:
+A model whose true MAE change against the model it was compared with is below minus two
+standard errors of the paired change across the parallel towns. A rule of thumb, not proof.
+_Avoid_: genuinely better, really better
+
+**Truly worse**:
+A model whose true MAE change against the model it was compared with is above plus two
+standard errors of the paired change.
+_Avoid_: harmful
+
+**Too close to call**:
+A model whose true MAE change falls between those two bounds. It is reported on its own and
+counted neither as truly better nor as truly worse.
+_Avoid_: neutral, uncertain, tie
+
+**Equivalent**:
+A model whose predictions match the other model's on every day in every parallel town. This is
+observed equivalence: it shows the two agree in those towns, not in every possible town.
+_Avoid_: neutral, no-op, identical
+
+**Development bank**:
+The parallel towns that simulated research policies are compared on while they are being chosen.
+_Avoid_: search bank, truth towns
+
+**Verification bank**:
+A second, separate set of parallel towns, used only to check a policy after it has been chosen.
+Once its results have been seen, a further choice of policy needs a fresh verification bank.
+_Avoid_: test bank, holdout towns
+
+**Generalization gap**:
+A model's practice MAE change minus its true MAE change on later months, against the same model.
+Below zero means practice overstated the gain.
+_Avoid_: practice-to-truth gap, optimism
+
+**Model evaluation**:
+One model scored on one period of the research town, the practice or the validation period,
+counted each time a research strategy asks for it. Measuring true MAE is not one.
+_Avoid_: computation, scoring call
