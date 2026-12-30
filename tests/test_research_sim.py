@@ -99,7 +99,7 @@ def test_the_direct_strategy_refuses_an_idea_already_judged():
     assert R.judged_refusal("c", {"b"}) is None
 
 
-def test_a_keep_makes_the_challenger_the_champion_and_a_throw_away_changes_nothing():
+def test_without_reset_a_keep_makes_the_challenger_the_champion_and_a_throw_away_changes_nothing():
     assert R.after_confirmation(True, "b", "a", resets=False) == ("b", "b")
     assert R.after_confirmation(False, "b", "a", resets=False) == ("b", "a")
 
@@ -356,6 +356,11 @@ def test_accumulation_with_reset_goes_back_to_the_champion_only_after_a_throw_aw
         *[R.THROWN, R.REFUSE_SAME, R.REFUSE_PAIR, R.KEPT, R.REFUSE_SAME]
     ]
     assert result.checkpoints[-1]["tries"] == 2  # a reset takes no try back
+    # b's overfitting is on its confirmation's row, though the reset has put a in its place:
+    # 0.3 better on practice, and truly 0.1015 worse (0.1, times the towns' average of 1.015)
+    thrown = result.confirmations[0]
+    assert thrown["practice_change"] == pytest.approx(-0.3)
+    assert thrown["generalization_gap"] == pytest.approx(-0.4015)
 
 
 def test_one_direct_lifecycle_judges_keeps_throws_away_and_refuses_an_idea_already_judged():

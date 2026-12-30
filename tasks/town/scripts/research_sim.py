@@ -98,7 +98,7 @@ CONFIRMATION_COLUMNS = [
     *["turn", "challenger", "champion", "status", "refusal"],
     *["try_number", "bar_pct", "win_pct", "verdict"],
     *TRUE_COLUMNS,
-    *["true_verdict", "true_outcome"],
+    *["true_verdict", "practice_change", "generalization_gap", "true_outcome"],
 ]
 KEY_COLUMNS = ["strategy", "baseline", "seed"]  # a run's key, the first columns of each table
 
@@ -113,9 +113,8 @@ RESEARCH_TOWN = 3000  # the research town of the run with seed s is drawn from g
 # The banks of parallel towns: town u is drawn from generator first + u (the days after
 # 2025-12, should a run ever need them, from later + u)
 BANKS = {"development": (1000, 2000), "verification": (5000, 6000)}
-RANDOM_AGENT = (
-    1  # tells the random agent's generators apart from any other drawn from the same seed
-)
+# Tells the random agent's generators apart from any other drawn from the same seed
+RANDOM_AGENT = 1
 NEW_INPUT_SHARE = 0.5  # half the random agent's ideas add a made-up input, as in loop_sim.py
 LAGS = (1, 2, 3)  # the lagged heating and cooling degrees the random agent can add or take away
 IDEAS = [*S.SETTINGS, *(f"lag {k}" for k in LAGS)]  # each picked as often as any other
@@ -440,6 +439,33 @@ def compared(lab, old, new) -> dict:
     return row
 
 
+def overstated(lab, champion, challenger, true_change) -> dict:
+    """Measure how much practice overstates what the challenger gained on the champion.
+
+    Neither model's practice score is counted as a model evaluation.
+
+    Parameters
+    ----------
+    lab : TownLab or a stand-in
+        The lab.
+    champion, challenger : model
+        The two models compared.
+    true_change : float
+        The challenger's true MAE change on validation and holdout together.
+
+    Returns
+    -------
+    dict
+        practice_change, its MAE change on practice, and generalization_gap, that minus
+        true_change.
+    """
+    practice = lab.peek(challenger, "practice").mean() - lab.peek(champion, "practice").mean()
+    return {
+        "practice_change": float(practice),
+        "generalization_gap": float(practice - true_change),
+    }
+
+
 def count(counts, verdict, accepted) -> str:
     """Count a decision's outcome, and its verdict too if it is EQUIVALENT.
 
@@ -513,6 +539,7 @@ def confirm(lab, turn, challenger, champion, refusal, run) -> tuple[dict, bool]:
         "verdict": KEPT if kept else THROWN,
     }
     row |= compared(lab, champion, challenger)
+    row |= overstated(lab, champion, challenger, row["true_change_both"])
     row["true_outcome"] = count(run.counts["confirmation"], row["true_verdict"], kept)
     return row, kept
 
@@ -558,9 +585,7 @@ def checkpoint(lab, turn, champion, challenger, run) -> dict:
         row |= {"true_verdict": "", "practice_change": np.nan, "generalization_gap": np.nan}
     else:
         row |= compared(lab, champion, challenger)
-        practice = lab.peek(challenger, "practice").mean() - lab.peek(champion, "practice").mean()
-        row["practice_change"] = float(practice)
-        row["generalization_gap"] = float(practice - row["true_change_both"])
+        row |= overstated(lab, champion, challenger, row["true_change_both"])
     for (stage, kind), column in COUNT_COLUMNS.items():
         row[column] = run.counts[stage][kind]
     row |= {
@@ -768,7 +793,7 @@ def days_of(what, first, last) -> pd.DatetimeIndex:
     """
     days = pd.date_range(first.start_time, last.end_time.normalize(), freq="D")
     if days[0] < pd.Timestamp(ORIGIN):
-        raise ValueError(f"{what} would start in {first}, before {ORIGIN}: use shorter periods.")
+        raise ValueError(f"{what} would start in {first}, but towns are drawn from {ORIGIN} on.")
     return days
 
 

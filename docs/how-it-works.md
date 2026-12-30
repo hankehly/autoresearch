@@ -440,7 +440,7 @@ cited by number are in `docs/findings.md`.
   and `bar()`, and `ledger.faded_count()`, the function `ledger.try_count()` itself uses.
 - `tasks/town/scripts/bundle_sim.py` tests whether small changes add up (finding 6):
   `uv run tasks/town/scripts/bundle_sim.py`, about 30 seconds.
-- `tasks/town/scripts/research_sim.py` simulates the research loop as it is today, and as
+- `tasks/town/scripts/research_sim.py` simulates the research loop as it is today, with a reset, and as
   it was before #60, over thousands of turns, and checks every decision against the truth
   (issue #70). It is described in the next section.
 
@@ -450,8 +450,7 @@ cited by number are in `docs/findings.md`.
 loop with a challenger: how often the practice gate and each confirmation get it right, how
 much a run's practice numbers overstate what it truly gained, and what that costs. It
 chooses no settings: it runs the settings it is given, and writes what happened. Comparing
-strategies, thresholds, schedules and period lengths is #71's and #74's work. Its words are
-in `GLOSSARY.md`.
+strategies, thresholds, schedules and period lengths is #71's and #74's work.
 
     uv run tasks/town/scripts/research_sim.py run --out FOLDER [options]   # a batch of runs
     uv run tasks/town/scripts/research_sim.py lags                         # the lags' true effects
@@ -497,10 +496,13 @@ days are then cut to the run's periods.
 
 The parallel towns' days are cut differently: they always start 36 months before validation
 (24 + 12, the default training and practice lengths), whatever the run's own lengths. A
-model fits on every day before the one it predicts, so if these towns followed the run's
+model may fit on every earlier day its town has, so if these towns followed the run's
 lengths, a run with 36 months of practice would measure each model with two more years to
 learn from. Its models would then look better for a reason that has nothing to do with the search.
-With the same days, one model has one true MAE in every run.
+With the same days, a model has the same true MAE whatever the training and practice lengths.
+The price: a run with more than 36 months before validation judges a model with more history
+than its true MAE is measured with, so its verdicts and the truth are not quite about the
+same fitted model.
 
 - **True MAE**: a model's MAE averaged over the parallel towns, on the same months in each:
   the validation months, the holdout months, and both together.
@@ -536,8 +538,8 @@ equivalent and a true negative.
 
 The **generalization gap** is a candidate's practice MAE change on the research town minus
 its true MAE change on validation and holdout together, against the same model. Below zero,
-practice overstated the gain. It is recorded for every candidate, and at checkpoints for
-the challenger against the champion.
+practice overstated the gain. It is recorded for every candidate, and at checkpoints and
+confirmations for the challenger against the champion.
 
 ### Seeds and banks
 
@@ -618,7 +620,10 @@ the champion, the practice change and the generalization gap, and the counts so 
 
 It is taken after the turn's confirmation. So in `accumulation-with-reset`, a checkpoint on a
 turn whose confirmation threw the challenger away shows the champion's true MAE as the
-challenger's too. What the thrown-away challenger was worth is in `confirmations.csv`.
+challenger's too, and a generalization gap of 0. So does one on a turn whose confirmation
+kept the challenger, in both accumulations. For the challenger that was confirmed, read
+that turn's row in `confirmations.csv`: its true change, practice change and gap, all measured
+against the champion.
 
 | Cost | What it counts |
 |---|---|
@@ -657,7 +662,7 @@ lineage can be followed from `parent` to `candidate`. Nothing is written into a 
 |---|---|---|
 | `config.json` | The batch | Every setting, the seeds, the research towns' and the bank's generators, the strategies, the baselines' IDs, the periods, the parallel towns' first and last days, the git commit and whether the worktree had changes |
 | `turns.csv` | Turn | strategy, baseline, seed, turn, idea, versions, parent (the model the turn started from), candidate, practice_win_pct, gate (`new challenger`, `to the judge`, `dropped on practice` or `no change`), challenger and champion (after the turn; challenger is empty in direct), practice_change, true_change and se for val, holdout and both, true_verdict, outcome (the gate's), generalization_gap |
-| `confirmations.csv` | Confirmation (direct: judgement) | strategy, baseline, seed, turn, challenger (direct: the candidate), champion, status (`started` or `skipped`), refusal, try_number (the number judged as), bar_pct, win_pct, verdict (`KEPT` or `thrown away`), true_change and se for val, holdout and both, true_verdict, true_outcome. The true columns are empty when it was skipped |
+| `confirmations.csv` | Confirmation (direct: judgement) | strategy, baseline, seed, turn, challenger (direct: the candidate), champion, status (`started` or `skipped`), refusal, try_number (the number judged as), bar_pct, win_pct, verdict (`KEPT` or `thrown away`), true_change and se for val, holdout and both, true_verdict, practice_change, generalization_gap, true_outcome. The columns from true_change on are empty when it was skipped |
 | `checkpoints.csv` | Checkpoint | strategy, baseline, seed, turn, champion, challenger, their true MAEs and standard errors for val, holdout and both, true_change and se for each, true_verdict, practice_change, generalization_gap, the counts of each outcome at the gate and at confirmations (true_positive, false_negative, false_positive, true_negative, too_close_to_call, equivalent), tries, model_evaluations, months_scored, actual_computations. The last turn's row holds the run's counts |
 | `runtime.csv` | Run, and one for the batch | seconds, truth_seconds, model_evaluations, months_scored, actual_computations. The one file that differs between two runs of the same command |
 
