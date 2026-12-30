@@ -104,7 +104,7 @@ the older number back.
      positives were alike (fading 0 to 0.07, keeping 0 to 0.07, resetting 0.27 to 0.70), but
      the single batch reduced the MAE more than the 12 batches (-0.19 against -0.14): every run met
      the same validation months, which is why each run now gets its own town. And when the
-     robot retried the same few ideas after every advance, up to 12 times in the year,
+     random agent retried the same few ideas after every advance, up to 12 times in the year,
      fading kept 0.07 / 0.10 false positives per run.
 9. The first batch with a real agent under these rules (turns 9 to 33, on 2026-11-24, as-of
    date 2025-12; about 10 minutes and $1.28): 10 ideas judged, none kept. Each idea was

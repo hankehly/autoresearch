@@ -267,3 +267,22 @@ A research strategy in which each turn starts from the champion, and an idea tha
 practice gate is judged on validation at once, each judgement a try. It copies the loop as it
 was before the challenger existed.
 _Avoid_: pre-60, greedy, stepwise
+
+**Accumulation with reset**:
+Accumulation, except that a challenger thrown away at a confirmation is replaced by a copy of
+the champion. A refused confirmation leaves it as it is.
+_Avoid_: resetting accumulation, restart
+
+**Random agent**:
+The program that stands in for the agent in a simulated research run. It picks each idea at
+random, tries a few versions of it on practice, and learns nothing from one turn to the next.
+_Avoid_: robot, fake agent, simulated agent
+
+**Weak baseline**:
+The baseline of a simulated research run that leaves a lot to improve.
+_Avoid_: today, rich start
+
+**Strong baseline**:
+The baseline of a simulated research run that is already near the best the random agent can
+reach, so little is left to improve.
+_Avoid_: best-lags, scarce start
