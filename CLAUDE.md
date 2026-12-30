@@ -115,6 +115,7 @@ The lessons are meant to carry over to real problems like these.
   | `settings.py`, or a place that uses a setting: the target, the unit, a period length, the reveal lag or `challenge_pct` | `tests/test_settings.py` | About 1.5 min |
   | `tasks/tepco/scripts/fetch.py`, `check_store()` or `reference_miss()` in `tasks/tepco/scripts/check.py`, or the TEPCO task's brief | `tests/test_tepco.py` | About 2 s, no network, no Docker |
   | The decisions or the engine (`simulate()`) in `tasks/town/scripts/research_sim.py` | `tests/test_research_sim.py` | About 1 s, no Docker |
+  | `tasks/town/scripts/compare_settings.py`, issue #71's decision rule | `tests/test_compare_settings.py` | About 1 s, no Docker |
 
 - Copies that are kept in step by hand:
 

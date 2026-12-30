@@ -284,6 +284,11 @@ checks in full. `CLAUDE.md` has the short version.
   arrays. It builds no town and runs no simulation. `research_sim.py` is on pytest's path
   (`pyproject.toml`), so the test can `import research_sim`; importing it reads the town's
   `task.toml` and writes nothing.
+- If you change `tasks/town/scripts/compare_settings.py`, run
+  `tests/test_compare_settings.py` (about 1 s, Docker stopped). It checks issue #71's
+  decision rule on made-up batches: the three conditions at their edges, the false-positive
+  counts the rule was agreed on, batches split by seed, the settings that never win, and
+  the batches that are refused.
 - A model gets its `history` without a copy being made (pandas copy-on-write, switched on
   in `runner.py` and `agent/practice.py`). Writing to `history` is safe: the
   next call still sees the original table. Known cost that stays: the runner rebuilds its
