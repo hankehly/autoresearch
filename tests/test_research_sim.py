@@ -100,8 +100,13 @@ def test_the_direct_strategy_refuses_an_idea_already_judged():
 
 
 def test_a_keep_makes_the_challenger_the_champion_and_a_throw_away_changes_nothing():
-    assert R.after_confirmation(True, "b", "a") == ("b", "b")
-    assert R.after_confirmation(False, "b", "a") == ("b", "a")
+    assert R.after_confirmation(True, "b", "a", resets=False) == ("b", "b")
+    assert R.after_confirmation(False, "b", "a", resets=False) == ("b", "a")
+
+
+def test_with_reset_a_throw_away_puts_the_challenger_back_to_the_champion():
+    assert R.after_confirmation(True, "b", "a", resets=True) == ("b", "b")
+    assert R.after_confirmation(False, "b", "a", resets=True) == ("a", "a")
 
 
 # --- True verdicts and outcomes -----------------------------------------------------------------
@@ -153,9 +158,44 @@ def test_checkpoints_fall_every_checkpoint_every_turns_and_at_the_named_turns():
     assert R.checkpoint_turns(30, 50) == [0, 30]
 
 
+# --- The days the truth is measured from ------------------------------------------------------
+
+
+@pytest.mark.parametrize(("training", "practice"), [(24, 12), (24, 24), (24, 36), (12, 36), (1, 1)])
+def test_the_parallel_towns_start_36_months_before_validation_whatever_the_run_lengths(
+    training, practice
+):
+    run = R.layout(
+        {
+            "training_months": training,
+            "practice_months": practice,
+            "validation_months": 12,
+            "holdout_months": 6,
+        }
+    )
+    days = R.truth_days(run)
+    # validation is 2024-07 to 2025-06 in every one of these runs
+    assert (str(days[0].date()), str(days[-1].date())) == ("2021-07-01", "2025-12-31")
+
+
+def test_the_parallel_towns_are_refused_a_start_before_the_first_day_a_town_is_drawn():
+    # the run itself fits: it starts in 2017-05. 36 months before its validation is 2014-07
+    run = R.layout(
+        {
+            "training_months": 1,
+            "practice_months": 1,
+            "validation_months": 96,
+            "holdout_months": 6,
+        }
+    )
+    with pytest.raises(ValueError, match="2014-07"):
+        R.truth_days(run)
+
+
 # --- One whole research lifecycle, with made-up arrays ----------------------------------------
 
 DAYS, TOWNS = 365, 4
+PRACTICE_MONTHS, VALIDATION_MONTHS = 36, 12  # what the stand-in says each evaluation covers
 BASE = np.random.default_rng(3).uniform(2, 4, DAYS)
 
 
@@ -165,7 +205,7 @@ class Lab:
     Parameters
     ----------
     script : dict[int, tuple[str, list[str]]]
-        Each turn's idea and the versions the robot tries. A version's practice MAE is the
+        Each turn's idea and the versions the random agent tries. A version's practice MAE is the
         practice offset given for it, so the lowest offset is the candidate.
     practice : dict[str, float]
         Each model's daily error on practice: the same made-up days, shifted by this much.
@@ -180,7 +220,7 @@ class Lab:
     def __init__(self, script, practice, validation, true, same_as) -> None:
         self.script, self.practice, self.validation = script, practice, validation
         self.true, self.same_as = true, same_as
-        self.evaluations = self.computations = 0
+        self.evaluations = self.computations = self.months_scored = 0
         self.asked = set()
 
     def name(self, model) -> str:
@@ -194,6 +234,7 @@ class Lab:
     def score(self, model, period) -> np.ndarray:
         """Give the daily errors of a model on the research town, counting the question."""
         self.evaluations += 1
+        self.months_scored += PRACTICE_MONTHS if period == "practice" else VALIDATION_MONTHS
         if (model, period) not in self.asked:
             self.asked.add((model, period))
             self.computations += 1
@@ -284,7 +325,37 @@ def test_one_accumulation_lifecycle_passes_and_fails_the_gate_keeps_throws_away_
     # each turn scores its versions and its parent on practice (3 on turn 1, then 2), and each
     # confirmation started scores the two models on validation
     assert last["model_evaluations"] == 3 + 7 * 2 + 2 * 2
+    assert last["months_scored"] == (3 + 7 * 2) * 36 + 2 * 2 * 12
     assert last["actual_computations"] == len(lab.asked)
+
+
+def test_accumulation_with_reset_goes_back_to_the_champion_only_after_a_throw_away():
+    lab = Lab(
+        script={
+            1: ("th", ["b"]),  # beats a on practice: the new challenger, then thrown away
+            2: ("tc", ["c"]),  # starts from a again, and is dropped. Refused: the same model
+            3: ("th", ["b"]),  # beats a again: the pair b, a was confirmed, so refused
+            4: ("dow", ["d"]),  # so this turn still starts from b. d is confirmed and kept
+            5: ("tc", ["c"]),  # starts from d, and is dropped
+        },
+        practice={"a": 0.0, "b": -0.3, "c": 0.1, "d": -0.6},
+        validation={"a": 0.0, "b": 0.2, "d": -0.3},
+        true={"a": 3.0, "b": 3.1, "c": 3.1, "d": 2.9},
+        same_as={},
+    )
+    result = R.simulate(R.ACCUMULATION_WITH_RESET, "a", lab, rules(turns=5, confirm_every=1))
+
+    assert [row["parent"] for row in result.turns] == ["a", "a", "a", "b", "d"]
+    assert [row["gate"] for row in result.turns] == [
+        *[R.NEW_CHALLENGER, R.DROPPED, R.NEW_CHALLENGER, R.NEW_CHALLENGER, R.DROPPED]
+    ]
+    assert [(row["challenger"], row["champion"]) for row in result.turns] == [
+        *[("a", "a"), ("a", "a"), ("b", "a"), ("d", "d"), ("d", "d")]
+    ]
+    assert [row["verdict"] or row["refusal"] for row in result.confirmations] == [
+        *[R.THROWN, R.REFUSE_SAME, R.REFUSE_PAIR, R.KEPT, R.REFUSE_SAME]
+    ]
+    assert result.checkpoints[-1]["tries"] == 2  # a reset takes no try back
 
 
 def test_one_direct_lifecycle_judges_keeps_throws_away_and_refuses_an_idea_already_judged():

@@ -39,7 +39,7 @@ batch has been run on it yet (`tasks/tepco/README.md`).
                   loop_sim.py    simulates whole batches of 300 ideas, in one batch or over 12
                                  batches with advances, and checks every keep against the truth
                   bundle_sim.py  tests whether small changes add up when submitted together
-                  research_sim.py  simulates today's challenger loop and the loop before #60
+                  research_sim.py  simulates today's challenger loop, the same with a reset, and the loop before #60
                                  over thousands of turns, and checks every decision against the truth
       tepco/    each day's peak electricity demand in the Tokyo area:
         task.toml  its settings: the target column (peak), its unit (GW), periods of

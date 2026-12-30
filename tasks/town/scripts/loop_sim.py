@@ -1,4 +1,4 @@
-"""A simulated batch: 300 research turns, with a random-tweak robot standing in for the agent.
+"""A simulated batch: 300 research turns, with a random agent standing in for the agent.
 
 The town is made up, so we can measure each model's TRUE error: re-live the same years in
 100 parallel towns (same recipe, fresh weather and noise) and average the misses.
@@ -10,7 +10,7 @@ That lets us check every "kept" decision against the truth.
 Each prints its summary and saves every turn in the folder it is run from: loop_sim.csv, and
 loop_sim_advance.csv for `advance`.
 
-The robot is dumber than Claude, but the trap is statistical, so it catches any researcher.
+The random agent is dumber than Claude, but the trap is statistical, so it catches any researcher.
 Each turn it has one idea and tries 7 versions of it privately, then submits the best
 (turn 3 of the real run did exactly this with 7 temperature thresholds). Half its ideas
 tweak a setting; half add a new input that sounds useful but is pure noise in this town:
@@ -502,7 +502,7 @@ def try_count(judged, advanced, count_rule) -> float:
     return counts[count_rule]
 
 
-# ---------------- the robot ----------------
+# ---------------- the random agent ----------------
 # turn 2
 TODAY = dict(
     mode="anchored", th=18.0, tc=18.0, win=7, hist=99, shrink=1.0, dow=True, moy=False, junk=()
@@ -512,7 +512,7 @@ SETTINGS = ["mode", "th", "tc", "win", "hist", "shrink", "dow", "moy"]
 
 
 def propose(p, idea, rng, fresh_ids) -> list[dict]:
-    """The versions of one idea that the robot tries privately: up to 7.
+    """The versions of one idea that the random agent tries privately: up to 7.
 
     Parameters
     ----------
@@ -709,11 +709,11 @@ class Simulation:
         start : dict
             The model the run starts from.
         private : str
-            The period the robot tests on before submitting: "val" (the old loop) or "practice".
+            The period the random agent tests on before submitting: "val" (the old loop) or "practice".
         rule : Callable
             keep_by_days (the old loop) or keep_by_weeks (the judge's rule).
         seed : int
-            The seed of the robot's choices.
+            The seed of the random agent's choices.
         new_input_share : float
             The share of new ideas that add a made-up input. The rest tweak a setting.
         turns : int
@@ -777,7 +777,7 @@ class Simulation:
                     )
                 variants = propose(champ, idea, rng, fresh_ids)
 
-            # the robot tests the versions privately, and submits the best if it beats the champion there
+            # the random agent tests the versions privately, and submits the best if it beats the champion there
             private_maes = [self.score(v, private, as_of).mean() for v in variants]
             best = variants[int(np.argmin(private_maes))]
             submitted = kept = False
@@ -913,7 +913,7 @@ def compare_counts(sim) -> None:
     """Spend the same 300 ideas in one batch and in 12 batches with advances, and print what was kept.
 
     The 12 batches are run under the three rules for the try count, without and with retries.
-    Both of the robot's fixes are on. Every turn is saved in loop_sim_advance.csv.
+    Both of the random agent's fixes are on. Every turn is saved in loop_sim_advance.csv.
 
     Parameters
     ----------

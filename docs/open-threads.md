@@ -80,6 +80,6 @@ What is undecided or unproven. The findings cited by number are in `docs/finding
 - The 60-line limit on `model.py` was removed (ADR 0005); the brief still prefers the
   simpler of two models that score about the same. Stronger controls on a model's
   complexity are not designed.
-- `tasks/town/scripts/loop_sim.py`'s robot submits every idea that looks better on its practice period:
+- `tasks/town/scripts/loop_sim.py`'s random agent submits every idea that looks better on its practice period:
   it has no practice gate, as the loop had (`SUBMIT_PCT`) before issue #60. So about 200 of its 300 ideas are judged, far more than the real
   loop would judge, and its try counts run higher than a real ledger's will.
