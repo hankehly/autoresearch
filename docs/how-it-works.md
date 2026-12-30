@@ -667,3 +667,23 @@ lineage can be followed from `parent` to `candidate`. Nothing is written into a 
 | `runtime.csv` | Run, and one for the batch | seconds, truth_seconds, model_evaluations, months_scored, actual_computations. The one file that differs between two runs of the same command |
 
 Two runs of the same command write the same four other files, byte for byte.
+
+### Comparing settings
+
+    uv run tasks/town/scripts/compare_settings.py FOLDER [FOLDER ...] [--turn 1000]
+
+`compare_settings.py` applies issue #71's decision rule to the batches in the folders. It
+compares each setting with today's loop (accumulation, a 90% practice gate, 12 months of
+practice, 24 of training), paired by seed, and writes nothing. A setting wins only if all
+three hold:
+
+| Measure | Condition |
+|---|---|
+| The champion's true MAE from the weak baseline | Lower by more than 2 standard errors across the seeds |
+| The champion's true MAE from the strong baseline | Not higher by more than 2 standard errors |
+| False positives at confirmation, over both baselines' runs | If each were a coin flip between the two settings, the chance of this one getting at least its count is 5% or more. Against 0 it fails at 5, against 3 at 10 |
+
+A verdict needs 20 seeds. The direct strategy and other training lengths are shown for
+reference and never win. A setting may be split over folders by seed. Batches that differ in
+anything else the comparison rests on, such as the parallel towns, are refused, and so are a
+run that is there twice and seeds that today's loop was not run on.

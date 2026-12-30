@@ -41,6 +41,7 @@ batch has been run on it yet (`tasks/tepco/README.md`).
                   bundle_sim.py  tests whether small changes add up when submitted together
                   research_sim.py  simulates today's challenger loop, the same with a reset, and the loop before #60
                                  over thousands of turns, and checks every decision against the truth
+                  compare_settings.py  applies issue #71's decision rule to research_sim.py's batches
       tepco/    each day's peak electricity demand in the Tokyo area:
         task.toml  its settings: the target column (peak), its unit (GW), periods of
                    6, 12 and 12 months and a reveal lag of 2 days
