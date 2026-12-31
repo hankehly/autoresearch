@@ -87,7 +87,7 @@ COUNT_COLUMNS = {
     for kind in COUNTED
 }
 
-# The truth is measured on the validation months, the holdout months, and both together
+# The truth is measured on two periods (truth_periods()), and on both together
 PERIODS = ["val", "holdout", "both"]
 DIRECT_GATE_PCT = 90  # the direct strategy's practice gate: fixed, as in the loop before #60
 STANDARD_ERRORS = 2  # a true verdict's rule of thumb: beyond 2 paired standard errors
@@ -104,15 +104,24 @@ KEY_COLUMNS = ["strategy", "baseline", "seed"]  # a run's key, the first columns
 
 AS_OF = S.START_AS_OF  # one as-of date per run
 ORIGIN = "2016-01-01"  # every town is drawn from this day on, so a day's weather never depends on the period lengths
-# The parallel towns start this long before validation (the default training and practice
-# lengths, 24 + 12), whatever the run's own lengths. So a model is measured with the same
-# history in every run, and a longer practice period cannot make it look better by itself.
+# The truth is measured on the same months in every run, whatever the run's own lengths: the
+# default validation and holdout lengths, counted back from the as-of date. So a longer
+# validation period cannot change a model's true MAE by itself.
+TRUTH_LENGTHS = {"val": 12, "holdout": 6}
+# The parallel towns start this long before those months (the default training and practice
+# lengths, 24 + 12), for the same reason: a model is measured with the same history in every run.
 TRUTH_HISTORY_MONTHS = 36
 TRAINING_MONTHS = 24  # the default length of the training period: the months before practice
 RESEARCH_TOWN = 3000  # the research town of the run with seed s is drawn from generator 3000 + s
 # The banks of parallel towns: town u is drawn from generator first + u (the days after
-# 2025-12, should a run ever need them, from later + u)
-BANKS = {"development": (1000, 2000), "verification": (5000, 6000)}
+# 2025-12, should a run ever need them, from later + u). A verification bank checks one choice,
+# once: the first was used for issue #71, on 2026-12-31, and is kept so that its check can be
+# run again. A later choice needs the next one.
+BANKS = {
+    "development": (1000, 2000),
+    "verification": (5000, 6000),
+    "verification-2": (7000, 8000),
+}
 # Tells the random agent's generators apart from any other drawn from the same seed
 RANDOM_AGENT = 1
 NEW_INPUT_SHARE = 0.5  # half the random agent's ideas add a made-up input, as in loop_sim.py
@@ -425,7 +434,7 @@ def compared(lab, old, new) -> dict:
     -------
     dict
         true_change_<period> and se_<period> for each of PERIODS, and true_verdict, read
-        off the validation and holdout months together.
+        off the two periods of truth_periods() together.
     """
     a, b = lab.truth(old), lab.truth(new)
     row = {}
@@ -451,7 +460,7 @@ def overstated(lab, champion, challenger, true_change) -> dict:
     champion, challenger : model
         The two models compared.
     true_change : float
-        The challenger's true MAE change on validation and holdout together.
+        The challenger's true MAE change on both truth periods together.
 
     Returns
     -------
@@ -832,26 +841,40 @@ def layout(months, as_of=AS_OF) -> Layout:
     return Layout(days, {name: [pd.Period(m, "M") for m in found[name]] for name in found})
 
 
-def truth_days(run_layout) -> pd.DatetimeIndex:
-    """List the parallel towns' days: from TRUTH_HISTORY_MONTHS before validation to the as-of date.
+def truth_periods(as_of=AS_OF) -> dict[str, list[pd.Period]]:
+    """List the months the truth is measured on: the same in every run (TRUTH_LENGTHS).
 
     Parameters
     ----------
-    run_layout : Layout
-        The run's layout. Only its validation and holdout periods are read.
+    as_of : pd.Period
+        The as-of date.
+
+    Returns
+    -------
+    dict[str, list[pd.Period]]
+        "holdout", the last 6 months to the as-of date, and "val", the 12 before them. They
+        are the run's own validation and holdout periods when it has the default lengths.
+    """
+    val, holdout = TRUTH_LENGTHS["val"], TRUTH_LENGTHS["holdout"]
+    months = list(pd.period_range(as_of - (val + holdout) + 1, as_of, freq="M"))
+    return {"val": months[:val], "holdout": months[val:]}
+
+
+def truth_days(as_of=AS_OF) -> pd.DatetimeIndex:
+    """List the parallel towns' days: from TRUTH_HISTORY_MONTHS before the truth's first month.
+
+    Parameters
+    ----------
+    as_of : pd.Period
+        The as-of date, the last month.
 
     Returns
     -------
     pd.DatetimeIndex
-        The days, the same for every training and practice length.
-
-    Raises
-    ------
-    ValueError
-        If they would start before ORIGIN.
+        The days, the same whatever the run's period lengths.
     """
-    val, holdout = run_layout.periods["val"], run_layout.periods["holdout"]
-    return days_of("The parallel towns", val[0] - TRUTH_HISTORY_MONTHS, holdout[-1])
+    first = truth_periods(as_of)["val"][0] - TRUTH_HISTORY_MONTHS
+    return days_of("The parallel towns", first, as_of)
 
 
 def make_bank(bank, towns, days) -> list[S.Town]:
@@ -860,7 +883,7 @@ def make_bank(bank, towns, days) -> list[S.Town]:
     Parameters
     ----------
     bank : str
-        "development" or "verification" (BANKS).
+        A name in BANKS.
     towns : int
         How many.
     days : pd.DatetimeIndex
@@ -890,9 +913,9 @@ class TownLab:
         self.scores, self.truths = {}, {}
         self.evaluations = self.months_scored = self.computations = 0
         self.truth_seconds = 0.0
-        val, holdout = layout.periods["val"], layout.periods["holdout"]
-        self.truth_months = val + holdout
-        self.val_days = len(S.month_days(self.town, val))
+        measured = truth_periods()
+        self.truth_months = measured["val"] + measured["holdout"]
+        self.val_days = sum(month.days_in_month for month in measured["val"])
 
     def name(self, p) -> str:
         """The model's ID (model_id())."""
@@ -920,7 +943,7 @@ class TownLab:
         return S.errors(p, self.town, self.layout.periods[period])
 
     def truth(self, p) -> Truth:
-        """A model's true MAEs in the parallel towns, on the validation and holdout months."""
+        """A model's true MAEs in the parallel towns, on the months of truth_periods()."""
         key = model_id(p)
         if key not in self.truths:
             began = time.perf_counter()
@@ -951,19 +974,17 @@ class TownLab:
 BANK_TOWNS = []  # the parallel towns of the process's batch, drawn once per process
 
 
-def draw_bank(bank, towns, months) -> None:
+def draw_bank(bank, towns) -> None:
     """Draw the batch's parallel towns once, for every run the process makes.
 
     Parameters
     ----------
     bank : str
-        "development" or "verification".
+        A name in BANKS.
     towns : int
         How many.
-    months : dict[str, int]
-        The period lengths (layout()).
     """
-    BANK_TOWNS[:] = make_bank(bank, towns, truth_days(layout(months)))
+    BANK_TOWNS[:] = make_bank(bank, towns, truth_days())
 
 
 def run_one(job) -> tuple[dict, Result, float, float]:
@@ -1046,7 +1067,7 @@ def run_batch(asked) -> None:
         "holdout_months": asked.holdout_months,
     }
     run_layout = layout(months)  # stops here if the periods do not fit
-    bank_days = truth_days(run_layout)  # or here, if the parallel towns' do not
+    bank_days = truth_days()
     rules = {
         "turns": asked.turns,
         "confirm_every": asked.confirm_every,
@@ -1082,20 +1103,20 @@ def run_batch(asked) -> None:
         **months,
         "periods": {name: [str(m[0]), str(m[-1])] for name, m in run_layout.periods.items()},
         "truth_history_months": TRUTH_HISTORY_MONTHS,
-        "truth_months": "the validation and holdout months together; each also alone",
+        "truth_periods": {name: [str(m[0]), str(m[-1])] for name, m in truth_periods().items()},
         "generalization_gap": "practice MAE change on the research town minus the true MAE"
-        " change on the validation and holdout months together",
+        " change on both truth periods together",
         "git": git_state(),
     }
 
     began = time.perf_counter()
     if asked.processes == 1:
-        draw_bank(asked.bank, asked.towns, months)
+        draw_bank(asked.bank, asked.towns)
         done = [run_one(job) for job in jobs]
     else:
         context = multiprocessing.get_context("spawn")
         with context.Pool(
-            asked.processes, initializer=draw_bank, initargs=(asked.bank, asked.towns, months)
+            asked.processes, initializer=draw_bank, initargs=(asked.bank, asked.towns)
         ) as pool:
             done = pool.map(run_one, jobs, chunksize=1)
     seconds = time.perf_counter() - began
@@ -1152,8 +1173,8 @@ def summarize(checkpoints, seconds, out) -> None:
 def measure_lags(asked) -> None:
     """Print the true effect of each lag: added alone to TODAY and to BEST, and added to lag 1.
 
-    Each row compares a model with the same model plus one more lag, on the validation and
-    holdout months together, in the bank's parallel towns.
+    Each row compares a model with the same model plus one more lag, on both truth periods
+    together, in the bank's parallel towns.
 
     Parameters
     ----------
@@ -1165,10 +1186,8 @@ def measure_lags(asked) -> None:
         **settings.lengths(settings.read(TASK)),
     }
     run_layout = layout(months)
-    lab = TownLab(0, make_bank(asked.bank, asked.towns, truth_days(run_layout)), run_layout)
-    print(
-        f"{asked.towns} towns of the {asked.bank} bank; the validation and holdout months together"
-    )
+    lab = TownLab(0, make_bank(asked.bank, asked.towns, truth_days()), run_layout)
+    print(f"{asked.towns} towns of the {asked.bank} bank; both truth periods together")
     steps = [((), 1), ((), 2), ((), 3), ((1,), 2), ((1,), 3), ((1, 2), 3)]
     for name, start in [("TODAY", dict(S.TODAY, lags=())), ("BEST", dict(S.BEST, lags=()))]:
         for before, k in steps:
@@ -1241,8 +1260,8 @@ def arguments() -> argparse.Namespace:
     asked = parser.parse_args()
     if asked.towns < 2 or (asked.command == "run" and (asked.turns < 1 or asked.seeds < 1)):
         parser.error("--towns must be at least 2, and --turns and --seeds at least 1")
-    # Research towns are drawn from 3000 + s and parallel towns from 1000 + u, 2000 + u,
-    # 5000 + u and 6000 + u: within these limits no two towns share a generator.
+    # Research towns are drawn from 3000 + s and parallel towns from the thousands in BANKS:
+    # within these limits no two towns share a generator.
     if asked.towns > 1000 or (
         asked.command == "run"
         and not 0 <= asked.first_seed <= asked.first_seed + asked.seeds <= 1000

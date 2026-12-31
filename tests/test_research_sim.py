@@ -161,35 +161,45 @@ def test_checkpoints_fall_every_checkpoint_every_turns_and_at_the_named_turns():
 # --- The days the truth is measured from ------------------------------------------------------
 
 
-@pytest.mark.parametrize(("training", "practice"), [(24, 12), (24, 24), (24, 36), (12, 36), (1, 1)])
-def test_the_parallel_towns_start_36_months_before_validation_whatever_the_run_lengths(
-    training, practice
+def test_the_truth_is_measured_on_the_default_validation_and_holdout_months():
+    lengths = R.settings.lengths(R.settings.read(R.TASK))
+    run = R.layout({"training_months": R.TRAINING_MONTHS, **lengths})
+    measured = R.truth_periods()
+    assert measured == {name: run.periods[name] for name in ("val", "holdout")}
+    ends = [str(month) for months in measured.values() for month in (months[0], months[-1])]
+    assert ends == ["2024-07", "2025-06", "2025-07", "2025-12"]
+
+
+def test_the_parallel_towns_start_36_months_before_the_truths_first_month():
+    days = R.truth_days()
+    assert (str(days[0].date()), str(days[-1].date())) == ("2021-07-01", "2025-12-31")
+
+
+@pytest.mark.parametrize(
+    ("training", "practice", "validation", "holdout"),
+    [(24, 12, 12, 6), (24, 36, 12, 6), (24, 36, 24, 6), (24, 36, 36, 6), (1, 1, 1, 1)],
+)
+def test_a_labs_truth_covers_the_same_months_whatever_the_run_lengths(
+    monkeypatch, training, practice, validation, holdout
 ):
+    monkeypatch.setattr(R.S, "Town", lambda *args, **kwargs: None)  # draw no town
     run = R.layout(
         {
             "training_months": training,
             "practice_months": practice,
-            "validation_months": 12,
-            "holdout_months": 6,
+            "validation_months": validation,
+            "holdout_months": holdout,
         }
     )
-    days = R.truth_days(run)
-    # validation is 2024-07 to 2025-06 in every one of these runs
-    assert (str(days[0].date()), str(days[-1].date())) == ("2021-07-01", "2025-12-31")
+    lab = R.TownLab(0, [], run)
+    assert (str(lab.truth_months[0]), str(lab.truth_months[-1])) == ("2024-07", "2025-12")
+    assert lab.val_days == 365  # 2024-07 to 2025-06
 
 
-def test_the_parallel_towns_are_refused_a_start_before_the_first_day_a_town_is_drawn():
-    # the run itself fits: it starts in 2017-05. 36 months before its validation is 2014-07
-    run = R.layout(
-        {
-            "training_months": 1,
-            "practice_months": 1,
-            "validation_months": 96,
-            "holdout_months": 6,
-        }
-    )
-    with pytest.raises(ValueError, match="2014-07"):
-        R.truth_days(run)
+def test_no_two_banks_and_no_research_town_share_a_generator():
+    firsts = [R.RESEARCH_TOWN, *(first for pair in R.BANKS.values() for first in pair)]
+    assert len({first // 1000 for first in firsts}) == len(firsts)  # each has its own thousand
+    assert all(first % 1000 == 0 for first in firsts)
 
 
 # --- One whole research lifecycle, with made-up arrays ----------------------------------------

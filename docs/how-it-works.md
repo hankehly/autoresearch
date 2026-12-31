@@ -494,18 +494,24 @@ towns: the same recipe, with fresh weather and noise. Every town is drawn from 2
 so its weather on a given day does not depend on the period lengths. The research town's
 days are then cut to the run's periods.
 
-The parallel towns' days are cut differently: they always start 36 months before validation
-(24 + 12, the default training and practice lengths), whatever the run's own lengths. A
-model may fit on every earlier day its town has, so if these towns followed the run's
-lengths, a run with 36 months of practice would measure each model with two more years to
-learn from. Its models would then look better for a reason that has nothing to do with the search.
-With the same days, a model has the same true MAE whatever the training and practice lengths.
-The price: a run with more than 36 months before validation judges a model with more history
-than its true MAE is measured with, so its verdicts and the truth are not quite about the
-same fitted model.
+The truth is measured on the same months in every run, whatever the run's own lengths: 18
+months, counted back from the as-of date. They are the default validation period (12) and
+holdout (6). A run with 36 months of validation is judged on 36 months of its research
+town, and its models' true MAEs still cover the same 18 months. Otherwise two runs with
+different validation lengths would be measured on different months, and could not be
+compared.
+
+The parallel towns always start 36 months before those 18 (24 + 12, the default training and
+practice lengths), for the same reason. A model may fit on every earlier day its town has, so
+if these towns followed the run's lengths, a run with 36 months of practice would measure
+each model with two more years to learn from. Its models would then look better for a reason
+that has nothing to do with the search. With the same days, a model has the same true MAE
+whatever the four lengths. The price: a run with more than 36 months before validation judges
+a model with more history than its true MAE is measured with, so its verdicts and the truth
+are not quite about the same fitted model.
 
 - **True MAE**: a model's MAE averaged over the parallel towns, on the same months in each:
-  the validation months, the holdout months, and both together.
+  the first 12 of the 18 (`val` in the files), the last 6 (`holdout`), and all 18 (`both`).
 - Every turn's candidate is measured against the model the turn compared it with, accepted
   or not. The other versions are not measured. Every confirmation is measured the same way.
 - **Paired change**: the town-by-town differences in true MAE (new minus old), averaged.
@@ -549,7 +555,8 @@ confirmations for the challenger against the champion.
 | The random agent's turn t, seed s | `numpy.random.default_rng([s, t, 1])` |
 | Its made-up inputs on turn t | Ids 7t to 7t + 6 (loop_sim.py's `junk()`), drawn like the weather from the town's first day, 2016-01-01 |
 | Parallel town u, development bank (the default) | Generator 1000 + u |
-| Parallel town u, verification bank (`--bank verification`) | Generator 5000 + u |
+| Parallel town u, first verification bank (`--bank verification`) | Generator 5000 + u |
+| Parallel town u, second verification bank (`--bank verification-2`) | Generator 7000 + u |
 | The bootstrap resamples | The judge's `re_deals()`, unchanged: seed 0 |
 
 Seeds must lie within 0 to 999 and `--towns` be at most 1000, so no two towns share a
@@ -559,11 +566,12 @@ So two strategies on the same seed see the same research town and the same rando
 the same turn, whatever happened before. Every comparison of one period length meets the
 same 10,000 resamples, as in production: a run never draws its own.
 
-The development bank is for building and choosing. The verification bank is for checking a
+The development bank is for building and choosing. A verification bank is for checking a
 choice once. **Once verification results have been seen, choosing a policy again needs a
 fresh verification bank**, with new seeds: reusing it would fit the choice to it. The
-verification bank was used on 2026-12-31, for #71 with seeds 20 to 39 (finding 11). So the
-next choice, #74's for example, needs a new bank first.
+first bank was used on 2026-12-31, for #71 with seeds 20 to 39 (finding 11), and is kept so
+that its check can be run again. The second is unused, and is for #74. A choice after that
+needs a new one in `BANKS`.
 
 ### The random agent, and how it differs from the agent
 
@@ -662,7 +670,7 @@ lineage can be followed from `parent` to `candidate`. Nothing is written into a 
 
 | File | One row per | Columns |
 |---|---|---|
-| `config.json` | The batch | Every setting, the seeds, the research towns' and the bank's generators, the strategies, the baselines' IDs, the periods, the parallel towns' first and last days, the git commit and whether the worktree had changes |
+| `config.json` | The batch | Every setting, the seeds, the research towns' and the bank's generators, the strategies, the baselines' IDs, the periods, the months the truth is measured on, the parallel towns' first and last days, the git commit and whether the worktree had changes |
 | `turns.csv` | Turn | strategy, baseline, seed, turn, idea, versions, parent (the model the turn started from), candidate, practice_win_pct, gate (`new challenger`, `to the judge`, `dropped on practice` or `no change`), challenger and champion (after the turn; challenger is empty in direct), practice_change, true_change and se for val, holdout and both, true_verdict, outcome (the gate's), generalization_gap |
 | `confirmations.csv` | Confirmation (direct: judgement) | strategy, baseline, seed, turn, challenger (direct: the candidate), champion, status (`started` or `skipped`), refusal, try_number (the number judged as), bar_pct, win_pct, verdict (`KEPT` or `thrown away`), true_change and se for val, holdout and both, true_verdict, practice_change, generalization_gap, true_outcome. The columns from true_change on are empty when it was skipped |
 | `checkpoints.csv` | Checkpoint | strategy, baseline, seed, turn, champion, challenger, their true MAEs and standard errors for val, holdout and both, true_change and se for each, true_verdict, practice_change, generalization_gap, the counts of each outcome at the gate and at confirmations (true_positive, false_negative, false_positive, true_negative, too_close_to_call, equivalent), tries, model_evaluations, months_scored, actual_computations. The last turn's row holds the run's counts |
@@ -674,18 +682,30 @@ Two runs of the same command write the same four other files, byte for byte.
 
     uv run tasks/town/scripts/compare_settings.py FOLDER [FOLDER ...] [--turn 1000]
 
-`compare_settings.py` applies issue #71's decision rule to the batches in the folders. It
-compares each setting with today's loop (accumulation, a 90% practice gate, 12 months of
-practice, 24 of training), paired by seed, and writes nothing. A setting wins only if all
-three hold:
+`compare_settings.py` applies a study's decision rule to the batches in the folders. It
+compares each setting with the study's reference, paired by seed, and writes nothing. A
+setting is its strategy, practice gate, practice, training and validation lengths, and
+confirmation schedule. It wins only if all three hold:
 
 | Measure | Condition |
 |---|---|
 | The champion's true MAE from the weak baseline | Lower by more than 2 standard errors across the seeds |
-| The champion's true MAE from the strong baseline | Not higher by more than 2 standard errors |
+| The champion's true MAE from the strong baseline | Not higher by more than the rule's limit |
 | False positives at confirmation, over both baselines' runs | If each were a coin flip between the two settings, the chance of this one getting at least its count is 5% or more. Against 0 it fails at 5, against 3 at 10 |
 
-A verdict needs 20 seeds. The direct strategy and other training lengths are shown for
-reference and never win. A setting may be split over folders by seed. Batches that differ in
-anything else the comparison rests on, such as the parallel towns, are refused, and so are a
-run that is there twice and seeds that today's loop was not run on.
+There are two rules, each fixed before its study's results were read:
+
+| | `--rule 71` (the default) | `--rule 74` |
+|---|---|---|
+| Reference | Today's loop: accumulation, 12 months of practice | #71's choice: accumulation with reset, 36 months of practice |
+| Limit from the strong baseline | 2 standard errors | 0.005 MWh |
+| Seeds a verdict needs | 20 | 40 |
+| Which winner goes forward | The lowest true MAE from the weak baseline | Of the winners within 1 standard error of that one (of their paired difference), the shortest validation period, then the fewest confirmations |
+
+Both references have a 90% practice gate, 24 months of training, 12 of validation and a
+confirmation every 50 turns.
+
+The direct strategy and other training lengths are shown for information and never win. A
+setting may be split over folders by seed. Batches that differ in anything else the
+comparison rests on, such as the parallel towns or the months the truth is measured on, are
+refused, and so are a run that is there twice and seeds that the reference was not run on.

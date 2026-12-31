@@ -279,16 +279,17 @@ checks in full. `CLAUDE.md` has the short version.
   arrays: the practice gate and the validation verdict against the judge's own
   `win_share()` and `bar()`, when a confirmation is due and when it is refused, the direct
   strategy's refusal, what a keep and a throw-away do, with and without a reset, the true
-  verdicts and outcomes, and the days the parallel towns start and end on. Then it runs
+  verdicts and outcomes, that the truth covers the same months whatever the run's lengths,
+  the days the parallel towns start and end on, and that no two banks share a town. Then it runs
   three whole lifecycles, one per strategy, through the simulator's engine with a stand-in lab of made-up
   arrays. It builds no town and runs no simulation. `research_sim.py` is on pytest's path
   (`pyproject.toml`), so the test can `import research_sim`; importing it reads the town's
   `task.toml` and writes nothing.
 - If you change `tasks/town/scripts/compare_settings.py`, run
-  `tests/test_compare_settings.py` (about 1 s, Docker stopped). It checks issue #71's
-  decision rule on made-up batches: the three conditions at their edges, the false-positive
-  counts the rule was agreed on, batches split by seed, the settings that never win, and
-  the batches that are refused.
+  `tests/test_compare_settings.py` (about 1 s, Docker stopped). It checks the decision rules
+  of issues #71 and #74 on made-up batches: the three conditions at their edges, the
+  false-positive counts the rule was agreed on, which winner goes forward, batches split by
+  seed, the settings that never win, and the batches that are refused.
 - A model gets its `history` without a copy being made (pandas copy-on-write, switched on
   in `runner.py` and `agent/practice.py`). Writing to `history` is safe: the
   next call still sees the original table. Known cost that stays: the runner rebuilds its
