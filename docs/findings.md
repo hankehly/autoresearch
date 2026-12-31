@@ -1,7 +1,7 @@
 # What we learned
 
 The project started in a Claude chat (2026-11-05 to 2026-11-08). These findings carry
-over what was learned there and in the work since (through 2026-12-07, finding 10).
+over what was learned there and in the work since (through 2027-01-01, finding 11).
 Other files cite them by number.
 
 Numbers are in MWh per day, except finding 10's, which are in GW (the TEPCO task). A margin
@@ -11,7 +11,7 @@ MAE minus the champion's, so below zero is better. For example, an MAE change wh
 standard deviation is 0.039 has a margin of error of 0.064: the idea reaches a win share of
 95% when its MAE change is below -0.064. Until 2026-12-05 these
 findings gave the standard deviation itself, so dividing a margin of error by 1.645 gives
-the older number back.
+the older number back. Finding 11 gives standard errors across seeds, and says so.
 
 1. Run 1, old rules (the agent had the scored year; a fixed 95% confidence level, with bootstrap
    resamples of single days): it found
@@ -249,3 +249,136 @@ the older number back.
       recent errors had a practice win share of 99.92% in batch 1 (turn 19), and the same
       with a window of 365 or 450 days had 70.88% to 90.99% in batch 2 (turns 21, 28 and 33).
       Part of its drop in practice MAE belonged to the old practice months.
+11. Which of the loop's settings gives a better final model (issue #71, run on 2026-12-30 to
+    2027-01-01 with `tasks/town/scripts/research_sim.py` at commit `acd9014`; about 37 hours
+    on a 10-core Mac). "Today's loop" is accumulation, a 90% practice gate and 12 months of
+    practice. The recommendation is **36 months of practice, a 90% gate, and accumulation
+    with reset**. Nearly all of the gain comes with the longer practice period alone, so
+    lengthen practice first, and build the reset if a real loop is seen to get stuck. No
+    production setting was changed.
+
+    How it was measured: every setting ran for 1,000 turns with a confirmation every 50, on
+    20 seeds, from a weak and a strong baseline. True MAE is measured on 100 parallel towns.
+    Changes are paired by seed, with standard errors across the seeds in brackets. The
+    decision rule was fixed before any run (`docs/how-it-works.md`, "Comparing settings").
+
+    From the weak baseline, on the development bank. Practice and training are in months.
+    Today's loop is the first row. Training length is not a setting (it is every month before
+    practice), so rows with other than 24 are for reference:
+
+    | Strategy | Gate | Practice / training | True MAE, turn 100 | True MAE, turn 1,000 | Change against today's loop | False positives, 40 runs | Verdict |
+    |---|---|---|---|---|---|---|---|
+    | Accumulation | 90% | 12 / 24 | 2.967 | 2.967 | | 0 | |
+    | With reset | 90% | 12 / 24 | 2.948 | 2.880 | -0.087 (0.026) | 0 | Wins |
+    | With reset | 50% | 12 / 24 | 2.972 | 2.915 | -0.052 (0.035) | 0 | Does not win |
+    | With reset | 70% | 12 / 24 | 2.926 | 2.911 | -0.056 (0.029) | 0 | Does not win |
+    | With reset | 80% | 12 / 24 | 2.945 | 2.897 | -0.070 (0.026) | 0 | Wins |
+    | With reset | 95% | 12 / 24 | 2.957 | 2.887 | -0.080 (0.030) | 2 | Wins |
+    | With reset | 90% | 24 / 24 | 2.889 | 2.871 | -0.096 (0.032) | 1 | Wins |
+    | **With reset** | **90%** | **36 / 24** | **2.854** | **2.848** | **-0.119 (0.028)** | **1** | **Wins, the lowest that can be chosen** |
+    | Accumulation | 90% | 36 / 24 | 2.854 | 2.854 | -0.113 (0.027) | 0 | Meets the rule, but run after the final check |
+    | With reset | 90% | 12 / 36 | 2.918 | 2.860 | -0.107 (0.028) | 1 | Reference only |
+    | With reset | 90% | 36 / 12 | 2.860 | 2.837 | -0.131 (0.029) | 1 | Reference only |
+    | Direct (before #60) | 90% | 12 / 24 | 2.999 | 2.958 | -0.009 (0.034) | 6 | Reference only |
+
+    - From the strong baseline no setting kept a change that was truly better. The largest
+      difference from today's loop was +0.0003, so those runs show no harm and no help.
+    - **The final check passed.** It ran once, on the verification bank, which had not been
+      used before, and on seeds 20 to 39, used before only to try the commands (10 turns, on 5
+      development towns). The recommended setting ended at 2.833 against today's 2.959: -0.126
+      (0.031), better in 18 seeds, the same in 1 and worse in 1. From the strong baseline the
+      difference was +0.0001 (0.0001). It kept 2 false positives in 40 runs, against 0.
+    - **What each change adds.** At 36 months of practice the reset changed the final model's
+      true MAE in 1 of 20 seeds. How the gain splits differs between the banks:
+
+      | Step, weak baseline | Development bank | Verification bank |
+      |---|---|---|
+      | Add the reset, at 12 months | -0.087 (0.026) | -0.026 (0.016) |
+      | Then 12 to 36 months of practice | -0.032 (0.019) | -0.100 (0.028) |
+      | 12 to 36 months, without a reset | -0.113 (0.027) | Not run |
+      | Add the reset, at 36 months | -0.006 (0.006) | Not run |
+
+      The last two rows were added after the final check, so they explain the result and
+      were not part of the choice. Longer practice without a reset has had no final check.
+    - **Why both help.** With 12 months of practice the challenger gathers made-up inputs that
+      looked good on practice by chance, and then fails every confirmation. Today's loop never
+      improved the weak baseline in 9 of 20 seeds on the development bank. With a reset, with 36
+      months, or with both, that was 1. On the verification bank it was 7 for today's loop, 5
+      with a reset and 1 with both. The generalization gap at confirmations shows the cause
+      (practice MAE change minus true MAE change, development bank; further below zero means
+      practice promised more than was there):
+
+      | Weak baseline | Practice MAE change | True MAE change | Generalization gap |
+      |---|---|---|---|
+      | Today's loop | -0.390 | -0.025 | -0.365 |
+      | With reset, 12 months | -0.089 | -0.026 | -0.063 |
+      | Accumulation, 36 months | -0.142 | -0.030 | -0.110 |
+      | With reset, 36 months | -0.057 | -0.033 | -0.024 |
+
+    - **Practice gate: keep one fixed value, 90%.** No other gate had a lower true MAE, though
+      each is within 2 standard errors of 90%. A looser gate lets through more truly better
+      ideas and many more truly worse ones: per run from the weak baseline, 47 and 378 at 50%,
+      8 and 72 at 90%, 6 and 37 at 95%. Nothing here supports a different gate for each task.
+      The gate is a rule of thumb, not a guarantee: at 90%, most ideas that pass it are truly
+      worse, and the confirmation is what stops them.
+    - **Practice length: up to 36 months, keeping at least 12 for training.** With a reset, 12
+      to 36 months lowered the true MAE by 0.032 (0.019) on the development bank and 0.100
+      (0.028) on the verification bank. More training gave no clear gain: -0.020 (0.016) with
+      12 months of practice, +0.011 (0.006) with 36. Of the three ways to split 48 months, 36
+      for practice and 12 for training did best, but not clearly. 36 was the longest tried.
+      - What is traded: more practice months cover each season more often, so chance matters
+        less. They leave fewer months to train on, and the oldest are further from today. Each
+        practice evaluation also costs three times as much at 36 months as at 12.
+      - The town never changes, so old months never mislead in it. On real data they can, so
+        use fewer practice months after a known change.
+      - TEPCO cannot have 36 yet. Its store starts at 2021-04, so under the as-of date 2025-11
+        there are 38 months before validation: 36 of practice would leave 2 for training. 24
+        would leave 14. At its newest month, 2026-11, there are 50, so 36 would leave 14, but
+        that spends every month kept for advances. Its practice gains have also followed drift
+        in demand (finding 10), which the town cannot test. The lengths are fixed once a ledger
+        is started.
+    - **The gain lasts, and long runs add little.** Over 5,000 turns (5 seeds, so no verdict)
+      the lead from the weak baseline was -0.127 (0.062) at turn 1,000 and the same at 5,000.
+      Neither loop kept anything after turn 250. In the 1,000-turn runs of the recommended
+      setting, on both banks, 1 of the 45 kept changes from the weak baseline came later than
+      that. Without a reset the challenger kept getting worse: at turn 5,000 it held over 100
+      made-up inputs and was on average truly worse than the champion, from both baselines.
+    - **What still holds it back is the validation period, not the try count.** From the weak
+      baseline the recommended setting turned down 7.4 truly better challengers per run on the
+      development bank, against 1.05 kept. Of those 147 false negatives only 8 had a win share
+      of 95% or more, so even the lowest confidence level would have kept few of them. Half
+      were truly better by 0.021 or less, which 12 months of validation cannot certify
+      (findings 4 and 9).
+    - What each run cost, per run from the weak baseline. Runtime is the median, is mostly the
+      cost of measuring the truth, and is rough: other work shared the Mac.
+
+      | 1,000 turns | Tries | False negatives at the gate | False negatives at confirmation | Model evaluations | Months scored | Runtime |
+      |---|---|---|---|---|---|---|
+      | Today's loop | 17.5 | 153 | 7.0 | 6,425 | 77,095 | 55 min |
+      | With reset, 12 months | 19.8 | 139 | 3.8 | 6,399 | 76,783 | 14 min |
+      | With reset, 36 months | 19.3 | 82 | 7.4 | 6,380 | 228,755 | 11 min |
+      | Accumulation, 36 months | 16.0 | 77 | 6.1 | 6,377 | 228,821 | 37 min |
+
+    - An idea that drops an input was tried in a probe first (500 turns, 3 seeds from each
+      baseline) and left out: 0 of 90 drops passed the gate. An input that got in by looking
+      good on the practice months looks like a loss when it is dropped on the same months.
+    - Limits:
+      - The random agent does not learn or plan, so this measures the loop, not the agent.
+        A real agent may gather fewer useless inputs, and gain less from either change.
+      - One setting was changed at a time. Other gates were not tried with 36 months, and other
+        gates were tried only with a reset (Parts 2 and 3 were cut to that on 2026-12-30, after
+        Part 1's result and before their own).
+      - Several settings were compared and the lowest picked, so the development bank's
+        numbers may flatter it. The final check is the number to quote.
+      - A reset lets a validation verdict decide where exploration continues from, which
+        today's loop never does.
+      - The amounts in MWh belong to this town.
+
+    The plan and the results are in issue #71's comments. The runs are in four folders of
+    `scratch/` that are not in git (`2026-12-30-71-part-1/`, `2026-12-30-71-parts-2-3-reset/`,
+    `2026-12-31-71-final-check/` and `2026-12-31-71-after-check/`). The same command at the same
+    commit writes the same results. This one is the recommended setting's final check:
+
+        uv run tasks/town/scripts/research_sim.py run --out FOLDER --bank verification \
+            --strategies accumulation-with-reset --challenge-pct 90 --practice-months 36 \
+            --first-seed 20 --seeds 20 --turns 1000

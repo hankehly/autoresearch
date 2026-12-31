@@ -25,7 +25,8 @@ What is undecided or unproven. The findings cited by number are in `docs/finding
   top of the agent's ledger. 90% means an MAE change below zero by about 0.8 times
   its margin of error at a 95% confidence level, in any units. In the first real batch 14 of 25
   ideas cleared it, and it stopped 10 ideas that were truly not better and 1 that was
-  (finding 9). Revisit it once the full ledger has a few dozen judged ideas; it has 16.
+  (finding 9). In simulation no gate from 50% to 95% did better (finding 11). Unproven with a
+  real agent: revisit it once the full ledger has a few dozen judged ideas; it has 16.
 - Near-misses: until issue #60 the brief (rule 2) let the agent try again, as it was, an
   idea thrown away under an older as-of date, and the retry counted as a try. Rules 2 and 3
   are gone (ADR 0005): no turn is thrown away now, and the brief tells the agent not to undo
@@ -58,10 +59,15 @@ What is undecided or unproven. The findings cited by number are in `docs/finding
 - Port the judge to the real load-forecasting data. For racing, score by log loss against the
   market's odds rather than by ROI.
 - Nothing stops an advance during a batch; add a guard only if it goes wrong.
-- Exploration and confirmation (issues #50 to #53, designed 2026-12-10): an exploration
-  turn replaces the model it started from when its practice win share against that model
-  reaches 90%. 90% is a starting point, not a decision. Compare 50%, 70%, 80%, 90% and 95%
-  in long simulated batches on the town before settling it.
+- Finding 11's recommendation is not in production: 36 months of practice, and a reset of the
+  challenger after a thrown-away confirmation. Undecided or unproven:
+  - Whether to lengthen each task's `practice_months`. A ledger's lengths are fixed until
+    `reset`, and TEPCO has too few months for 36.
+  - Whether to build the reset. At 36 months it changed 1 of 20 simulated runs. Build it if a
+    real challenger is seen to keep failing confirmation.
+  - Whether longer practice without the reset passes a final check. It has had none.
+  - Whether more than 36 months helps, and how far back practice may go on real data that
+    drifts. The town never changes, so it cannot say.
 - Not built (ADR 0005), because confirmation is started by hand and neither failure has
   been seen: refusing a challenger that is nearly, not exactly, the same as one already
   judged on the same validation months, and refusing confirmations that test a thrown-away

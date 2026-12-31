@@ -450,7 +450,7 @@ cited by number are in `docs/findings.md`.
 loop with a challenger: how often the practice gate and each confirmation get it right, how
 much a run's practice numbers overstate what it truly gained, and what that costs. It
 chooses no settings: it runs the settings it is given, and writes what happened. Comparing
-strategies, thresholds, schedules and period lengths is #71's and #74's work.
+strategies, thresholds and period lengths was #71's work (finding 11), and schedules are #74's.
 
     uv run tasks/town/scripts/research_sim.py run --out FOLDER [options]   # a batch of runs
     uv run tasks/town/scripts/research_sim.py lags                         # the lags' true effects
@@ -561,7 +561,9 @@ same 10,000 resamples, as in production: a run never draws its own.
 
 The development bank is for building and choosing. The verification bank is for checking a
 choice once. **Once verification results have been seen, choosing a policy again needs a
-fresh verification bank**, with new seeds: reusing it would fit the choice to it.
+fresh verification bank**, with new seeds: reusing it would fit the choice to it. The
+verification bank was used on 2026-12-31, for #71 with seeds 20 to 39 (finding 11). So the
+next choice, #74's for example, needs a new bank first.
 
 ### The random agent, and how it differs from the agent
 
