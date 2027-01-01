@@ -115,8 +115,8 @@ TRAINING_MONTHS = 24  # the default length of the training period: the months be
 RESEARCH_TOWN = 3000  # the research town of the run with seed s is drawn from generator 3000 + s
 # The banks of parallel towns: town u is drawn from generator first + u (the days after
 # 2025-12, should a run ever need them, from later + u). A verification bank checks one choice,
-# once: the first was used for issue #71, on 2026-12-31, and is kept so that its check can be
-# run again. A later choice needs the next one.
+# once: the first was used for issue #71, on 2026-12-31, and the second for issue #74, on
+# 2027-01-01. They are kept so that their checks can be run again. A later choice needs a new one.
 BANKS = {
     "development": (1000, 2000),
     "verification": (5000, 6000),

@@ -1,7 +1,7 @@
 # What we learned
 
 The project started in a Claude chat (2026-11-05 to 2026-11-08). These findings carry
-over what was learned there and in the work since (through 2027-01-01, finding 11).
+over what was learned there and in the work since (through 2027-01-02, finding 12).
 Other files cite them by number.
 
 Numbers are in MWh per day, except finding 10's, which are in GW (the TEPCO task). A margin
@@ -382,3 +382,109 @@ the older number back. Finding 11 gives standard errors across seeds, and says s
         uv run tasks/town/scripts/research_sim.py run --out FOLDER --bank verification \
             --strategies accumulation-with-reset --challenge-pct 90 --practice-months 36 \
             --first-seed 20 --seeds 20 --turns 1000
+
+12. How often to confirm a challenger, and how long the validation period should be (issue
+    #74, run on 2027-01-01 and 2027-01-02 with `tasks/town/scripts/research_sim.py` at commit
+    `9fcfbac`; about 16 hours on a 10-core Mac). The answer is **no change recommended**: 12
+    months of validation and a confirmation every 50 turns. A 36-month validation period
+    passed the decision rule on the development bank and then failed its final check.
+
+    How it was measured: as in finding 11, for 1,000 turns. The reference is finding 11's
+    recommended setting (accumulation with reset, a 90% gate, 36 months of practice, 24 of
+    training). Extra validation months were added to the data, so practice and training kept
+    their lengths and moved to earlier months. True MAE is measured on the same 18 months in
+    every run. The decision rule was fixed before any run (`docs/how-it-works.md`, "Comparing
+    settings").
+
+    From the weak baseline, on the development bank with 40 seeds (0 to 39). Changes are
+    paired by seed, with standard errors in brackets:
+
+    | Validation | A confirmation every | True MAE, turn 1,000 | Change against the reference | False positives, 80 runs | Verdict |
+    |---|---|---|---|---|---|
+    | 12 months | 10 turns | 2.884 | +0.045 (0.014) | 3 | Does not win |
+    | 12 months | 50 turns | 2.838 | | 3 | Reference |
+    | 12 months | 100 turns | 2.840 | +0.002 (0.007) | 1 | Does not win |
+    | 12 months | 500 turns | 2.881 | +0.043 (0.017) | 0 | Does not win |
+    | 24 months | 50 turns | 2.821 | -0.017 (0.013) | 0 | Does not win |
+    | 36 months | 50 turns | 2.815 | -0.023 (0.011) | 0 | Wins, by 2.07 standard errors |
+
+    From the strong baseline every setting, here and in the final check, was within 0.0001 of
+    the reference.
+
+    - **The final check failed.** It ran once, on the second verification bank, with 80 new
+      seeds (120 to 199). 36 months of validation ended at 2.805 against the reference's
+      2.819: -0.0146 (0.0084), 1.7 standard errors where the rule needs more than 2. It kept 2
+      false positives in 160 runs, against 5. So a small gain is possible and not shown. It
+      would be about 0.5% of the MAE, for 24 more months of data.
+      - The number of seeds was raised from 40 to 80 after the main runs' results and before
+        the check, because 40 would have passed a true change of -0.023 only about half the
+        time.
+    - **A longer period does make the judge miss less.** These are the confirmations of truly
+      better challengers in the final check, from the weak baseline. One challenger can be
+      confirmed more than once:
+
+      | True improvement | 12 months: kept / tested | 36 months: kept / tested |
+      |---|---|---|
+      | Under 0.02 | 5 / 206 | 9 / 180 |
+      | 0.02 to 0.05 | 1 / 204 | 13 / 69 |
+      | 0.05 to 0.10 | 5 / 110 | 9 / 67 |
+      | Over 0.10 | 79 / 166 | 90 / 90 |
+
+    - **Most misses cost little in the end.** With 12 months, 16 of the 80 runs had an
+      improvement of over 0.10 turned down at least once, and 13 of those 16 still ended more
+      than 0.10 better than the weak baseline. The other 3 never kept anything in 1,000
+      turns. With 36 months every run kept something. In the main runs that was 2 of 40 runs with 12 months,
+      and none with 24 or 36. So what a longer period clearly buys is fewer stuck runs.
+    - **Schedule: every 50 or 100 turns.** The two cannot be told apart, and 100 uses half the
+      tries. This rests on the development bank only.
+      - Every 10 turns used 63 tries a run, which raises the confidence level to 99.9%, and a
+        reset after each thrown-away one leaves few turns for small gains to add up. Which of
+        the two matters more was not tested.
+      - Every 500 turns gives two chances in 1,000 turns. The first kept a change in 31 of 40
+        runs and the second in 2. Every 100 turns kept one in 37 of 40 at its first.
+    - **Later confirmations add little.** With a confirmation every 10 to 100 turns, 89% to 98%
+      of the kept changes came by turn 250, at every validation length.
+    - What each setting cost, per run from the weak baseline. The improvement is the drop in the
+      champion's true MAE from the baseline's. Every setting made about 6,400 model evaluations,
+      so improvement per evaluation ranks them as true MAE does:
+
+      | Main runs | Tries | Improvement | Improvement per try | Improvement per 1,000 evaluations | False negatives at confirmation |
+      |---|---|---|---|---|---|
+      | Every 10 turns | 63.2 | 0.226 | 0.004 | 0.035 | 35.4 |
+      | Every 50 turns (reference) | 19.3 | 0.272 | 0.014 | 0.043 | 6.6 |
+      | Every 100 turns | 9.9 | 0.270 | 0.027 | 0.042 | 2.1 |
+      | Every 500 turns | 2.0 | 0.229 | 0.114 | 0.036 | 0.4 |
+      | 24 months of validation | 19.2 | 0.289 | 0.015 | 0.045 | 6.4 |
+      | 36 months of validation | 19.0 | 0.295 | 0.016 | 0.046 | 3.7 |
+
+      Improvement per try is highest with the fewest tries, and that setting's final model is
+      among the worst, so it is not a number to aim for.
+    - **What to do on a task:**
+
+      | Question | Rule of thumb |
+      |---|---|
+      | How long should validation be? | 12 months |
+      | When is longer worth trying? | When a real loop's challengers keep being thrown away, and the store can add the months without cutting practice or training |
+      | How often to confirm? | After 50 to 100 turns of exploring, by hand |
+
+      TEPCO has 56 months under the as-of date 2025-11, so 36 of validation and 6 of holdout
+      would leave 14 for practice and training together. Nothing here supports that.
+    - Limits:
+      - The random agent does not learn or plan. A real one may find good changes in fewer
+        turns, so the schedule's numbers carry over less well than their order.
+      - A longer validation period also moves practice and training to other months, so the
+        runs differ in more than what the judge sees.
+      - Only these schedules and lengths were tried, and only with 36 months of practice. With
+        12, where the challenger gathers more made-up inputs (finding 11), they may matter more.
+      - Confirming on a practice-only trigger in place of a schedule was not tried: the
+        simulator cannot do it.
+      - The town never changes, and the amounts in MWh belong to it.
+
+    The plan and the results are in issue #74. The runs are in two folders of `scratch/` that
+    are not in git (`2027-01-01-74-main-runs/` and `2027-01-01-74-final-check/`). The same
+    command at the same commit writes the same results. This one is half of the final check's
+    36-month setting; the other half starts at seed 160:
+
+        uv run tasks/town/scripts/research_sim.py run --out FOLDER --bank verification-2 \
+            --strategies accumulation-with-reset --practice-months 36 --validation-months 36 \
+            --first-seed 120 --seeds 40 --turns 1000

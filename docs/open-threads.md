@@ -4,10 +4,10 @@ What is undecided or unproven. The findings cited by number are in `docs/finding
 
 - The judge's limit (finding 9): under as-of date 2025-12 it can certify no drop in MAE
   that is left in this town. Measure the smallest drop in MAE a judge can certify before
-  running batches, here and on the real data, and try a longer validation period: the
-  pretend future has the months, after an advance. Since issue #32 the loop prints and
-  records each judged idea's margin of error, which is that measurement for one idea at its
-  own confidence level. The town's old run had none (its 16 judged rows were written
+  running batches, here and on the real data. In simulation a longer validation period kept
+  more of the good changes, but the final model was not clearly better (finding 12). Since
+  issue #32 the loop prints and records each judged idea's margin of error, which is that
+  measurement for one idea at its own confidence level. The town's old run had none (its 16 judged rows were written
   before), and the town was reset on 2026-12-13. Unproven: how many judged ideas it takes before the margins in a ledger say
   whether a validation period is long enough, since a margin read off one period is rough
   itself. On the TEPCO task the small ideas' margins ran 0.025 to 0.123 GW at confidence
@@ -68,6 +68,14 @@ What is undecided or unproven. The findings cited by number are in `docs/finding
   - Whether longer practice without the reset passes a final check. It has had none.
   - Whether more than 36 months helps, and how far back practice may go on real data that
     drifts. The town never changes, so it cannot say.
+- Finding 12 recommends no change to the validation length. Undecided or unproven:
+  - Whether a longer validation period frees a real loop whose challengers keep being thrown
+    away. In simulation it left no run stuck. Try it only if that is seen.
+  - When to confirm with a real agent. In simulation every 50 and every 100 turns did equally
+    well, and no schedule has had a final check.
+  - Whether a practice-only trigger (for example, a large enough practice MAE change) beats a
+    schedule. Not simulated. It would have little to add if the timing matters as little as it
+    did between 50 and 100 turns.
 - Not built (ADR 0005), because confirmation is started by hand and neither failure has
   been seen: refusing a challenger that is nearly, not exactly, the same as one already
   judged on the same validation months, and refusing confirmations that test a thrown-away

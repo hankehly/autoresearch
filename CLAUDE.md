@@ -7,7 +7,7 @@ new detail goes into one of them.
 | File | What is in it | Read it when |
 |---|---|---|
 | `docs/how-it-works.md` | The loop, the two ledgers, the data store, the sandboxes, periods and the as-of date, the settings, `advance`, the keep rule, the margin of error, the try count, the simulations | Changing `loop.py`, `ledger.py`, `judge/`, `store.py`, `settings.py`, `docker/` or a task's `scripts/` |
-| `docs/findings.md` | Findings 1 to 11. Other files cite them by number | A question about what was learned, or a design choice that rests on a finding |
+| `docs/findings.md` | Findings 1 to 12. Other files cite them by number | A question about what was learned, or a design choice that rests on a finding |
 | `docs/open-threads.md` | What is undecided or unproven | Before proposing new work |
 | `docs/working-notes.md` | Setup, the token, the proxy's log, each test file and what it guards, the code checks in full | Setting up, running the loop, or when a test or a check fails |
 | `docs/research.md` | Published work on agent research loops, with sources | Design questions about leakage, overfitting or reward hacking |
