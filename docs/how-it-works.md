@@ -741,3 +741,23 @@ Adding the same amount to every day's difference moves a pair's true change and 
 noise as it was. So the measured answer is the drop that 80% of the towns keep, and the
 false-positive rate is the share that keep a drop of zero. The folder gets `config.json`,
 `pairs.csv`, `checks.csv` and `carry_over.csv`, the same each time the command is run.
+
+## Judging linked weeks
+
+    uv run tasks/town/scripts/linked_sim.py --out FOLDER                           # choose a method
+    uv run tasks/town/scripts/linked_sim.py --out FOLDER --check t-6-blocks 24     # its final check
+
+On TEPCO the weeks are linked, and the judge assumes they are not. `linked_sim.py` compares
+today's judge with six other methods on made-up weekly differences between two equally good
+models (finding 14). Each method turns a series into an upper bound: the measured MAE change
+plus a margin of error. The model is kept when that is below zero, so the share kept is the
+false-positive rate, and the smallest detectable improvement is read off as in `detect_sim.py`.
+
+| Step | Rule (issue #84) |
+|---|---|
+| Safe | False positives at most 1.5 times the nominal rate with no link and short links of 0.1 to 0.3, and at most 2 times with the long link, on the 1st, 10th and 20th try |
+| Chosen | At the shortest of 12, 24 and 36 months where a method is safe: the safe one with the smallest detectable improvement, and within 2% of it the one listed first |
+| Final check | That method and length only, on new series and on `detect_sim.py`'s towns |
+
+The judge itself does not use any of these methods yet (issue #86). The folder gets
+`config.json`, `results.csv` and, from the final check, `towns.csv`.

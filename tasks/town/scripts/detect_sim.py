@@ -127,6 +127,29 @@ def judged(practice, validation, lengths) -> np.ndarray:
     return np.array(rows)
 
 
+def town_misses(u) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Measure every pair in development town u, on its practice and validation months.
+
+    Parameters
+    ----------
+    u : int
+        The town, from 0.
+
+    Returns
+    -------
+    list[tuple[np.ndarray, np.ndarray]]
+        The champion's and the better model's daily errors, for each pair in the order of PAIRS.
+    """
+    first, later = R.BANKS["development"]
+    days = R.days_of("The towns", FIRST, VALIDATION[-1])
+    town = S.Town(first + u, later + u, days=days, began=R.ORIGIN)
+    misses = {}
+    for p in (model for pair in PAIRS.values() for model in pair):
+        if R.model_id(p) not in misses:
+            misses[R.model_id(p)] = S.errors(p, town, PRACTICE + VALIDATION)
+    return [(misses[R.model_id(old)], misses[R.model_id(new)]) for old, new in PAIRS.values()]
+
+
 def judge_town(u) -> np.ndarray:
     """Judge every pair in development town u.
 
@@ -140,20 +163,14 @@ def judge_town(u) -> np.ndarray:
     np.ndarray
         judged() for each pair, in the order of PAIRS.
     """
-    first, later = R.BANKS["development"]
-    days = R.days_of("The towns", FIRST, VALIDATION[-1])
-    town = S.Town(first + u, later + u, days=days, began=R.ORIGIN)
     split = sum(month.days_in_month for month in PRACTICE)
     lengths = [sum(month.days_in_month for month in VALIDATION[:n]) for n in LENGTHS]
-    misses = {}
-    for p in (model for pair in PAIRS.values() for model in pair):
-        if R.model_id(p) not in misses:
-            misses[R.model_id(p)] = S.errors(p, town, PRACTICE + VALIDATION)
-    found = []
-    for pair in PAIRS.values():
-        old, new = (misses[R.model_id(p)] for p in pair)
-        found.append(judged((old[:split], new[:split]), (old[split:], new[split:]), lengths))
-    return np.array(found)
+    return np.array(
+        [
+            judged((old[:split], new[:split]), (old[split:], new[split:]), lengths)
+            for old, new in town_misses(u)
+        ]
+    )
 
 
 def weekly(correlation, weeks, rng) -> np.ndarray:
