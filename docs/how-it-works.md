@@ -208,7 +208,9 @@ cited by number are in `docs/findings.md`.
   | One model in the model sandbox, over the whole period it is scored on | 30 minutes | `docker/model-sandbox/Dockerfile` | The model has crashed. In a confirmation the try is spent |
 
   The first is shorter than the last on purpose: the validation period is twice as long as the practice
-  period, so a model too slow for it should be stopped in the agent's own practice run.
+  period, so the agent sees in its own practice run that a model is slow. It is a warning and not a
+  guard. If the agent leaves such a model in place, the loop still measures it and it can become
+  the challenger. So before a confirmation of a slow challenger, time it: a crash costs the try.
 - Periods and the as-of date (issue #4; words in `GLOSSARY.md`, reasons in `docs/adr/0001`).
   Every MAE is measured walking forward a month at a time, training on everything before it.
   No period is written down as dates: the task's `state/as_of.txt` holds one month, the

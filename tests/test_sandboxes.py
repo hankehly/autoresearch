@@ -16,8 +16,10 @@ About 30 seconds.
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -72,6 +74,11 @@ def predict(state, history, today) -> float:
     return history["load"].tail(7).mean()
 """
 
+# A package's compiled code prints to descriptor 1, past sys.stdout.
+SEVEN_DAY_AVERAGE_THAT_PRINTS_AS_COMPILED_CODE_DOES = SEVEN_DAY_AVERAGE_THAT_PRINTS.replace(
+    'print("fitting")', 'import os; os.write(1, b"fitting\\n")'
+)
+
 MONTH_AVERAGE_LEARNED_IN_FIT = """
 def fit(history) -> float:
     return history["load"].tail(28).mean()
@@ -105,6 +112,11 @@ def predict(state, history, today) -> float:
     "code, old_score",
     [
         pytest.param(SEVEN_DAY_AVERAGE_THAT_PRINTS, 5.782, id="7-day average that prints"),
+        pytest.param(
+            SEVEN_DAY_AVERAGE_THAT_PRINTS_AS_COMPILED_CODE_DOES,
+            5.782,
+            id="7-day average that prints as compiled code does",
+        ),
         pytest.param(MONTH_AVERAGE_LEARNED_IN_FIT, 7.528, id="28-day average learned in fit"),
         pytest.param(ANSWER_KEY, 2.830, id="answer key"),
         pytest.param(
@@ -179,6 +191,35 @@ def test_a_model_may_use_the_package_and_scores_the_same_in_both_sandboxes(code,
     )
     # fmt: on
     assert f"model_mae:      {judged[0].mean():.3f} " in printed.stdout, printed.stderr[-300:]
+
+
+# --- The model sandbox: Ctrl-C ends it, even in the middle of a package's compiled code -----------
+
+NEVER_ENDS = """
+import itertools
+
+
+def fit(history) -> None:
+    return None
+
+
+def predict(state, history, today) -> float:
+    return sum(itertools.count())  # one line of compiled code that never ends
+"""
+
+
+def test_ctrl_c_ends_a_model_that_is_busy_in_compiled_code(task, tmp_path):
+    first = months_of(task, "practice")[0]
+    sandbox = judge.open_model_sandbox(task.store, write_model(tmp_path, NEVER_ENDS), first)
+    try:
+        assert judge.request(sandbox, {"op": "fit"}) == {"ok": True}  # it has started
+        judge.send(sandbox, {"op": "predict", "today": {"date": f"{first}-01"}})
+        time.sleep(1)
+        assert sandbox.poll() is None  # and is busy
+        sandbox.send_signal(signal.SIGINT)  # docker hands it on, and ends when the sandbox has
+        sandbox.wait(timeout=10)
+    finally:
+        sandbox.terminate()
 
 
 # --- The model sandbox: cheats crash instead of scoring -----------------------------

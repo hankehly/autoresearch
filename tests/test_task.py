@@ -193,7 +193,7 @@ def test_build_is_the_one_command_of_the_loop_that_takes_no_task():
 # `git show 90dedb9:tests/test_task.py`. This is the SHA-256 of the brief the two make now,
 # with the dates of the as-of date 2025-12 filled in. A change to either file changes it: if
 # the change was meant, put the new number here, which the test's failure prints.
-BRIEF_SHA256 = "f0d42b8973659b12350f4266b96826c9d5dfabf3d37affa7c7628257fa435364"
+BRIEF_SHA256 = "83e3efdd93f88ecb651b051ea3a9d77bd1a35439e90aef25beb094e257c72214"
 
 
 def test_the_towns_brief_with_the_loops_rules_put_in_is_the_brief_we_last_read(task, filled_store):
