@@ -8,7 +8,8 @@ its 24 hourly average demands.
 A day's prediction must be finished by 10:00 the day before. So the model knows:
 - Past days, up to two days before the predicted day: each one's date, weather
   forecasts, holiday flag and actual peak. The day before the predicted day is not among
-  them: at 10:00 that day is not over, so its peak does not exist yet.
+  them: at 10:00 that day is not over, so its peak does not exist yet. Its weather forecasts
+  and holiday flag are known, and the predicted day's `day_before_` columns hold them.
 - The predicted day itself: its date, its weather forecasts and its holiday flag. Not its peak.
 
 ## Your data
@@ -29,14 +30,20 @@ from the folder names.
 | `cloud_mean_forecast` | The same for the share of the sky that clouds cover, in % |
 | `rain_total_forecast` | The day's total rain, in mm, forecast as early |
 | `holiday` | True on a public holiday in Japan, false on any other day |
+| `day_before_temp_max_forecast` | `temp_max_forecast` of the day before this one |
+| `day_before_temp_min_forecast` | `temp_min_forecast` of the day before |
+| `day_before_temp_mean_forecast` | `temp_mean_forecast` of the day before |
+| `day_before_humidity_mean_forecast` | `humidity_mean_forecast` of the day before |
+| `day_before_holiday` | `holiday` of the day before |
 
 Every column but `peak` is known when the prediction is made. The weather columns are
 forecasts, never what was measured afterwards.
 
 The humidity, solar, cloud and rain columns are empty (NaN) on the oldest days of your data: no
-such forecasts were kept for them. The history a model is handed starts with those days, so
-a model that uses these columns must leave out or fill the empty cells. Otherwise its
-predictions can become NaN, which counts as a crash.
+such forecasts were kept for them. So is a `day_before_` forecast where the day before has none.
+The history a model is handed starts with those days, so a model that uses these columns must
+leave out or fill the empty cells. Otherwise its predictions can become NaN, which counts as a
+crash.
 
 {rules}
 

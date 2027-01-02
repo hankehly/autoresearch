@@ -400,6 +400,9 @@ def weather_file(days) -> bytes:
     return json.dumps({"hourly": {"time": times, **hourly}}).encode()
 
 
+# the forecasts of the day before that a store of these days has from its second day on
+DAY_BEFORE_TEMPERATURES = [f"day_before_temp_{kind}_forecast" for kind in ("max", "min", "mean")]
+
 # what the made-up day comes to
 WEATHER_DAY = {
     "humidity_mean_forecast": 70.5,
@@ -599,11 +602,13 @@ def test_the_first_build_writes_every_month_from_2021_04_to_the_newest_that_has_
 
 def test_the_store_holds_one_row_for_every_day_with_no_day_missing(first_build):
     assert list(first_build["days"]["date"]) == list(pd.date_range("2021-04-01", "2022-05-31"))
-    # the other weather's forecasts start after these days
-    assert not first_build["days"].drop(columns=list(WEATHER_DAY)).isna().any().any()
+    # the other weather's forecasts start after these days, and the first day has no day before it
+    days = first_build["days"].drop(columns=[*WEATHER_DAY, "day_before_humidity_mean_forecast"])
+    assert not days[1:].isna().any().any()
+    assert list(days.columns[days[:1].isna().any()]) == DAY_BEFORE_TEMPERATURES
 
 
-def test_the_store_holds_the_date_the_peak_seven_weather_forecasts_and_a_holiday_flag(
+def test_the_store_holds_the_date_the_peak_the_forecasts_a_holiday_flag_and_the_day_before(
     first_build,
 ):
     days = first_build["days"]
@@ -618,6 +623,11 @@ def test_the_store_holds_the_date_the_peak_seven_weather_forecasts_and_a_holiday
         "cloud_mean_forecast": "float64",
         "rain_total_forecast": "float64",
         "holiday": "bool",
+        "day_before_temp_max_forecast": "float64",
+        "day_before_temp_min_forecast": "float64",
+        "day_before_temp_mean_forecast": "float64",
+        "day_before_humidity_mean_forecast": "float64",
+        "day_before_holiday": "bool",
     }
 
 
@@ -625,6 +635,7 @@ def test_a_stored_day_holds_its_peak_its_two_day_ahead_temperatures_and_its_holi
     first_build,
 ):
     days = first_build["days"].set_index("date").drop(columns=list(WEATHER_DAY))
+    days = days.loc[:, ~days.columns.str.startswith("day_before_")]  # these have tests of their own
     # an odd day from a yearly file, an even one, and the 29th from a monthly zip
     assert days.loc["2021-04-01"].to_dict() == {
         "peak": 38.66,
@@ -647,6 +658,18 @@ def test_a_stored_day_holds_its_peak_its_two_day_ahead_temperatures_and_its_holi
         "temp_mean_forecast": 15.0,
         "holiday": True,
     }
+
+
+def test_each_day_holds_the_forecasts_and_the_holiday_flag_of_the_day_before(first_build):
+    # an odd day of the month is the mild day and an even day the cold one, and the store runs
+    # over 14 months, so this covers the 1st of a month too
+    days = first_build["days"]
+    for column in ("temp_max_forecast", "temp_min_forecast", "temp_mean_forecast", "holiday"):
+        assert list(days[f"day_before_{column}"][1:]) == list(days[column][:-1]), column
+    holds = days.set_index("date")
+    assert holds.loc["2022-05-01", "day_before_temp_max_forecast"] == 6.7  # 2022-04-30's
+    assert holds.loc["2022-04-30", "day_before_holiday"]  # 2022-04-29 is one
+    assert not holds.loc["2021-04-01", "day_before_holiday"]  # the list says so, not the store
 
 
 def test_the_other_weather_is_empty_on_every_day_before_its_forecasts_start(first_build):
@@ -712,6 +735,7 @@ def a_month_later(tepco_task, first_build) -> dict:
         added=added,
         asked=sites.asked,
         months=store.months(folder),
+        first_new_day=store.read(folder, ["2022-06"]).iloc[0],
         store_files=files(folder),
         reference_months=store.months(fetch.reference(tepco_task)),
     )
@@ -721,6 +745,12 @@ def test_a_later_run_adds_only_the_month_that_has_ended_since(a_month_later):
     assert a_month_later["added"] == ["2022-06"]
     assert a_month_later["months"][-2:] == ["2022-05", "2022-06"]
     assert a_month_later["reference_months"] == ["2022-04", "2022-05", "2022-06"]
+
+
+def test_a_later_runs_first_day_gets_the_day_before_from_the_month_in_the_store(a_month_later):
+    # 2022-05-31 is an odd day, so a mild one, and this run did not ask for its forecasts
+    day = a_month_later["first_new_day"]
+    assert [day[column] for column in DAY_BEFORE_TEMPERATURES] == [22.0, 8.0, 15.0]
 
 
 def test_a_later_run_changes_no_month_the_store_already_held(first_build, a_month_later):
@@ -810,6 +840,9 @@ def test_the_other_weather_is_in_the_store_from_the_first_day_it_is_forecast_for
     days = day_posted["days"].set_index("date")[list(WEATHER_DAY)]
     assert days.loc[:"2022-07-03"].isna().all().all()
     assert (days.loc["2022-07-04":] == pd.Series(WEATHER_DAY)).all().all()
+    day_before = day_posted["days"].set_index("date")["day_before_humidity_mean_forecast"]
+    assert day_before.loc[:"2022-07-04"].isna().all()
+    assert (day_before.loc["2022-07-05":] == 70.5).all()
 
 
 def test_the_other_weather_is_asked_for_from_the_first_day_it_is_forecast_for(last_day_not_posted):

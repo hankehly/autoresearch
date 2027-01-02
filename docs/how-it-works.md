@@ -171,7 +171,9 @@ cited by number are in `docs/findings.md`.
   and never changes a month already there: it is this task's `make_data.py` and `ingest.py`
   in one. A row holds the day's peak (the target, in GW) and inputs known at the
   prediction time, 10:00 the day before: the temperature, humidity, sun, cloud and rain as
-  forecast 48 hours before each hour, and a holiday flag. Humidity, sun, cloud and rain are
+  forecast 48 hours before each hour, and a holiday flag. It also holds the
+  temperatures, humidity and flag of the day before, whose own row the reveal lag holds back.
+  Humidity, sun, cloud and rain are
   empty before 2022-07-04. TEPCO's own forecast of each peak goes to `data/reference/`,
   beside the store: a sandbox is shown month folders of `data/store/` and nothing else, so
   it can never be an input. `tasks/tepco/README.md` has the columns, the sources and what
