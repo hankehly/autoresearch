@@ -65,7 +65,7 @@ cited by number are in `docs/findings.md`.
   | 1. Refuse | No ledger; a model file out of step (`need_in_step()`); the challenger's contents are the champion's; or a `started` row under the current as-of date for a challenger and champion with these contents (`need_new_pair()`), whatever became of it. On a ledger that names no challenger but the champion, a missing `challenger.py` is this refusal: it is not made from the champion, as other commands make it | Stop with one line. Nothing is written |
   | 2. Ask `ready` | The judge's new question, which scores nothing: Docker answers and the model sandbox's image is there. The judge has already checked that the store has the target and reaches the as-of date | Stop with one line. Nothing is written, no try spent |
   | 3. Write `started` | `event` `confirm`, `turn` the challenger's, `against` the champion's, `confirmation` the next number (`next_confirmation()` in `ledger.py`), flushed to disk (`os.fsync`) before step 4 | - |
-  | 4. Compare | `judge.py compare` on the two history files, as number "the try count, this `started` row included" | An error is the verdict `crashed`. Ctrl-C or a timeout stops here, with the `started` row kept |
+  | 4. Compare | `judge.py compare` on the two history files, as number "the try count, this `started` row included" | An error is the verdict `crashed`. Ctrl-C stops here, with the `started` row kept |
   | 5. Write the outcome | A second row with the same `turn`, `against` and `confirmation`: `KEPT`, `thrown away` or `crashed`, with the validation MAE, confidence level and margin. On `KEPT` the challenger is copied over the champion | Cut short, the champion and both ledgers are put back as they were after step 3 |
   | 6. Print | `MAE change -0.500 ± 0.100 MWh at a 95.0% confidence level: KEPT` (the keep rule, below) | - |
 
@@ -194,10 +194,23 @@ cited by number are in `docs/findings.md`.
   The runner loads those months when it starts, and the judge talks to it in one-line JSON
   messages (fit, predict, reveal): `predict` carries every column of today except
   the target, and `reveal` hands over a day, its target included, only after the guess, or
-  later if the task's reveal lag is above 1 (below). Under such a lag the sandbox also
+  later if the task's reveal lag is above 1 (below). Both sandboxes hold the same versions of
+  numpy, pandas, scipy, scikit-learn and LightGBM for the models, and a model may use all the
+  processors. The time limits are in the table below. Under a lag above 1 the sandbox also
   starts with fewer months, so that no day held back is in its files. The months a
   sandbox can see are exactly the month folders mounted into it. `tests/test_sandboxes.py`
   proves the isolation holds.
+
+  | What is limited | Limit | Where it is set | When it is reached |
+  |---|---|---|---|
+  | One command the agent runs, such as `practice.py` | 10 minutes | `agent_sandbox()` in `loop.py` | The command stops, and the agent carries on |
+  | The agent's whole turn | 30 minutes | `AGENT` in `loop.py` | The turn ends as `invalid reply`, and the next one starts |
+  | One model in the model sandbox, over the whole period it is scored on | 30 minutes | `docker/model-sandbox/Dockerfile` | The model has crashed. In a confirmation the try is spent |
+
+  The first is shorter than the last on purpose: the validation period is twice as long as the practice
+  period, so the agent sees in its own practice run that a model is slow. It is a warning and not a
+  guard. If the agent leaves such a model in place, the loop still measures it and it can become
+  the challenger. So before a confirmation of a slow challenger, time it: a crash costs the try.
 - Periods and the as-of date (issue #4; words in `GLOSSARY.md`, reasons in `docs/adr/0001`).
   Every MAE is measured walking forward a month at a time, training on everything before it.
   No period is written down as dates: the task's `state/as_of.txt` holds one month, the
@@ -312,7 +325,7 @@ cited by number are in `docs/findings.md`.
   no model and measures nothing on the validation or holdout period. The tries from before it then count for
   less (the try count, below), so the confidence level falls a little. An advance happens
   whole or not at all. While the challenger is measured nothing has been written, so an
-  advance cut short there (the challenger can't be measured, a timeout, Ctrl-C) leaves nothing
+  advance cut short there (the challenger can't be measured, Ctrl-C) leaves nothing
   to undo. While it writes its three files, about a second, a cut puts the as-of date and
   both ledgers back. With nothing newer in the store it stops. `loop.py reset` puts the
   as-of date back to the one in the ledger's `start` row, puts the baseline back into both

@@ -1,4 +1,4 @@
-# The agent sandbox: Claude Code, plus Python with numpy, pandas and pyarrow in the same
+# The agent sandbox: Claude Code, plus Python with the packages a model may import, in the same
 # versions as the model sandbox, so practice.py runs model.py the way the judge will. loop.py
 # starts it with only the turn's workspace and the agent's months of the data store mounted,
 # on a network whose only way out is the proxy.
@@ -12,5 +12,12 @@ USER agent
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # The same Claude Code version as on the Mac.
 RUN curl -fsSL https://claude.ai/install.sh | bash -s 2.1.319
+# The other packages a model may import, after Claude Code: a change to them then does not
+# download its 325 MB again. libgomp1 is the library LightGBM runs its threads with, which
+# this image does not come with.
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 && rm -rf /var/lib/apt/lists/*
+RUN pip install --no-cache-dir scipy==1.15.2 scikit-learn==1.10.0 lightgbm==4.7.0
+USER agent
 ENV PATH=/home/agent/.local/bin:$PATH
 WORKDIR /work

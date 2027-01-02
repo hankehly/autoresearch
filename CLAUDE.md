@@ -132,7 +132,8 @@ The lessons are meant to carry over to real problems like these.
   |---|---|
   | The judge's walk or the practice period's bootstrap | `docker/model-sandbox/runner.py` and `agent/practice.py` (tests compare them) and `predictions()` in `tasks/town/scripts/loop_sim.py`, which its `errors()` and `research_sim.py` use (no test compares it, and it walks under the town's reveal lag of 1 only) |
   | How the judge cuts a period into weeks (`weeks()`) | `whole_weeks()` in `loop.py`, which gives the brief its week count (`tests/test_periods.py` compares them) |
-  | The numpy, pandas or pyarrow version | `pyproject.toml` and both sandbox Dockerfiles |
+  | The numpy, pandas, pyarrow or scipy version | `pyproject.toml` and both sandbox Dockerfiles |
+  | The scikit-learn or LightGBM version, which only models use | Both sandbox Dockerfiles |
 
 - No code the judge runs goes in the agent's folder (`docs/adr/0003`).
 - No Python file outside `tasks/` and `tests/` imports from a task's folder: a test fails

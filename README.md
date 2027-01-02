@@ -136,8 +136,8 @@ batch has been run on it yet (`tasks/tepco/README.md`).
                 test_store.py      proves the store holds the same days as ever, and that only
                                    ingest.py adds months (about 30 seconds)
                 test_size.py       measures a model's MAE on a 20-year, 303-column store (about 30 seconds)
-                test_pins.py       proves the Mac and both sandboxes install the same numpy,
-                                   pandas and pyarrow (under a second)
+                test_pins.py       proves the Mac and both sandboxes install the same
+                                   versions of their packages (under a second)
                 test_tepco.py      proves the TEPCO task's fetch script reads TEPCO's two
                                    file layouts and builds its store a whole month at a
                                    time, from made-up files with no network, and that its

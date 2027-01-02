@@ -15,6 +15,8 @@ program needs no rule of its own: model.py is handed every day it has.
 """
 
 import json
+import os
+import signal
 import sys
 from pathlib import Path
 
@@ -24,8 +26,16 @@ import pandas as pd
 # table, pandas copies only the part it writes to, so the next call still sees the original.
 pd.options.mode.copy_on_write = True
 
-to_judge = sys.stdout
-sys.stdout = sys.stderr  # anything model.py prints goes to the log, never to the judge
+# Ctrl-C ends this program at once. Python's own way waits for the line it is on, and a fit in a
+# package's compiled code can be one line that runs for minutes.
+signal.signal(signal.SIGINT, signal.SIG_DFL)
+
+# Anything model.py prints goes to the log, never to the judge. A package's compiled code prints
+# to descriptor 1 and not through sys.stdout, so the judge gets a copy of that descriptor for
+# itself, and then 1 leads to the log too.
+to_judge = os.fdopen(os.dup(1), "w")
+os.dup2(2, 1)
+sys.stdout = sys.stderr
 
 # Imported only now, so even its prints at import time go to the log. The judge mounts it
 # beside this file when the sandbox starts, so the type checker finds no model.py here.

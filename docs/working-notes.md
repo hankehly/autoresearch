@@ -5,8 +5,9 @@ checks in full. `CLAUDE.md` has the short version.
 
 - uv manages Python 3.12 and the packages (`pyproject.toml`, `uv.lock`). Run everything with
   `uv run` (for example `uv run loop.py explore 5 --task tasks/town`), not `python3`, and add packages with `uv add`.
-  numpy, pandas and pyarrow are pinned to the sandboxes' versions: change them in
-  `pyproject.toml` and both sandbox Dockerfiles together. scipy is only for the simulations.
+  numpy, pandas, pyarrow and scipy are pinned to the sandboxes' versions: change them in
+  `pyproject.toml` and both sandbox Dockerfiles together. scikit-learn and LightGBM are in the
+  two Dockerfiles only: a model may use them, and the Mac never runs a model.
 - A fresh checkout has no data: run `uv run tasks/town/scripts/make_data.py --task tasks/town` once. It
   makes the same days every time, and `loop.py` and `judge.py` stop with one line asking for
   it if the store is missing.
@@ -93,7 +94,7 @@ checks in full. `CLAUDE.md` has the short version.
   | Pyright | `uv run pyright` | A value used as the wrong type, such as one that may be None |
   | zizmor, actionlint | In `ci.yml` | Unsafe settings and mistakes in the workflow file |
   | hadolint | In `ci.yml` | Common Dockerfile mistakes |
-  | Pin test | `uv run pytest tests/test_pins.py` | numpy, pandas or pyarrow differing between `pyproject.toml` and a sandbox Dockerfile |
+  | Pin test | `uv run pytest tests/test_pins.py` | numpy, pandas, pyarrow or scipy differing between `pyproject.toml` and a sandbox Dockerfile, or scikit-learn or LightGBM between the two Dockerfiles |
   | gitleaks | By itself before each commit, after `uv run pre-commit install` once per checkout | A commit that holds a secret, such as the token in `.env` |
 
   The rules, and each rule left out with its reason, are in `pyproject.toml` (`[tool.ruff]`,
@@ -152,7 +153,7 @@ checks in full. `CLAUDE.md` has the short version.
   | `the setup is not ready: the image autoresearch-model-sandbox is missing` | `uv run loop.py build`, then run it again |
   | `...: crashed` after `started` | A model failed in the judge's run: the try is spent. Its error is on the line. Fix the challenger through exploration |
 
-  A confirmation cut short after `started` (Ctrl-C, a timeout) leaves the `started` row
+  A confirmation cut short after `started` (Ctrl-C) leaves the `started` row
   and no outcome row: the try counts, and the same pair is refused until a new challenger
   or an advance. Both model files are as they were.
 - If you change `confirm()`, its checks (`need_confirmable()`, `need_ready()`, `need_new_pair()`) or the judge's `ready`, run
