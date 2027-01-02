@@ -170,8 +170,8 @@ REPLY_SCHEMA = {
         "lesson": {
             "type": "string",
             "minLength": 3,
-            "maxLength": 300,
-            "description": "One sentence: what this turn taught you",
+            "maxLength": 500,  # a longer one makes the whole reply invalid, and the turn is lost
+            "description": "One or two sentences: what this turn taught you",
         },
         "practice": {
             "description": "What practice.py printed for challenger.py vs model.py, or null if you couldn't run it",

@@ -112,9 +112,10 @@ cited by number are in `docs/findings.md`.
   stops the turn. So does a task's brief with no `{rules}` line. `tests/test_task.py` holds
   the SHA-256 of the town's brief as we last read it, so neither file can change a
   character unnoticed: a change that is meant puts the new number there. The brief asks the
-  agent to beat the challenger on practice. Before it picks an idea, the agent must find the
-  groups of practice days where the challenger's error is largest, and its lesson names the
-  group it targeted. `rules.md` names no task's own columns: those belong in the task's
+  agent to beat the challenger on practice. Every turn, before it picks an idea, the agent must find
+  the groups of practice days where the challenger's error is largest, and its lesson names
+  the group it targeted, or the worst group if the idea was for all days alike. An exact
+  repeat of an idea in the ledger is ruled out, and a variation is allowed. `rules.md` names no task's own columns: those belong in the task's
   brief. The brief never names the try count or the confidence level, so the judge's numbers
   can't steer the agent (finding 10), and it tells the agent that a challenger thrown away
   at a confirmation proves no single idea wrong.
