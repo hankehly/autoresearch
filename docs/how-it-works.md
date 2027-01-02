@@ -169,8 +169,9 @@ cited by number are in `docs/findings.md`.
   adds every whole month the store lacks, from 2021-04 to the newest month that has ended,
   and never changes a month already there: it is this task's `make_data.py` and `ingest.py`
   in one. A row holds the day's peak (the target, in GW) and inputs known at the
-  prediction time, 10:00 the day before: the temperatures as forecast 48 hours before each
-  hour, and a holiday flag. TEPCO's own forecast of each peak goes to `data/reference/`,
+  prediction time, 10:00 the day before: the temperature, humidity, sun, cloud and rain as
+  forecast 48 hours before each hour, and a holiday flag. Humidity, sun, cloud and rain are
+  empty before 2022-07-04. TEPCO's own forecast of each peak goes to `data/reference/`,
   beside the store: a sandbox is shown month folders of `data/store/` and nothing else, so
   it can never be an input. `tasks/tepco/README.md` has the columns, the sources and what
   was checked by hand. Its reveal lag is 2 (below).

@@ -51,7 +51,7 @@ From the repo root:
 | Run | What it does | Requests |
 |---|---|---|
 | The first | Adds every month from 2021-04 to the newest month that has ended. About 2 minutes | About 60, a second apart |
-| A later one | Adds the months that have ended since | 2 for one month, and 1 more the first time in a year |
+| A later one | Adds the months that have ended since | 3 for one month, and 1 more the first time in a year |
 | One with no month to add | Nothing | None |
 
 - It writes whole months only, and never changes a month the store already holds.
@@ -61,7 +61,13 @@ From the repo root:
   | What was not whole | Months added | The file |
   |---|---|---|
   | A month's file from TEPCO | The months before that one | Not kept, so the next run asks for it again |
-  | Open-Meteo's reply: a day asked for is not in it, or one of a day's hours has no forecast | None | Not kept, so the next run asks for it again |
+  | Either of Open-Meteo's replies: a day asked for is not in it, or one of a day's hours has no forecast | None | Not kept, so the next run asks for it again |
+- To add a column to a store that is already built, move `store/` and `reference/` aside and run
+  it again. What is in `downloads/` is used again, and only files it lacks are asked for. If
+  the run stops because a file there has not got the new value, move that file aside too. The
+  temperatures are asked for again if no file there covers the same months, and Open-Meteo may
+  have changed a few since: on 2027-01-02, 3 of 2,101 days differed, by at most
+  0.06 C in the average and 0.2 C in the lowest.
 - TEPCO posts a day's values at about 06:00 the next morning, Tokyo time. So a month can be
   added from about 06:00 on the 1st of the next month.
 - It needs `curl`, which every Mac has. Each request is a plain request for a public file
@@ -79,7 +85,7 @@ seconds and uses no network.
 
 | Step | What it does | If it goes wrong |
 |---|---|---|
-| 1 | Checks the store: every month from the first to the last is there, each month folder holds one row for each of its days, in order, every month has the newest month's columns, and no cell is empty | It stops with one line that names the month or the day |
+| 1 | Checks the store: every month from the first to the last is there, each month folder holds one row for each of its days, in order, every month has the newest month's columns, and no cell is empty but the humidity, sun, cloud and rain before 2022-07-04 | It stops with one line that names the month or the day |
 | 2 | Measures the MAE of the champion, `agent/model.py`, on the practice period. The judge measures it in the model sandbox, as it does for a turn. Until an idea is kept, the champion is the baseline | It stops with the judge's one line |
 | 3 | Prints, beside it, the MAE of TEPCO's own forecast on the same days. It reads the forecast from `data/reference/` | It prints `-` if the forecast does not cover the period: the forecast starts at 2022-04 |
 
@@ -133,9 +139,20 @@ known by then for the day its row is on.
 | `temp_max_forecast` | The highest of the day's 24 hourly forecast temperatures | C | Open-Meteo |
 | `temp_min_forecast` | The lowest of them | C | Open-Meteo |
 | `temp_mean_forecast` | Their average | C | Open-Meteo |
+| `humidity_mean_forecast` | The average of the day's 24 hourly forecast relative humidities. Empty before 2022-07-04, as are the next three | % | Open-Meteo |
+| `solar_mean_forecast` | The same for the sun's radiation on the ground | W/m2 | Open-Meteo |
+| `cloud_mean_forecast` | The same for the share of the sky under cloud | % | Open-Meteo |
+| `rain_total_forecast` | The day's total forecast rain | mm | Open-Meteo |
 | `holiday` | Whether the day is a public holiday in Japan | true or false | The Cabinet Office's list |
 
-Why the temperatures are known in time: Open-Meteo describes each hour's value as "the
+Humidity, sun, cloud and rain were added on 2027-01-02. In the second batch of that day the
+challenger's practice error was largest in summer, and the store held nothing of the weather but
+the temperature. The archive has them for whole days from 2022-07-04 only, so a model that
+uses them must leave out or fill the empty cells of earlier days. Under the as-of date
+2026-11 the practice period starts in 2023-06, after them, but the first models fitted there may
+still learn from some of those days.
+
+Why the forecasts are known in time: Open-Meteo describes each hour's value as "the
 value predicted 48 hours before" that hour.
 
 | Hour of 2026-11-30 | Forecast 48 hours before, at | Hours before the prediction time, 10:00 on 2026-11-29 |
@@ -147,7 +164,7 @@ value predicted 48 hours before" that hour.
 A weather model publishes a forecast some hours after it starts working it out. The 11
 hours cover that. The forecast made 24 hours before would not do: for 15:00 it was made
 at 15:00 on 2026-11-29, five hours after the prediction time. The store never holds an
-observed temperature or a later forecast.
+observed value or a later forecast. An hour's sun and rain are those of the hour that ends then.
 
 A day's own peak is the answer, so it is in the day's row. A model must not be handed it
 too soon: at the prediction time for a day, the newest peak TEPCO has posted is from two
@@ -191,7 +208,7 @@ About TEPCO's forecast:
 | Source | What is taken | Address | Terms |
 |---|---|---|---|
 | TEPCO | Hourly actual demand, and from 2022-04 its own forecast of each day's peak | `https://www.tepco.co.jp/forecast/html/images/juyo-2021.csv` and `juyo-2022.csv` (one file per year), then `202204_power_usage.zip` and later (one zip per month) | Not read |
-| Open-Meteo, archive of earlier forecasts | Each hour's temperature as forecast 48 hours before (`temperature_2m_previous_day2`), for the point 35.6895 N, 139.6917 E, in Tokyo time | `https://previous-runs-api.open-meteo.com/v1/forecast`, described at `https://open-meteo.com/en/docs/previous-runs-api` | Free for non-commercial use, under 10,000 calls a day. The data is CC BY 4.0: say where it came from when you share it |
+| Open-Meteo, archive of earlier forecasts | Each hour's temperature as forecast 48 hours before (`temperature_2m_previous_day2`), and from 2022-07-04 its relative humidity, solar radiation, cloud cover and rain (`relative_humidity_2m`, `shortwave_radiation`, `cloud_cover` and `precipitation`, each with `_previous_day2`), for the point 35.6895 N, 139.6917 E, in Tokyo time | `https://previous-runs-api.open-meteo.com/v1/forecast`, described at `https://open-meteo.com/en/docs/previous-runs-api` | Free for non-commercial use, under 10,000 calls a day. The data is CC BY 4.0: say where it came from when you share it |
 | Japan's Cabinet Office | Every public holiday from 1955 to the end of next year | `https://www8.cao.go.jp/chosei/shukujitsu/syukujitsu.csv` | Not read |
 
 Facts about the files, checked on 2026-12-05:
@@ -202,11 +219,11 @@ Facts about the files, checked on 2026-12-05:
   they give the same peak. The store takes 2021-04 to 2022-03 from the yearly files
   and every later month from the zips.
 - Open-Meteo counts a request for more than two weeks as several calls: the first build's
-  one request for 2,070 days counts as about 150.
+  request for 2,070 days of temperatures counted as about 150. The other weather is one request more.
 - Open-Meteo's documentation says most weather models are archived from 2024-01, and one
   (GFS) from 2021-03. Checked on 2027-01-02, the store's temperatures match
   GFS up to 2022-06 and the local model of Japan's weather agency (MSM) from early 2022-07.
-  No hour had a gap.
+  No hour had a gap. The other weather starts when the local model's does, and has no gap after it.
 - Why the store starts at 2021-04 although TEPCO's files reach back further: older months made
   a simple model worse (finding 15).
 - TEPCO answers "404 Not Found" for a month it has not published (asked for 2027-01).
