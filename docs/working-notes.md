@@ -51,6 +51,7 @@ checks in full. `CLAUDE.md` has the short version.
   | `bundle_sim.py` | `uv run tasks/town/scripts/bundle_sim.py` (about 30 seconds) | None: it makes its own towns |
   | `research_sim.py` | The smoke test: `uv run tasks/town/scripts/research_sim.py run --out scratch/<date>-smoke --turns 100 --seeds 2 --towns 10` (about 10 seconds). The long batch: `uv run tasks/town/scripts/research_sim.py run --out scratch/<date>-long --strategies accumulation direct --turns 5000 --seeds 30 --towns 100` (more than a day: an accumulation run alone takes 2 to 7 hours; `docs/how-it-works.md` has the times). The lags' true effects: `uv run tasks/town/scripts/research_sim.py lags` (about 6 seconds) | None: it makes its own towns |
   | `detect_sim.py` | At a tiny size: `uv run tasks/town/scripts/detect_sim.py --out scratch/<date>-detect --towns 20 --series 100` (about 5 seconds). In full, without the last two options: about 2 minutes | None: it makes its own towns |
+  | `linked_sim.py` | At a tiny size: `uv run tasks/town/scripts/linked_sim.py --out scratch/<date>-linked --series 2000` (about 8 seconds). In full, without the last option: about 4 minutes on 6 cores. `--check METHOD MONTHS` is the final check | None: it makes its own series and towns |
 
   A task's scripts may import the framework: the town's put the repo root on Python's path,
   three folders up from their own file. The framework imports nothing from a task. No test
@@ -296,6 +297,10 @@ checks in full. `CLAUDE.md` has the short version.
   verdicts on made-up errors, that the simulation's upper bound is the judge's, that the
   estimate reads practice alone, and issue #75's three checks at their edges. No test runs
   `detect.py` on a task: do that by hand, with Docker running.
+- If you change `tasks/town/scripts/linked_sim.py`, run `tests/test_linked_sim.py` (about 1 s,
+  Docker stopped). It checks that each made-up link is as strong as it says, that `weeks` gives
+  the judge's own verdicts and margins, that the t-test is scipy's, and issue #84's decision
+  rule at its edges. The final check uses `town_misses()` of `detect_sim.py`.
 - A model gets its `history` without a copy being made (pandas copy-on-write, switched on
   in `runner.py` and `agent/practice.py`). Writing to `history` is safe: the
   next call still sees the original table. Known cost that stays: the runner rebuilds its

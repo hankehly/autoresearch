@@ -542,8 +542,9 @@ the older number back. Finding 11 gives standard errors across seeds, and says s
       | 24 months | 0.112 (6%) | 0.154 (9%) | 0.165 (9%) |
       | 36 months | 0.092 (5%) | 0.126 (7%) | 0.134 (7%) |
 
-      So its 12 months usually miss a drop of a few percent, as finding 10 saw. These sizes
-      are too small themselves, for the reason below.
+      So its 12 months usually miss a drop of a few percent, as finding 10 saw. **These sizes
+      are too small themselves**, for the reason below. Finding 14 corrects them: a judge that
+      is safe on linked weeks needs a drop of about 16% on the 1st try.
     - **TEPCO's weeks are linked.** The correlation between one week's average difference and
       the next one's was 0.30 for the middle of the 28 models, and above 0.1 for all of them.
       In the town it is 0.02. With made-up differences linked that way, and 12 months of
@@ -568,15 +569,17 @@ the older number back. Finding 11 gives standard errors across seeds, and says s
       of 0.3 that fades week by week could make it at most 1.36 times. Eight-week blocks are
       only 6 in a year, so that is rough too.
     - **What to do:** run `detect.py` before a batch, with two models that differ about as
-      much as the ideas to come. Start no TEPCO batch or confirmation until the judge's
-      bootstrap has been examined on linked weeks (issue #84).
+      much as the ideas to come. Start no TEPCO batch or confirmation until the judge is
+      changed (finding 14, issue #86).
     - Limits:
       - The estimate is for one pair of models, and the next idea's may differ: among the
         town's pairs the size varied about 4 times.
       - Adding the same amount to every day's difference gives a pair its true changes. A real
         improvement may help on some days only.
       - It assumes the validation period is as noisy as the practice period.
-      - The made-up linked weeks are one simple pattern. Real ones may fade more slowly.
+      - The made-up linked weeks are one simple pattern. Real ones may fade more slowly:
+        finding 14 shows that TEPCO's do, and that the false positives are then about twice
+        the table's 12.3%.
 
     The same commands write the same results:
 
@@ -585,3 +588,89 @@ the older number back. Finding 11 gives standard errors across seeds, and says s
 
     The full run, the TEPCO numbers and the scripts that made them are in
     `scratch/2027-01-02-75-detectable-change/`, which is not in git.
+
+14. How to judge when weeks are linked (issue #84, run on 2027-01-02 with
+    `tasks/town/scripts/linked_sim.py` at commit `403f144`; about 4 minutes on 6 cores).
+    **With weeks linked as on TEPCO, today's judge keeps a model that is no better 25% of the
+    time on the 1st try, not 5%. No method tried is safe with 12 months of validation. One is
+    with 24: a t-test on 6 equal blocks of weeks.** The judge is not changed yet (issue #86).
+
+    First, what TEPCO's link is. The models saved at turns 12 to 40 were measured on 2022-06 to
+    2024-05, which are training and practice months only:
+
+    - **It is mostly not the season.** A season would come back each year, and a full year of
+      validation holds all of it, so it would not fool the judge. But the same week in the two
+      years correlated only 0.05 for the middle of the 28 models. A few models that changed the
+      temperature inputs are exceptions.
+    - **It lasts for weeks.** With one year taken from the other, which removes the season, weeks
+      1, 2, 3 and 4 apart correlated 0.35, 0.41, 0.32 and 0.19. That is slower than the fading
+      pattern of finding 13.
+
+    How the methods were compared: 100,000 made-up series of weekly differences between two
+    equally good models for each link. The long link takes 60% of its variation from spells of 8
+    weeks. Over 52 weeks it looks like TEPCO's: the correlations at 1 to 4 weeks apart add up to
+    1.22, and TEPCO's to 1.23. The limits were fixed in the issue before the run, and Hank chose
+    them: at most 1.5 times the nominal false-positive rate with no link or a short one (0.1 to
+    0.3), and at most 2 times with the long one, on the 1st, 10th and 20th try.
+
+    Times the nominal rate with the long link. The limit is 2:
+
+    | Method | 12 months: 1st, 10th, 20th try | 24 months | 36 months | Safe? |
+    |---|---|---|---|---|
+    | Today's: bootstrap of single weeks | 4.9, 28.7, 49.3 | 4.8, 27.2, 46.6 | 4.8, 27.3, 46.4 | No |
+    | Bootstrap of 4-week blocks | 3.2, 14.1, 23.0 | 2.9, 10.9, 16.5 | 2.9, 10.2, 15.3 | No |
+    | Bootstrap of 8-week blocks | 2.7, 12.3, 21.3 | 2.2, 6.8, 10.3 | 2.0, 5.4, 7.5 | No |
+    | t-test on 4-week blocks | 2.7, 7.4, 10.0 | 2.6, 7.7, 10.6 | 2.7, 8.0, 11.0 | No |
+    | t-test on 8-week blocks | 1.5, 2.02, 2.11 | 1.7, 2.7, 3.1 | 1.7, 2.8, 3.2 | No |
+    | Margin widened by the measured link | 2.6, 10.2, 16.1 | 2.1, 6.1, 8.8 | 2.0, 4.9, 6.8 | No |
+    | t-test on 6 equal blocks | 1.5, 2.02, 2.11 | 1.2, 1.4, 1.4 | 1.2, 1.2, 1.3 | From 24 months |
+
+    - **Why 6 blocks work.** A block must be much longer than a spell. Six blocks of a longer
+      period are longer blocks: about 9 weeks at 12 months, and 17 at 24. Blocks of a fixed
+      length stay too short, so more months do not make them safe. The t-test matters too: with few
+      blocks a bootstrap is too sure of itself, even with no link at all.
+    - **12 months missed narrowly.** 2.02 and 2.11 against a limit of 2 are within chance of it
+      (standard errors of about 0.06 and 0.09). The rule was kept as it was written.
+    - **The final check passed**, once, on new series: 1.2, 1.4 and 1.4 times with the long link,
+      and at most 1.08 times with the others that count. On finding 13's 12 pairs in 1,000 towns
+      it kept a model that was no better 3.7%, 0.27% and 0.15% of the time, below the nominal 5%,
+      0.5% and 0.25%.
+
+    What it costs. The smallest detectable improvement, as a ratio to today's judge with 12 months
+    and no link:
+
+    | Judge | No link: 1st, 10th, 20th try | Long link |
+    |---|---|---|
+    | Today's, 24 months | 0.71, 0.71, 0.71 | Not safe |
+    | 6 blocks, 12 months | 1.18, 1.52, 1.66 | 2.30, 2.90, 3.15 |
+    | 6 blocks, 24 months | 0.83, 1.08, 1.18 | 1.76, 2.26, 2.46 |
+    | 6 blocks, 36 months | 0.68, 0.88, 0.96 | 1.48, 1.90, 2.07 |
+
+    So where weeks are not linked, 6 blocks with 24 months detect about what today's judge does
+    with 12. On TEPCO, the same ratios on finding 13's sizes give, in GW and as a share of the
+    champion's MAE:
+
+    | 6 blocks | 1st try | 10th try | 20th try |
+    |---|---|---|---|
+    | 24 months | 0.28 (16%) | 0.49 (27%) | 0.57 (32%) |
+    | 36 months | 0.24 (13%) | 0.41 (23%) | 0.48 (27%) |
+
+    - **What to do:** change the judge to this method with 24 months, for every task (issue #86).
+      On TEPCO, confirm rarely and only large improvements: each try makes the next one much more
+      expensive. Start no TEPCO batch or confirmation until the judge is changed.
+    - Limits:
+      - TEPCO's link was read off 28 models that share one champion, and the first year's models
+        had only 14 months of training, which may exaggerate it. So the TEPCO sizes are rough.
+      - The long link was matched to TEPCO. Spells that last longer than 8 weeks would need more
+        months, and another task's link may differ: `detect.py` measures only the 1-week one.
+      - The made-up differences are normal and equally noisy all year. Real ones may not be.
+      - 6 was the only number of equal blocks tried.
+      - The practice gate resamples single weeks too. It was not examined.
+
+    The same commands write the same results:
+
+        uv run tasks/town/scripts/linked_sim.py --out FOLDER
+        uv run tasks/town/scripts/linked_sim.py --out FOLDER --check t-6-blocks 24
+
+    The runs, and the scripts that measured TEPCO's link, are in
+    `scratch/2027-01-02-84-linked-weeks/`, which is not in git.

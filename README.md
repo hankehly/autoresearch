@@ -44,6 +44,7 @@ batch has been run on it yet (`tasks/tepco/README.md`).
                   compare_settings.py  applies issue #71's or #74's decision rule to research_sim.py's batches
                   detect_sim.py  measures how small a drop in MAE the judge reliably detects, and
                                  checks detect.py's estimate of it
+                  linked_sim.py  compares ways of judging when one week's result is linked to the next's
       tepco/    each day's peak electricity demand in the Tokyo area:
         task.toml  its settings: the target column (peak), its unit (GW), periods of
                    6, 12 and 12 months and a reveal lag of 2 days
@@ -271,6 +272,7 @@ Needs Docker Desktop (running), Claude Code and [uv](https://docs.astral.sh/uv/)
     uv run tasks/town/scripts/bundle_sim.py         # whether ten small changes add up when submitted together (about 30 seconds)
     uv run tasks/town/scripts/research_sim.py run --out scratch/FOLDER --turns 100 --seeds 2 --towns 10   # the research simulator's smoke test (about 10 seconds)
     uv run tasks/town/scripts/detect_sim.py --out scratch/FOLDER --towns 20 --series 100   # how small a drop in MAE the judge detects, at a tiny size (about 5 seconds)
+    uv run tasks/town/scripts/linked_sim.py --out scratch/FOLDER --series 2000   # which ways of judging are safe when weeks are linked, at a tiny size (about 8 seconds)
     uv run detect.py CHAMPION.py OTHER.py --task tasks/tepco   # the same, estimated for a real task from its practice period (about 10 seconds)
     uv run tasks/tepco/scripts/fetch.py --task tasks/tepco   # build the TEPCO task's store from published files, or add the months that have ended since (about 60 downloads the first time)
     uv run tasks/tepco/scripts/check.py --task tasks/tepco   # check the TEPCO task by hand: its store, and its champion's practice MAE beside TEPCO's own forecast's (about 10 seconds)

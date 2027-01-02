@@ -42,7 +42,8 @@ What is undecided or unproven. The findings cited by number are in `docs/finding
     how many ideas to judge before each `advance --to`, and how many months each moves.
     The more ideas judged for each month moved, the higher the confidence level settles.
   - Whether 12 months of validation are enough. For an MAE change of about -0.04 GW they are not
-    (finding 10), and the store has too few months for a period long enough to certify it.
+    (finding 10), and the store has too few months for a period long enough to certify it. A
+    judge that is safe on linked weeks needs about -0.28 GW with 24 months (finding 14).
   - Whether the confidence level is too strict. Finding 10: a lower one would have kept one
     more idea at most, worth about 0.04 GW. Decide a rule by simulation, not by picking one
     that keeps a known near-miss: that would choose the rule on the validation period.
@@ -52,12 +53,13 @@ What is undecided or unproven. The findings cited by number are in `docs/finding
   - Whether its ledgers and history go into git once a batch has run. The town's do, and
     this repo is public.
   - TEPCO's and the Cabinet Office's terms of use have not been read.
-- The judge's bootstrap on linked weeks (finding 13, issue #84). It resamples single weeks, as
-  if each were separate. On TEPCO's practice period one week's difference between two models
-  says something about the next one's (a correlation of about 0.3), and with weeks linked that
-  way the judge keeps models that are no better 12% of the time on the 1st try, not 5%. Undecided:
-  how long the resampled blocks should be, and what that costs in missed improvements. Start
-  no TEPCO batch or confirmation until it is settled.
+- The judge on linked weeks (finding 14, issue #86). On TEPCO one week's difference between two
+  models says something about the next weeks', and with weeks linked that way today's judge
+  keeps models that are no better 25% of the time on the 1st try, not 5%. A t-test on 6 equal
+  blocks with 24 months of validation was safe in simulation. Undecided: where the 12 extra
+  months come from in each task, and what replaces the win share in a confirmation. Start no
+  TEPCO batch or confirmation until the judge is changed. Not examined: the practice gate,
+  which resamples single weeks too.
 - The reveal lag (issue #28) is not fixed for a ledger. The period lengths are: the loop
   refuses to run if they change under a ledger that has rows. A reveal lag changed by hand
   in `task.toml` is not refused, and the rows before and after would be measured under
