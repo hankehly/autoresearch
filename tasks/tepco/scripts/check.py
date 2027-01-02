@@ -11,8 +11,8 @@ seconds, uses no network and writes nothing.
 It does three things:
 
     1. checks the store: every month from its first to its last is there, each month
-       folder holds one row for each of its days, and no cell is empty but the humidity,
-       sun, cloud and rain of the days before their forecasts start
+       folder holds one row for each of its days, and no cell is empty but those of the
+       oldest days, before a column's forecasts start
     2. measures the MAE of the champion, the task's agent/model.py, on the practice period
        under the task's as-of date. The judge does the measuring, in the model sandbox, as
        it does for a turn. Until an idea is kept, the champion is the baseline
@@ -66,8 +66,8 @@ def check_store(folder) -> pd.DataFrame:
     ValueError
         If a month between the first and the last is not there, a month folder does not
         hold exactly its own days in order, a month does not have the newest month's columns,
-        or a cell is empty that should not be: only the columns in fetch.WEATHER may be, and
-        only before fetch.WEATHER_FROM. Its text is one line that names the month or the day.
+        or a cell is empty that should not be: only the columns in fetch.FILLED_FROM may be,
+        and only before the day it gives. Its text is one line that names the month or the day.
     """
     stored = store.months(folder)
     for month in pd.period_range(stored[0], stored[-1], freq="M"):
@@ -100,9 +100,9 @@ def check_store(folder) -> pd.DataFrame:
         if not days["date"].is_monotonic_increasing:
             raise ValueError(f"month={month}: its rows are not in the order of their days")
         for column in days.columns:
-            # the archive of forecasts has no humidity, sun, cloud or rain for the oldest days
-            may_be_empty = (column in fetch.WEATHER) & (days["date"] < fetch.WEATHER_FROM)
-            without = days["date"][days[column].isna() & ~may_be_empty]
+            # some columns are empty on the oldest days, where there was no such forecast
+            first = fetch.FILLED_FROM.get(column, days["date"].min())
+            without = days["date"][days[column].isna() & (days["date"] >= first)]
             if len(without):
                 raise ValueError(f"{without.iloc[0]:%Y-%m-%d} has no {column}")
         months.append(days)
@@ -164,7 +164,7 @@ if __name__ == "__main__":
     print(
         f"The store holds {len(days):,} days, {days['date'].iloc[0]:%Y-%m-%d} to "
         f"{days['date'].iloc[-1]:%Y-%m-%d}: one row for every day, and no empty cell "
-        f"but the other weather before {fetch.WEATHER_FROM:%Y-%m-%d}.",
+        "but those before a column's forecasts start.",
         flush=True,
     )
 

@@ -26,6 +26,10 @@ then for the day its row is on:
     rain_total_forecast      archive holds no such forecasts for a whole day before it
     holiday             whether the day is a public holiday in Japan, from the Cabinet
                         Office's list. Known years ahead
+    day_before_...      the same forecast or flag for the day before, for the columns
+                        DAY_BEFORE names. That day's own row is held back from a model, since
+                        its peak is not known yet, but these were known even earlier. Empty
+                        where the day before has none
 
 It fills three folders in the task's data/ folder, none of them in git:
 
@@ -98,6 +102,28 @@ WEATHER = {
 # The first day the archive holds the other weather for every hour of (checked 2027-01-02).
 # The store's earlier days have those cells empty.
 WEATHER_FROM = pd.Timestamp("2022-07-04")
+
+# What a day's row also holds of the day before: the new column, then the column it is taken
+# from. The reveal lag holds back the whole row of the day before the predicted one, so without
+# these a model could not know that day's forecasts or that it was a holiday.
+DAY_BEFORE = {
+    f"day_before_{column}": column
+    for column in (
+        "temp_max_forecast",
+        "temp_min_forecast",
+        "temp_mean_forecast",
+        "humidity_mean_forecast",
+        "holiday",
+    )
+}
+# The columns that are empty on the store's oldest days, each with its first day that is not.
+# The store holds nothing of the day before its own first day but whether it was a holiday.
+FILLED_FROM = {
+    **dict.fromkeys(WEATHER, WEATHER_FROM),
+    **dict.fromkeys(DAY_BEFORE, pd.Timestamp(FIRST_MONTH) + pd.Timedelta(days=1)),
+    "day_before_humidity_mean_forecast": WEATHER_FROM + pd.Timedelta(days=1),
+    "day_before_holiday": pd.Timestamp(FIRST_MONTH),
+}
 
 
 def table(text, header) -> list[list[str]]:
@@ -389,6 +415,35 @@ def read_holidays(raw) -> pd.DataFrame:
     return pd.DataFrame({"date": pd.to_datetime(days, format="%Y/%m/%d")})
 
 
+def add_day_before(days, earlier, holidays) -> pd.DataFrame:
+    """Add to each of a month's days what was forecast for the day before it.
+
+    Parameters
+    ----------
+    days : pd.DataFrame
+        Every day of a month, in order, with the columns DAY_BEFORE takes from.
+    earlier : pd.DataFrame or None
+        The month before, as the store holds it, or None if the store does not go back so far.
+    holidays : pd.DataFrame
+        The public holidays ("date"), as read_holidays() gives them.
+
+    Returns
+    -------
+    pd.DataFrame
+        The same days with the columns DAY_BEFORE names added. The 1st of the month gets the
+        values of the month before's last day, or empty cells if there is none. Whether the day
+        before was a holiday comes from the list, so it is never empty.
+    """
+    forecasts = [column for column in DAY_BEFORE.values() if column != "holiday"]
+    last = days[:0] if earlier is None else earlier.tail(1)
+    shifted = pd.concat([last[forecasts].astype(float), days[forecasts]]).shift(1)
+    shifted = shifted.tail(len(days)).reset_index(drop=True).add_prefix("day_before_")
+    day_before = days["date"] - pd.Timedelta(days=1)
+    return pd.concat([days, shifted], axis="columns").assign(
+        day_before_holiday=day_before.isin(holidays["date"])
+    )
+
+
 def reference(named) -> Path:
     """Where the task keeps TEPCO's own forecast of each day's peak.
 
@@ -561,6 +616,12 @@ def build(named, today, download) -> list[str]:
         missing = days["date"][days["peak"].isna()]
         if len(missing):
             raise ValueError(f"{missing.iloc[0]:%Y-%m-%d} has no peak")
+        # months are added oldest first, so the month before is in the store by now
+        earlier = str(pd.Period(month) - 1)
+        in_store = earlier in store.months(store_folder)
+        days = add_day_before(
+            days, store.read(store_folder, [earlier]) if in_store else None, holidays
+        )
         # TEPCO's forecast goes beside the store, never into it: a sandbox is shown the
         # store's month folders and nothing else. It is written first, so a run that stops
         # between the two writes leaves the month out of the store, and the next run

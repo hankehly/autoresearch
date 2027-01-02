@@ -85,7 +85,7 @@ seconds and uses no network.
 
 | Step | What it does | If it goes wrong |
 |---|---|---|
-| 1 | Checks the store: every month from the first to the last is there, each month folder holds one row for each of its days, in order, every month has the newest month's columns, and no cell is empty but the humidity, sun, cloud and rain before 2022-07-04 | It stops with one line that names the month or the day |
+| 1 | Checks the store: every month from the first to the last is there, each month folder holds one row for each of its days, in order, every month has the newest month's columns, and no cell is empty but those of the oldest days, before a column's forecasts start | It stops with one line that names the month or the day |
 | 2 | Measures the MAE of the champion, `agent/model.py`, on the practice period. The judge measures it in the model sandbox, as it does for a turn. Until an idea is kept, the champion is the baseline | It stops with the judge's one line |
 | 3 | Prints, beside it, the MAE of TEPCO's own forecast on the same days. It reads the forecast from `data/reference/` | It prints `-` if the forecast does not cover the period: the forecast starts at 2022-04 |
 
@@ -144,6 +144,7 @@ known by then for the day its row is on.
 | `cloud_mean_forecast` | The same for the share of the sky under cloud | % | Open-Meteo |
 | `rain_total_forecast` | The day's total forecast rain | mm | Open-Meteo |
 | `holiday` | Whether the day is a public holiday in Japan | true or false | The Cabinet Office's list |
+| `day_before_temp_max_forecast`, `day_before_temp_min_forecast`, `day_before_temp_mean_forecast`, `day_before_humidity_mean_forecast`, `day_before_holiday` | The column of the same name, for the day before. Empty where the day before has no value: the temperatures on 2021-04-01 and the humidity up to 2022-07-04. The flag is never empty | As that column | As that column |
 
 Humidity, sun, cloud and rain were added on 2027-01-02. In the second batch of that day the
 challenger's practice error was largest in summer, and the store held nothing of the weather but
@@ -151,6 +152,13 @@ the temperature. The archive has them for whole days from 2022-07-04 only, so a 
 uses them must leave out or fill the empty cells of earlier days. Under the as-of date
 2026-11 the practice period starts in 2023-06, after them, but the first models fitted there may
 still learn from some of those days.
+
+The `day_before_` columns were added on 2027-01-02 too. The reveal lag holds back the whole row of
+the day before the predicted one, because its peak is not known. But its forecasts and holiday
+flag are. The agent had missed the flag twice, in turns 22 and 80, and the forecasts were added
+with it. Example: a model that predicts
+2026-12-06 is handed history up to 2026-12-04. The row of 2026-12-06 now says what was forecast
+for 2026-12-05, each hour of it 48 hours before, so by 23:00 on 2026-12-03.
 
 Why the forecasts are known in time: Open-Meteo describes each hour's value as "the
 value predicted 48 hours before" that hour.
