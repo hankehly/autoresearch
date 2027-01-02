@@ -1047,6 +1047,29 @@ def test_the_other_weather_may_be_empty_before_its_forecasts_start_and_on_no_lat
         check.check_store(folder)
 
 
+@pytest.mark.parametrize(
+    "column, first",  # the first day whose day before has a value
+    [
+        ("day_before_temp_max_forecast", "2021-04-02"),
+        ("day_before_temp_min_forecast", "2021-04-02"),
+        ("day_before_temp_mean_forecast", "2021-04-02"),
+        ("day_before_humidity_mean_forecast", "2022-07-05"),
+        ("day_before_holiday", "2021-04-01"),
+    ],
+)
+def test_a_column_of_the_day_before_may_be_empty_until_that_day_has_a_value_and_no_later(
+    tmp_path, column, first
+):
+    days = made_up_month(first[:7]).assign(**{column: 1.0})
+    days.loc[days["date"] < first, column] = None
+    store.write(tmp_path, first[:7], days)
+    assert len(check.check_store(tmp_path)) == len(days)
+    days.loc[days["date"] == first, column] = None
+    store.write(tmp_path, first[:7], days)
+    with pytest.raises(ValueError, match=f"{first} has no {column}"):
+        check.check_store(tmp_path)
+
+
 def test_a_day_in_another_months_folder_is_refused_and_the_day_named(small_task):
     # every day of 2022-05 is there, and so is one of 2022-06, which the judge would score
     # as a day of the month whose folder it is in

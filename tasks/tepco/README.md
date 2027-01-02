@@ -144,7 +144,7 @@ known by then for the day its row is on.
 | `cloud_mean_forecast` | The same for the share of the sky under cloud | % | Open-Meteo |
 | `rain_total_forecast` | The day's total forecast rain | mm | Open-Meteo |
 | `holiday` | Whether the day is a public holiday in Japan | true or false | The Cabinet Office's list |
-| `day_before_temp_max_forecast`, `day_before_temp_min_forecast`, `day_before_temp_mean_forecast`, `day_before_humidity_mean_forecast`, `day_before_holiday` | The column of the same name, for the day before. Empty where the day before has no value: 2021-04-01, and for the humidity up to 2022-07-04 | As that column | As that column |
+| `day_before_temp_max_forecast`, `day_before_temp_min_forecast`, `day_before_temp_mean_forecast`, `day_before_humidity_mean_forecast`, `day_before_holiday` | The column of the same name, for the day before. Empty where the day before has no value: the temperatures on 2021-04-01 and the humidity up to 2022-07-04. The flag is never empty | As that column | As that column |
 
 Humidity, sun, cloud and rain were added on 2027-01-02. In the second batch of that day the
 challenger's practice error was largest in summer, and the store held nothing of the weather but
@@ -155,7 +155,8 @@ still learn from some of those days.
 
 The `day_before_` columns were added on 2027-01-02 too. The reveal lag holds back the whole row of
 the day before the predicted one, because its peak is not known. But its forecasts and holiday
-flag are, and the agent had asked for both (turns 22 and 80). Example: a model that predicts
+flag are. The agent had missed the flag twice, in turns 22 and 80, and the forecasts were added
+with it. Example: a model that predicts
 2026-12-06 is handed history up to 2026-12-04. The row of 2026-12-06 now says what was forecast
 for 2026-12-05, each hour of it 48 hours before, so by 23:00 on 2026-12-03.
 
