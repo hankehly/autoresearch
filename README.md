@@ -58,7 +58,7 @@ batch has been run on it yet (`tasks/tepco/README.md`).
                 the ledgers and history/ with the first turn
         data/   not in git; `uv run tasks/tepco/scripts/fetch.py --task tasks/tepco` builds it:
                 store/      the data store, month=2021-04/part.parquet onward (date, peak,
-                            three forecast temperatures, holiday)
+                            seven weather forecasts, holiday)
                 reference/  TEPCO's own forecast of each day's peak, kept outside the
                             store so that no sandbox is shown it
                 downloads/  the files as they were downloaded, so none is asked for twice

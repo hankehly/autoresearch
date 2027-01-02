@@ -12,7 +12,7 @@ checks in full. `CLAUDE.md` has the short version.
   it if the store is missing.
 - The TEPCO task's store is built from the internet, by hand:
   `uv run tasks/tepco/scripts/fetch.py --task tasks/tepco` (about 60 downloads and 2 minutes
-  the first time; later, one for the temperatures and one for each month that has ended).
+  the first time; later, two for the weather and one for each month that has ended).
   It stops with one line if a source cannot give a whole month, for example when TEPCO
   answers 404 for a month it has not published. The months before that one stay written.
   It downloads with `curl`, not Python's `urllib`: on 2026-12-05 Python could not check the

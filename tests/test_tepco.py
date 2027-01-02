@@ -363,6 +363,68 @@ def test_a_reply_that_stops_before_the_last_day_asked_for_is_refused_and_the_day
         )
 
 
+# --- The other weather: humidity, sun, cloud and rain, from the same archive -----------------------
+# Asked for apart from the temperatures, and forecast just as early. The archive holds them for
+# whole days from 2022-07-04 only, so the store's earlier days have those four cells empty.
+
+OTHER_WEATHER = [
+    "relative_humidity_2m_previous_day2",
+    "shortwave_radiation_previous_day2",
+    "cloud_cover_previous_day2",
+    "precipitation_previous_day2",
+]
+
+
+def weather_file(days) -> bytes:
+    """A made-up reply from Open-Meteo for the other weather: every day the same.
+
+    Parameters
+    ----------
+    days : pd.DatetimeIndex
+        The days it covers.
+
+    Returns
+    -------
+    bytes
+        The reply, as JSON. Of a day's 24 hours, 12 have humidity 60% and 12 have 81%, 6
+        have sun at 400 W/m2, 8 are wholly under cloud, and 2 have 1.5 mm of rain each.
+    """
+    day = {
+        "relative_humidity_2m_previous_day2": [60] * 12 + [81] * 12,
+        "shortwave_radiation_previous_day2": [0.0] * 9 + [400.0] * 6 + [0.0] * 9,
+        "cloud_cover_previous_day2": [0] * 16 + [100] * 8,
+        "precipitation_previous_day2": [0.0] * 20 + [1.5] * 2 + [0.0] * 2,
+    }
+    times = [f"{date:%Y-%m-%d}T{hour:02d}:00" for date in days for hour in range(24)]
+    hourly = {name: values * len(days) for name, values in day.items()}
+    return json.dumps({"hourly": {"time": times, **hourly}}).encode()
+
+
+# what the made-up day comes to
+WEATHER_DAY = {
+    "humidity_mean_forecast": 70.5,
+    "solar_mean_forecast": 100.0,
+    "cloud_mean_forecast": 33.33,
+    "rain_total_forecast": 3.0,
+}
+
+
+def test_a_days_other_weather_is_three_averages_and_the_total_rain_of_its_24_hours():
+    asked = pd.date_range("2022-07-04", "2022-07-05")
+    weather = fetch.read_weather(weather_file(asked), asked)
+    assert list(weather["date"]) == list(asked)
+    assert weather.drop(columns="date").to_dict("records") == [WEATHER_DAY, WEATHER_DAY]
+
+
+@pytest.mark.parametrize("name", OTHER_WEATHER)
+def test_a_day_that_lacks_one_hour_of_one_kind_of_weather_is_refused_and_named(name):
+    asked = pd.date_range("2022-07-04", "2022-07-05")
+    reply = json.loads(weather_file(asked))
+    reply["hourly"][name][-1] = None
+    with pytest.raises(ValueError, match="2022-07-05 has 23 hourly forecasts"):
+        fetch.read_weather(json.dumps(reply).encode(), asked)
+
+
 # --- The holidays: the Cabinet Office's list ----------------------------------------------------
 # One file of every public holiday in Japan from 1955 to the end of next year, in Shift-JIS:
 # the day, then the holiday's name. 休日 ("day off") is a day given in place of a holiday.
@@ -460,18 +522,20 @@ class Sites:
         -------
         bytes
             The file. Open-Meteo's stand-in answers for the days it was asked for, and
-            only for the two-day-ahead temperature: an odd day of the month is the mild
-            day, an even day the cold one.
+            only for two-day-ahead forecasts: of the temperature, where an odd day of the
+            month is the mild day and an even day the cold one, or of the other weather.
         """
         self.asked.append(url)
         if url == HOLIDAY_LIST:
             return as_tepco_serves_it(HOLIDAYS)
         if url.startswith(OPEN_METEO + "?"):
             query = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
-            assert query["hourly"] == ["temperature_2m_previous_day2"]
             assert query["timezone"] == ["Asia/Tokyo"]
             end = self.forecasts_end or query["end_date"][0]
             days = pd.date_range(query["start_date"][0], end)
+            if query["hourly"] == [",".join(OTHER_WEATHER)]:
+                return weather_file(days)
+            assert query["hourly"] == ["temperature_2m_previous_day2"]
             return forecast_file(
                 {f"{day:%Y-%m-%d}": MILD_DAY if day.day % 2 else COLD_DAY for day in days}
             )
@@ -532,10 +596,11 @@ def test_the_first_build_writes_every_month_from_2021_04_to_the_newest_that_has_
 
 def test_the_store_holds_one_row_for_every_day_with_no_day_missing(first_build):
     assert list(first_build["days"]["date"]) == list(pd.date_range("2021-04-01", "2022-05-31"))
-    assert not first_build["days"].isna().any().any()
+    # the other weather's forecasts start after these days
+    assert not first_build["days"].drop(columns=list(WEATHER_DAY)).isna().any().any()
 
 
-def test_the_store_holds_the_date_the_peak_three_forecast_temperatures_and_a_holiday_flag(
+def test_the_store_holds_the_date_the_peak_seven_weather_forecasts_and_a_holiday_flag(
     first_build,
 ):
     days = first_build["days"]
@@ -545,6 +610,10 @@ def test_the_store_holds_the_date_the_peak_three_forecast_temperatures_and_a_hol
         "temp_max_forecast": "float64",
         "temp_min_forecast": "float64",
         "temp_mean_forecast": "float64",
+        "humidity_mean_forecast": "float64",  # the same kind when a month's cells are all empty
+        "solar_mean_forecast": "float64",
+        "cloud_mean_forecast": "float64",
+        "rain_total_forecast": "float64",
         "holiday": "bool",
     }
 
@@ -552,7 +621,7 @@ def test_the_store_holds_the_date_the_peak_three_forecast_temperatures_and_a_hol
 def test_a_stored_day_holds_its_peak_its_two_day_ahead_temperatures_and_its_holiday_flag(
     first_build,
 ):
-    days = first_build["days"].set_index("date")
+    days = first_build["days"].set_index("date").drop(columns=list(WEATHER_DAY))
     # an odd day from a yearly file, an even one, and the 29th from a monthly zip
     assert days.loc["2021-04-01"].to_dict() == {
         "peak": 38.66,
@@ -575,6 +644,11 @@ def test_a_stored_day_holds_its_peak_its_two_day_ahead_temperatures_and_its_holi
         "temp_mean_forecast": 15.0,
         "holiday": True,
     }
+
+
+def test_the_other_weather_is_empty_on_every_day_before_its_forecasts_start(first_build):
+    # the store ends at 2022-05 here, and no request is made for weather that is not there
+    assert first_build["days"][list(WEATHER_DAY)].isna().all().all()
 
 
 def test_the_holiday_flag_is_set_on_the_public_holidays_and_on_no_other_day(first_build):
@@ -687,6 +761,7 @@ def last_day_not_posted(tepco_task, nothing_new) -> dict:
     folder = store.of(tepco_task)
     return dict(
         refused=str(refused.value),
+        asked=sites.asked,
         months=store.months(folder),
         reference_months=store.months(fetch.reference(tepco_task)),
         downloads=sorted(files(folder.parent / "downloads")),
@@ -726,6 +801,23 @@ def test_once_the_day_is_posted_the_next_run_adds_the_month(day_posted):
     assert day_posted["added"] == ["2022-08"]
     assert TEPCO + "202208_power_usage.zip" in day_posted["asked"]
     assert list(day_posted["days"]["date"]) == list(pd.date_range("2021-04-01", "2022-08-31"))
+
+
+def test_the_other_weather_is_in_the_store_from_the_first_day_it_is_forecast_for(day_posted):
+    days = day_posted["days"].set_index("date")[list(WEATHER_DAY)]
+    assert days.loc[:"2022-07-03"].isna().all().all()
+    assert (days.loc["2022-07-04":] == pd.Series(WEATHER_DAY)).all().all()
+
+
+def test_the_other_weather_is_asked_for_from_the_first_day_it_is_forecast_for(last_day_not_posted):
+    weather = [url for url in last_day_not_posted["asked"] if "humidity" in url]
+    assert weather == [
+        OPEN_METEO
+        + "?latitude=35.6895&longitude=139.6917&hourly="
+        + "%2C".join(OTHER_WEATHER)
+        + "&start_date=2022-07-04&end_date=2022-08-31&timezone=Asia%2FTokyo"
+    ]
+    assert "open-meteo-weather_2022-07_2022-08.json" in last_day_not_posted["downloads"]
 
 
 @pytest.fixture(scope="module")
@@ -876,6 +968,19 @@ def test_a_store_with_an_empty_cell_is_refused_and_the_day_and_the_column_named(
     store.write(store.of(small_task), "2022-05", days)
     with pytest.raises(ValueError, match="2022-05-17 has no peak"):
         check.check_store(store.of(small_task))
+
+
+def test_the_other_weather_may_be_empty_before_its_forecasts_start_and_on_no_later_day(small_task):
+    folder = store.of(small_task)
+    for month in ("2022-04", "2022-05", "2022-06", "2022-07"):
+        days = made_up_month(month).assign(humidity_mean_forecast=70.5)
+        days.loc[days["date"] < "2022-07-04", "humidity_mean_forecast"] = None
+        store.write(folder, month, days)
+    assert len(check.check_store(folder)) == 122
+    days.loc[days["date"] == "2022-07-04", "humidity_mean_forecast"] = None
+    store.write(folder, "2022-07", days)
+    with pytest.raises(ValueError, match="2022-07-04 has no humidity_mean_forecast"):
+        check.check_store(folder)
 
 
 def test_a_day_in_another_months_folder_is_refused_and_the_day_named(small_task):

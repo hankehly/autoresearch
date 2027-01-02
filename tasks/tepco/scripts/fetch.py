@@ -20,6 +20,10 @@ then for the day its row is on:
     temp_mean_forecast  from Open-Meteo's archive of earlier forecasts. For the day's last
                         hour, 23:00, that is 23:00 two days before: 11 hours before the
                         prediction time. Never an observed value or a later forecast
+    humidity_mean_forecast   the day's average relative humidity (%), solar radiation (W/m2)
+    solar_mean_forecast      and cloud cover (%), and its total rain (mm), from the same
+    cloud_mean_forecast      place, forecast just as early. Empty before 2022-07-04: the
+    rain_total_forecast      archive holds no such forecasts for a whole day before it
     holiday             whether the day is a public holiday in Japan, from the Cabinet
                         Office's list. Known years ahead
 
@@ -36,11 +40,12 @@ The sources (tasks/tepco/README.md has their addresses and terms):
 
     TEPCO          one file per year up to 2022, one zip per month from 2022-04 holding one
                    file per day. All are Shift-JIS, with values in 万kW (10 MW)
-    Open-Meteo     one request for all the days a run adds
+    Open-Meteo     two requests for all the days a run adds: the temperatures, and the
+                   other weather
     Cabinet Office one small file, the list of public holidays, once a year
 
 A first build makes about 60 requests, a second apart. A later run that adds one month
-makes 2, and 3 the first time in a year. Each is a plain request for a public file, and
+makes 3, and 4 the first time in a year. Each is a plain request for a public file, and
 carries nothing about the person who runs it.
 
 If a source cannot give a whole month, the run stops with one line that names the day or
@@ -79,6 +84,20 @@ TOKYO = (35.6895, 139.6917)  # latitude and longitude of the Tokyo Metropolitan 
 # day before, the prediction time. The forecast made 24 hours before (`_previous_day1`) is
 # not: for 15:00 it was made at 15:00 the day before.
 TEMPERATURE_48H_BEFORE = "temperature_2m_previous_day2"
+
+# The other weather, each hour's value forecast just as early: the store's column, then
+# Open-Meteo's name for the value and how a day's 24 of them become one number. They are
+# asked for apart from the temperatures, which the store held first: Open-Meteo now and then
+# changes a forecast it has already given, and the temperatures kept in downloads/ still serve.
+WEATHER = {
+    "humidity_mean_forecast": ("relative_humidity_2m_previous_day2", "mean"),
+    "solar_mean_forecast": ("shortwave_radiation_previous_day2", "mean"),
+    "cloud_mean_forecast": ("cloud_cover_previous_day2", "mean"),
+    "rain_total_forecast": ("precipitation_previous_day2", "sum"),
+}
+# The first day the archive holds the other weather for every hour of (checked 2027-01-02).
+# The store's earlier days have those cells empty.
+WEATHER_FROM = pd.Timestamp("2022-07-04")
 
 
 def table(text, header) -> list[list[str]]:
@@ -251,14 +270,50 @@ def read_month(raw, month) -> pd.DataFrame:
     return days.sort_values("date", ignore_index=True)
 
 
-def read_temperatures(raw, days) -> pd.DataFrame:
-    """Read a reply from Open-Meteo's archive of earlier forecasts.
+def hours_by_day(raw, names, days) -> pd.api.typing.DataFrameGroupBy:
+    """Group a reply from Open-Meteo's archive of earlier forecasts by day, once it is whole.
 
     Parameters
     ----------
     raw : bytes
-        The reply as downloaded: JSON, with one value per hour of Tokyo time under the name
-        in TEMPERATURE_48H_BEFORE.
+        The reply as downloaded: JSON, with one value per hour of Tokyo time under each name.
+    names : list[str]
+        Open-Meteo's names for the values to read, such as TEMPERATURE_48H_BEFORE.
+    days : pd.DatetimeIndex
+        The days that were asked for.
+
+    Returns
+    -------
+    pd.api.typing.DataFrameGroupBy
+        The hours grouped by their day ("date"), with one column per name.
+
+    Raises
+    ------
+    ValueError
+        If a day does not have a forecast of each value for each of its 24 hours, or a day
+        that was asked for is not in the reply. The line names the day.
+    """
+    hourly = json.loads(raw)["hourly"]
+    hours = pd.DataFrame({name: hourly[name] for name in names}, dtype=float)
+    date = pd.Series(pd.to_datetime(hourly["time"]), name="date").dt.normalize()
+    by_day = hours.groupby(date)
+    # count() leaves out the hours with no forecast. The value with the fewest decides
+    for day, found in by_day.count().min(axis=1).items():
+        if found != 24:
+            raise ValueError(f"{day:%Y-%m-%d} has {found} hourly forecasts, not one per hour")
+    missing = days.difference(list(by_day.groups))
+    if len(missing):
+        raise ValueError(f"no forecast for {missing[0]:%Y-%m-%d}")
+    return by_day
+
+
+def read_temperatures(raw, days) -> pd.DataFrame:
+    """Read the temperatures from a reply of Open-Meteo's.
+
+    Parameters
+    ----------
+    raw : bytes
+        The reply as downloaded, which hours_by_day() reads.
     days : pd.DatetimeIndex
         The days that were asked for.
 
@@ -272,26 +327,42 @@ def read_temperatures(raw, days) -> pd.DataFrame:
     Raises
     ------
     ValueError
-        If a day does not have a forecast for each of its 24 hours, or a day that was asked
-        for is not in the reply. The line names the day.
+        If the reply is not whole, as hours_by_day() says.
     """
-    hourly = json.loads(raw)["hourly"]
-    hours = pd.DataFrame(
-        {"time": pd.to_datetime(hourly["time"]), "temp": hourly[TEMPERATURE_48H_BEFORE]}
-    )
-    by_day = hours["temp"].groupby(hours["time"].dt.normalize().rename("date"))
-    for day, found in by_day.count().items():  # count() leaves out the hours with no forecast
-        if found != 24:
-            raise ValueError(f"{day:%Y-%m-%d} has {found} hourly forecasts, not one per hour")
-    missing = days.difference(list(by_day.groups))
-    if len(missing):
-        raise ValueError(f"no forecast for {missing[0]:%Y-%m-%d}")
+    by_day = hours_by_day(raw, [TEMPERATURE_48H_BEFORE], days)[TEMPERATURE_48H_BEFORE]
     return pd.DataFrame(
         {
             "temp_max_forecast": by_day.max(),
             "temp_min_forecast": by_day.min(),
             "temp_mean_forecast": by_day.mean().round(2),
         }
+    ).reset_index()
+
+
+def read_weather(raw, days) -> pd.DataFrame:
+    """Read the other weather from a reply of Open-Meteo's: humidity, sun, cloud and rain.
+
+    Parameters
+    ----------
+    raw : bytes
+        The reply as downloaded, which hours_by_day() reads.
+    days : pd.DatetimeIndex
+        The days that were asked for.
+
+    Returns
+    -------
+    pd.DataFrame
+        One row per day, in order: date, then the columns WEATHER names, each worked out
+        from the day's 24 hourly values as they were forecast 48 hours before each hour.
+
+    Raises
+    ------
+    ValueError
+        If the reply is not whole, as hours_by_day() says.
+    """
+    by_day = hours_by_day(raw, [name for name, _ in WEATHER.values()], days)
+    return pd.DataFrame(
+        {column: by_day[name].agg(how).round(2) for column, (name, how) in WEATHER.items()}
     ).reset_index()
 
 
@@ -369,6 +440,32 @@ def cached(path, url, download, read) -> pd.DataFrame:
     return found
 
 
+def forecast_url(names, first_day, last_day) -> str:
+    """The address of one request to Open-Meteo's archive, for hourly values in Tokyo.
+
+    Parameters
+    ----------
+    names : list[str]
+        Open-Meteo's names for the values to ask for.
+    first_day, last_day : pd.Timestamp
+        The first and the last day to ask for.
+
+    Returns
+    -------
+    str
+        The address, with the days in Tokyo time.
+    """
+    query = dict(
+        latitude=TOKYO[0],
+        longitude=TOKYO[1],
+        hourly=",".join(names),
+        start_date=f"{first_day:%Y-%m-%d}",
+        end_date=f"{last_day:%Y-%m-%d}",
+        timezone="Asia/Tokyo",
+    )
+    return f"{OPEN_METEO_URL}?{urllib.parse.urlencode(query)}"
+
+
 def build(named, today, download) -> list[str]:
     """Add to a task's store every whole month it does not hold yet.
 
@@ -392,7 +489,8 @@ def build(named, today, download) -> list[str]:
     ValueError
         If a source cannot give a whole month: a file is missing or a day has no value. The
         months before that one have been written, and that month and the later ones have not.
-        If Open-Meteo's reply does not hold every day asked for, no month has been written.
+        If a reply of Open-Meteo's does not hold every day asked for, no month has been
+        written.
     """
     target = settings.read(named)["target"]  # stops here if the folder is not a task
     store_folder = store.of(named)
@@ -412,23 +510,28 @@ def build(named, today, download) -> list[str]:
     holidays = cached(
         downloads / f"syukujitsu-{today.year}.csv", HOLIDAYS_URL, download, read_holidays
     )
-    # The temperatures: one request for all the days this run adds. A reply that stops
-    # short of them is refused here, before any month is written, and is not kept.
+    # The forecasts: one request for the temperatures and one for the other weather, each for
+    # all the days this run adds. A reply that stops short of them is refused here, before
+    # any month is written, and is not kept.
     first_day, last_day = days_of(wanted[0])[0], days_of(wanted[-1])[-1]
-    query = dict(
-        latitude=TOKYO[0],
-        longitude=TOKYO[1],
-        hourly=TEMPERATURE_48H_BEFORE,
-        start_date=f"{first_day:%Y-%m-%d}",
-        end_date=f"{last_day:%Y-%m-%d}",
-        timezone="Asia/Tokyo",
-    )
+    span = f"{wanted[0]}_{wanted[-1]}"
     temperatures = cached(
-        downloads / f"open-meteo_{wanted[0]}_{wanted[-1]}.json",
-        f"{OPEN_METEO_URL}?{urllib.parse.urlencode(query)}",
+        downloads / f"open-meteo_{span}.json",
+        forecast_url([TEMPERATURE_48H_BEFORE], first_day, last_day),
         download,
         lambda raw: read_temperatures(raw, pd.date_range(first_day, last_day)),
     )
+    # The other weather starts later. Days before it are not asked for, and get empty cells
+    weather = pd.DataFrame({column: pd.Series(dtype=float) for column in WEATHER})
+    weather.insert(0, "date", pd.Series(dtype="datetime64[ns]"))
+    weather_first = max(first_day, WEATHER_FROM)
+    if weather_first <= last_day:
+        weather = cached(
+            downloads / f"open-meteo-weather_{span}.json",
+            forecast_url([name for name, _ in WEATHER.values()], weather_first, last_day),
+            download,
+            lambda raw: read_weather(raw, pd.date_range(weather_first, last_day)),
+        )
 
     for month in wanted:
         # The peaks: a yearly file up to 2022-03, and from 2022-04 the month's zip, which
@@ -447,6 +550,7 @@ def build(named, today, download) -> list[str]:
         days = pd.DataFrame({"date": days_of(month)})
         days = days.merge(peaks_found[["date", "peak"]], how="left", on="date")
         days = days.merge(temperatures, how="left", on="date")
+        days = days.merge(weather, how="left", on="date")
         days["holiday"] = days["date"].isin(holidays["date"])
         # No day goes into the store without its peak: a yearly file may be whole and
         # still not reach this month.
