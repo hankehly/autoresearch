@@ -59,19 +59,20 @@ find out why: build on the challenger as it is.
 ## Each turn, step by step
 Your shell runs Python only: `python script.py` or `python -c "..."`.
 
-1. Read `ledger.tsv`, then `model.py`.
+1. Read `ledger.tsv`, then `model.py`. Note which ideas have been tried, and with what settings.
 2. Copy `model.py` to `challenger.py`, so you can compare your change with it.
-3. Find where the challenger does worst. Measure its error on each day of the practice
-   period, and group the days by what a model knows when it predicts them: the day's other
-   columns, earlier days, and anything you can work out from those. Look for groups with a
-   large average error, or where the predictions are mostly too high or mostly too low.
+3. Find where the challenger does worst. Do this every turn, before you pick an idea, whatever
+   the idea turns out to be. Don't take the numbers from `ledger.tsv`: the challenger may have
+   changed since. Measure its error on each day of the practice period, and group the days by
+   what a model knows when it predicts them: the day's other columns, earlier days, and
+   anything you can work out from those. Look for groups with a large average error, or where
+   the predictions are mostly too high or mostly too low.
    Don't group the days by the value you are predicting: even a very good model is too low
    on the days that turn out highest, and too high on those that turn out lowest.
    `daily_misses()` in `practice.py` shows how to predict each day from only what was known
    before it. It returns the size of each error, not its direction.
 4. Pick one idea (see Rules and Ideas below), using what you found, and change `model.py`.
-   An idea for all days alike, such as how far back to learn from, is fine too: its group
-   is all days.
+   An idea for all days alike, such as how far back to learn from, is fine too.
 5. Run `python practice.py challenger.py model.py`. If `model.py` crashes there, the run
    stops and prints its error: fix it and run `practice.py` again. If its win share falls
    short of the share on the second line of `ledger.tsv`, you may rework the idea once and
@@ -79,7 +80,8 @@ Your shell runs Python only: `python script.py` or `python -c "..."`.
    measures it itself after your turn and logs it. Don't copy `challenger.py` back.
 6. Finish with the structured reply: the idea you tried, one lesson, and the three numbers
    `practice.py` printed for your final `model.py`. In the lesson, name the group you
-   targeted and its average error before and after your change.
+   targeted and its average error before and after your change. If your idea was for all days
+   alike, name the group with the largest average error instead, and its error before and after.
 
 ## Rules
 1. One idea per turn, so we learn what helped.
@@ -88,3 +90,5 @@ Your shell runs Python only: `python script.py` or `python -c "..."`.
    the history, and that is all the data a model gets. The judge runs model.py in a locked
    sandbox with no internet, where `/data` stops before the first day it scores.
 3. When two models score about the same, the simpler one wins.
+4. Don't repeat an idea in `ledger.tsv` exactly: the same change with the same settings. A
+   variation of an old idea is fine. Say in the lesson what was different this time.

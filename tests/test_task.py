@@ -193,7 +193,7 @@ def test_build_is_the_one_command_of_the_loop_that_takes_no_task():
 # `git show 90dedb9:tests/test_task.py`. This is the SHA-256 of the brief the two make now,
 # with the dates of the as-of date 2025-12 filled in. A change to either file changes it: if
 # the change was meant, put the new number here, which the test's failure prints.
-BRIEF_SHA256 = "e017ed887fc352507cb195f892ef8c9531d1ab4a9b0a3976eb60f4ccc666287c"
+BRIEF_SHA256 = "8d4cea08d5a7e3efec85de2f739e6842b145859afaa0155896ebb7ce7619e2a6"
 
 
 def test_the_towns_brief_with_the_loops_rules_put_in_is_the_brief_we_last_read(task, filled_store):
@@ -231,7 +231,9 @@ def test_the_brief_asks_where_the_challenger_does_worst_before_an_idea_is_picked
     assert "3. Find where the challenger does worst." in steps
     assert "Don't group the days by the value you are predicting" in steps
     assert "4. Pick one idea (see Rules and Ideas below), using what you found" in steps
+    assert "Do this every turn, before you pick an idea" in steps
     assert "An idea for all days alike" in steps
+    assert "name the group with the largest average error instead" in steps
     assert "name the group you\n   targeted and its average error before and after" in steps
 
 
@@ -263,11 +265,12 @@ def test_the_brief_has_no_line_limit_but_still_prefers_the_simpler_model(brief):
     assert "When two models score about the same, the simpler one wins." in brief
 
 
-def test_the_brief_drops_the_two_rules_about_retrying_thrown_away_ideas(brief):
+def test_the_brief_forbids_an_exact_repeat_of_an_idea_and_allows_a_variation(brief):
     rules = brief.split("## Rules\n")[1].split("\n## ")[0]
     numbered = [line[:2] for line in rules.splitlines() if line[:1].isdigit()]
-    assert numbered == ["1.", "2.", "3."]
-    assert "retry" not in rules
+    assert numbered == ["1.", "2.", "3.", "4."]
+    assert "Don't repeat an idea in `ledger.tsv` exactly" in rules
+    assert "variation of an old idea is fine" in rules
 
 
 def test_the_loops_rules_are_in_the_brief_once_between_the_towns_data_and_its_ideas(
