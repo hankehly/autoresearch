@@ -110,11 +110,14 @@ cited by number are in `docs/findings.md`.
   and writes the result into the workspace as `program.md`. It uses Python's `str.format`,
   so a brace meant to reach the agent as text must be doubled (`{{`), and a misspelt name
   stops the turn. So does a task's brief with no `{rules}` line. `tests/test_task.py` holds
-  the SHA-256 of the town's brief as issue #60 wrote it, so neither file can change a
+  the SHA-256 of the town's brief as we last read it, so neither file can change a
   character unnoticed: a change that is meant puts the new number there. The brief asks the
-  agent to beat the challenger on practice. It never names the try count or the confidence
-  level, so the judge's numbers can't steer the agent (finding 10), and it tells the agent
-  that a challenger thrown away at a confirmation proves no single idea wrong.
+  agent to beat the challenger on practice. Before it picks an idea, the agent must find the
+  groups of practice days where the challenger's error is largest, and its lesson names the
+  group it targeted. `rules.md` names no task's own columns: those belong in the task's
+  brief. The brief never names the try count or the confidence level, so the judge's numbers
+  can't steer the agent (finding 10), and it tells the agent that a challenger thrown away
+  at a confirmation proves no single idea wrong.
 - Two ledgers (`ledger.py`). That file holds both formats, the ten verdicts with what
   each one means (one table, `VERDICTS`), and the questions the loop asks of the ledger: the
   champion (the newest `start` or `KEPT` row), the challenger (the newest `start`, `KEPT` or

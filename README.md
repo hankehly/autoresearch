@@ -103,7 +103,7 @@ batch has been run on it yet (`tasks/tepco/README.md`).
                                    as-of date, so tasks/town is never touched
                 test_task.py       proves every command stops if it is told no task or a
                                    broken settings file, that the two files of the brief make
-                                   the brief the agent always had, and that the framework
+                                   the brief we last read, and that the framework
                                    imports nothing from a task (about 10 seconds)
                 test_settings.py   proves the settings reach every place: the town under
                                    another target name gets the town's MAE, the judge and
