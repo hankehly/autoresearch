@@ -10,8 +10,8 @@ dependencies = [
     "numpy==2.2.3",
     "pandas==2.2.3",
     "pyarrow==26.0.1",  # reads and writes the data store's Parquet files
-    # Only the town's simulations use scipy (tasks/town/scripts/loop_sim.py; bundle_sim.py
-    # imports it).
+    # The judge's t-test, detect.py and the town's simulations use scipy, and so may a model:
+    # the sandboxes install the same version.
     "scipy==1.15.2",
     # loop.py checks the agent's structured reply against its schema with this.
     "jsonschema>=4.26.0",

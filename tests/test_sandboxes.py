@@ -15,6 +15,7 @@ About 30 seconds.
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -122,6 +123,62 @@ def test_an_honest_model_scores_as_before(code, old_score, task, tmp_path):
         task.settings["reveal_lag"],
     )
     assert round(float(misses.mean()), 3) == old_score
+
+
+# --- Both sandboxes: the packages a model may import, with the same score in each -----------------
+# Each model fixes its seed, as the brief asks. The judge scores it twice in the model sandbox,
+# and practice.py scores it in the agent sandbox, where the agent reads its numbers.
+
+SCIKIT_LEARN = """
+from sklearn.ensemble import RandomForestRegressor
+
+
+def inputs(date, temp):
+    return [[day.dayofweek, day.month, t] for day, t in zip(date, temp)]
+
+
+def fit(history) -> object:
+    X = inputs(history["date"], history["temp_forecast"])
+    return RandomForestRegressor(20, random_state=0, n_jobs=-1).fit(X, history["load"])
+
+
+def predict(state, history, today) -> float:
+    return state.predict(inputs([today["date"]], [today["temp_forecast"]]))[0]
+"""
+LIGHTGBM = SCIKIT_LEARN.replace(
+    "from sklearn.ensemble import RandomForestRegressor", "import lightgbm"
+).replace(
+    "RandomForestRegressor(20, random_state=0, n_jobs=-1)",
+    "lightgbm.LGBMRegressor(random_state=0, verbose=-1)",
+)
+
+
+@pytest.mark.parametrize(
+    "code", [pytest.param(SCIKIT_LEARN, id="scikit-learn"), pytest.param(LIGHTGBM, id="LightGBM")]
+)
+def test_a_model_may_use_the_package_and_scores_the_same_in_both_sandboxes(code, task, tmp_path):
+    tmp_path.chmod(0o755)  # so the sandbox's user may read it on Linux too
+    (tmp_path / "challenger.py").write_text(MONTH_AVERAGE_LEARNED_IN_FIT)
+    model = write_model(tmp_path, code)
+    judged = [
+        judge.daily_misses(task.store, model, months_of(task, "practice"), "load", 1)
+        for _ in range(2)
+    ]
+    # a forest adds its trees up in the order its threads end, so the last decimals may differ
+    assert judged[0] == pytest.approx(judged[1], rel=1e-9)
+    shutil.copy(ROOT / "agent" / "practice.py", tmp_path / "practice.py")
+    loop.write_settings(task, tmp_path)
+    # fmt: off
+    printed = subprocess.run(
+        [
+            "docker", "run", "--rm", "--pull", "never", "--network", "none",
+            "-v", f"{tmp_path}:/work", *store.mounts(task.store, loop.agent_months(task, "2025-12")),
+            "autoresearch-agent-sandbox", "python", "practice.py", "challenger.py", "model.py",
+        ],
+        capture_output=True, text=True,
+    )
+    # fmt: on
+    assert f"model_mae:      {judged[0].mean():.3f} " in printed.stdout, printed.stderr[-300:]
 
 
 # --- The model sandbox: cheats crash instead of scoring -----------------------------

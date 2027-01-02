@@ -85,7 +85,10 @@ Your shell runs Python only: `python script.py` or `python -c "..."`.
 
 ## Rules
 1. One idea per turn, so we learn what helped.
-2. Keep `fit()` and `predict()` working the same way. numpy and pandas only.
+2. Keep `fit()` and `predict()` working the same way. A model may import numpy, pandas,
+   scipy, scikit-learn (`sklearn`) and LightGBM (`lightgbm`). Nothing else is installed where
+   the judge runs it. If a model uses random numbers, fix its seed (such as
+   `random_state=0`), so that it gives the same score every time.
    Don't read files inside model.py, `/data` included: `fit()` and `predict()` are handed
    the history, and that is all the data a model gets. The judge runs model.py in a locked
    sandbox with no internet, where `/data` stops before the first day it scores.

@@ -373,7 +373,6 @@ def judge(task, *args) -> dict:
         [sys.executable, str(JUDGE / "judge.py"), *map(str, args), "--task", str(task.folder)],
         capture_output=True,
         text=True,
-        timeout=900,
     )
     if run.returncode != 0:
         lines = run.stderr.strip().splitlines()
@@ -572,6 +571,8 @@ def agent_sandbox(task, work, as_of) -> list[str]:
         "-e", f"HTTPS_PROXY=http://{PROXY}:3128",            # so Claude Code sends its requests to the proxy
         "-e", "CLAUDE_CODE_OAUTH_TOKEN",                     # your login token, passed on by name from your shell
         "-e", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1",  # no update checks or error reports
+        "-e", "BASH_DEFAULT_TIMEOUT_MS=1500000",             # a command of the agent's may run for 25 minutes, not 2: some
+        "-e", "BASH_MAX_TIMEOUT_MS=1500000",                 # models take long to fit, and practice.py fits two
         "-v", f"{work}:/work",                               # the turn's workspace: the only folder it can change
         *store.mounts(task.store, agent_months(task, as_of)),  # the agent's months, read-only at /data
         "autoresearch-agent-sandbox",
@@ -1228,7 +1229,7 @@ def advance(task, judge, to=None) -> None:
         store or not later than the as-of date, a model file is not the model the ledger
         names (need_in_step()), or the challenger can't be measured. A month
         refused writes nothing, not even a ledger's first row. An advance happens whole or
-        not at all, however it is cut short (the judge's error, a timeout, Ctrl-C). While
+        not at all, however it is cut short (the judge's error, Ctrl-C). While
         the challenger is measured nothing has been written. While the three files are
         written, about a second, they are put back first.
     """
@@ -1272,7 +1273,7 @@ def advance(task, judge, to=None) -> None:
                 practice=practice,
                 event=ledger.ADVANCE,
             )
-    except BaseException:  # the challenger can't be measured, a timeout or Ctrl-C
+    except BaseException:  # the challenger can't be measured, or Ctrl-C
         print(f"Not advanced: the as-of date is still {old}.", file=sys.stderr)
         raise
 
