@@ -20,6 +20,9 @@ and was left as it was. Five tests score the same models both ways and compare t
 `tests/test_settings.py` under settings other than the town's: other period lengths, and a
 reveal lag of 2), so a copy that drifts fails a test.
 
+Since issue #86 only the practice period is resampled. The verdict on the validation period is a
+t-test that exists in `judge.py` alone (ADR 0006), so the copy is of the practice measurement.
+
 ## Considered options
 
 - **One shared file, copied into the agent's folder each turn.** The walk and the bootstrap

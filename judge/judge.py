@@ -55,13 +55,15 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from scipy.special import stdtrit  # Student's t value at a confidence level
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 # imported after the path is set: settings.py and store.py live in the repo root, not here
 import settings
 import store
 
-RESHUFFLES = 10_000  # how many bootstrap resamples of a scored period's weeks we draw
+RESHUFFLES = 10_000  # how many bootstrap resamples of the practice period's weeks we draw
+BLOCKS = 6  # how many blocks of weeks the verdict cuts the validation period into (docs/adr/0006)
 
 # TODO: Where does this threshold come from? Was it used by a related project?
 FALSE_POSITIVE_BUDGET = 0.05  # confidence level: 1 - 5% / (try count + 1)
@@ -331,8 +333,8 @@ def resampled_mae_changes(old, new) -> np.ndarray:
     at all. The MAE change in a resample is the new model's MAE over the days drawn, minus the
     old model's: below zero where the new model is the better one.
     Whole weeks move together because neighbouring days share weather.
-    The verdict (win_share()) and the margin of error (margin_of_error()) are two readings
-    of these MAE changes.
+    Only the practice period is measured this way. The verdict on the validation period is a
+    t-test on longer blocks (margin_of_error() below).
     win_share() in agent/practice.py is a copy of this function and win_share() below, in
     one, and it carries copies of weeks() and re_deals() too. Change them together.
 
@@ -360,7 +362,8 @@ def win_share(old, new) -> float:
 
     The new model wins a resample when its MAE is the lower one: when the MAE change there
     (resampled_mae_changes() above) is below zero.
-    The town's simulation (tasks/town/scripts/loop_sim.py) calls this function itself.
+    It was the verdict too until issue #86, and the town's simulations of that time
+    (tasks/town/scripts/loop_sim.py and research_sim.py) still judge with it.
 
     Parameters
     ----------
@@ -377,20 +380,48 @@ def win_share(old, new) -> float:
     return float((resampled_mae_changes(old, new) < 0).mean())
 
 
+def block_changes(old, new) -> np.ndarray:
+    """Cut a period into 6 blocks of neighbouring weeks and give the MAE change in each.
+
+    The blocks hold the same number of weeks, or one more. 24 months are 104 weeks: two
+    blocks of 18 weeks and four of 17.
+
+    Parameters
+    ----------
+    old : np.ndarray
+        The old model's absolute error on each day of the period, oldest day first: at least
+        6 weeks of days.
+    new : np.ndarray
+        The new model's, on the same days.
+
+    Returns
+    -------
+    np.ndarray
+        The new model's MAE minus the old one's in each block, oldest block first.
+    """
+    week = weeks(len(old))
+    parts = np.array_split(np.arange(week[-1] + 1), BLOCKS)
+    block = np.repeat(np.arange(BLOCKS), [len(part) for part in parts])[week]
+    return np.bincount(block, weights=new - old) / np.bincount(block)
+
+
 def margin_of_error(old, new, bar) -> float:
     """Work out how much of an idea's measured MAE change could be chance, at a confidence level.
 
-    It is a second reading of the bootstrap resamples the verdict counts. Line the 10,000
-    resampled MAE changes up, smallest first. At a 95% confidence level, take the one that
-    9,500 of them are at or below: only 5% lie above it. That is the upper bound of a
-    one-sided confidence interval, and the margin of error is the upper bound minus the
-    measured MAE change.
+    It is a one-sided t-test on the MAE changes of 6 blocks (block_changes() above). How much
+    the 6 differ from one another says how much chance moves their average: the standard error
+    is their standard deviation over the square root of 6. The margin is the standard error
+    times Student's t value at the confidence level, for 6 - 1 = 5 degrees of freedom: 2.015 at
+    95%, 4.032 at 99.5% and 4.773 at 99.75%.
 
-    Read "MAE change ± margin" as: chance alone could have taken this much off it. An MAE
-    change whose margin still leaves it below zero is below zero in the confidence level's
-    share of the resamples, which is what the verdict counts. So an idea is kept exactly when
-    its MAE change plus its margin of error is below zero, and the two numbers say how close
-    it came.
+    Why blocks, and not single weeks: on real data a model that is better this week tends to
+    be better next week too, so weeks are not separate pieces of evidence. Blocks much longer
+    than such a spell nearly are (docs/adr/0006, finding 14).
+
+    Example: the 6 blocks change the MAE by -0.3, -0.1, -0.2, -0.4, -0.2 and 0.0. Their standard
+    deviation is 0.141, so the standard error is 0.058. As the 1st idea the margin is
+    2.015 x 0.058 = 0.116. The MAE change is -0.2, so the idea is kept. As the 10th the margin is
+    0.233, and it is not.
 
     Parameters
     ----------
@@ -399,22 +430,15 @@ def margin_of_error(old, new, bar) -> float:
     new : np.ndarray
         The idea's, on the same days.
     bar : float
-        The confidence level: the win share the idea must reach, from 0.95 up to almost 1
-        (bar() below).
+        The confidence level, from 0.95 up to almost 1 (bar() below).
 
     Returns
     -------
     float
         The margin of error, in the task's unit. It grows with the confidence level.
     """
-    changes = np.sort(resampled_mae_changes(old, new))  # smallest first
-    # The fewest resamples an idea can win and reach the confidence level. It is found with
-    # compare()'s own comparison, a share against the confidence level, so both readings stand
-    # on one count: working it out as (1 - bar) x 10,000 is one resample off for the 4th idea,
-    # the 20th and the 100th.
-    needed = int(np.argmax(np.arange(RESHUFFLES + 1) / RESHUFFLES >= bar))
-    upper = changes[needed - 1]  # `needed` of the resamples change the MAE this much or less
-    return float(upper - (new.mean() - old.mean()))
+    standard_error = block_changes(old, new).std(ddof=1) / BLOCKS**0.5
+    return float(stdtrit(BLOCKS - 1, bar) * standard_error)
 
 
 def bar(number) -> float:
@@ -423,6 +447,9 @@ def bar(number) -> float:
     That is 95% for the 1st idea judged, 99.5% for the 10th and 99.95% for the 100th: a
     multiple-testing correction. Over a batch of 300 ideas, it keeps the expected number of
     false positives under one.
+
+    The test behind it assumes the blocks are separate. With weeks linked as on TEPCO, and 24
+    months of validation, false positives were up to 1.4 times what the level says (finding 14).
 
     Parameters
     ----------
@@ -444,11 +471,9 @@ def compare(
 ) -> dict:
     """Give the verdict on the validation period.
 
-    An idea is kept only if its MAE is the lower one in at least bar(number) of the bootstrap
-    resamples: its win share reaches the confidence level. The verdict comes from that count
-    alone. The MAE change and its margin of error are reported beside it, so a person can see
-    how close the idea came: it is kept exactly when its MAE change plus its margin is below
-    zero (margin_of_error() above).
+    An idea is kept exactly when its MAE change plus its margin of error is below zero, at the
+    confidence level bar(number) (margin_of_error() above). Both are reported, so a person can
+    see how close the idea came.
 
     Parameters
     ----------
@@ -476,20 +501,19 @@ def compare(
         of the four is rounded to three decimals by itself. So a call closer than that can
         show an MAE change and a margin that add up to 0, and the MAE change can be 0.001 off
         the two MAEs shown.
-        "win_pct", the idea's win share, and "bar_pct", the confidence level it needed, both
-        in %. "keep", the verdict.
+        "bar_pct", the confidence level, in %. "keep", the verdict.
     """
     old = daily_misses(store_folder, champion_path, months, target, reveal_lag)
     new = daily_misses(store_folder, candidate_path, months, target, reveal_lag)
-    share, must_win = win_share(old, new), bar(number)
+    change, level = float(new.mean() - old.mean()), bar(number)
+    margin = margin_of_error(old, new, level)
     return {
         "champion_mae": round(float(old.mean()), 3),
         "candidate_mae": round(float(new.mean()), 3),
-        "mae_change": round(float(new.mean() - old.mean()), 3),
-        "margin": round(margin_of_error(old, new, must_win), 3),
-        "win_pct": round(100 * share, 2),
-        "bar_pct": round(100 * must_win, 2),
-        "keep": share >= must_win,
+        "mae_change": round(change, 3),
+        "margin": round(margin, 3),
+        "bar_pct": round(100 * level, 2),
+        "keep": change + margin < 0,
     }
 
 

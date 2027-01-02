@@ -439,7 +439,7 @@ def test_the_brief_gives_the_agent_the_tasks_period_lengths_and_unit(longer):
         "error, in GWh) and the win share",
         "on the 18 months after your data ends",
         "The score is the MAE, mean absolute error, in GWh",
-        "of their 78 weeks",  # 2024-04 to 2025-09 is 548 days: 78 whole weeks
+        "their 78 weeks into 6 blocks",  # 2024-04 to 2025-09 is 548 days: 78 whole weeks
     ):
         assert words in brief
 

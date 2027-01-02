@@ -18,17 +18,17 @@ detect_sim.py checks the estimate against made-up towns, where the answer is kno
 import argparse
 import sys
 from pathlib import Path
-from statistics import NormalDist
 
 import numpy as np
+from scipy import optimize, stats
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "judge"))
 import judge  # the judge's own bootstrap and confidence level, so the estimate is of that judge
 import loop
 
 NUMBERS = (1, 10, 20)  # the tries the printed table covers: the 1st, 10th and 20th
-# Above this much carry-over between weeks the judge kept models that were no better more than 1.5
-# times as often as its confidence level says, in most of detect_sim.py's cells (issue #75)
+# Above this much carry-over between weeks the estimate below is clearly too small. The judge of
+# issue #75 was also fooled too often there. Today's was not, in simulation (docs/adr/0006)
 CARRY_OVER_LIMIT = 0.1
 DETECTED = 0.80  # "reliably": the share of the time the judge keeps an improvement that large
 
@@ -58,13 +58,17 @@ def smallest_detectable(practice_spread, practice_days, validation_days, number)
     """Estimate the smallest true improvement the judge keeps 80% of the time.
 
     Two things must fit into the improvement: the margin of error the judge asks for, and some
-    room for a validation period that came out unlucky. Each is a number of standard
-    deviations: 1.645 for a 95% confidence level, and 0.84 so that only 1 period in 5 is
-    unluckier. Chance shrinks with the square root of the period's length.
+    room for a validation period that came out unlucky. Both follow from the judge's t-test on
+    6 blocks, as a number of standard deviations (needed() below): 2.905 as the 1st try, 5.167
+    as the 10th and 6.024 as the 20th. Chance shrinks with the square root of the period's
+    length.
 
-    Example: a spread of 0.049 over 365 days of practice, and 365 days of validation. As the
-    1st try the estimate is 0.049 x (1.645 + 0.842) = 0.122. As the 20th, at 99.75%, it is
-    0.049 x (2.807 + 0.842) = 0.179.
+    Example: a spread of 0.049 over 365 days of practice, and 730 days of validation. Chance
+    is 0.049 / sqrt(2) = 0.035. As the 1st try the estimate is 0.035 x 2.905 = 0.101. As the
+    20th it is 0.035 x 6.024 = 0.209.
+
+    The estimate takes the weeks as separate. Where they are linked it is too small: with weeks
+    linked as on TEPCO, about half the true size (finding 14).
 
     Parameters
     ----------
@@ -83,15 +87,33 @@ def smallest_detectable(practice_spread, practice_days, validation_days, number)
         The improvement, above zero, in the task's unit.
     """
     chance = practice_spread * (practice_days / validation_days) ** 0.5
-    normal = NormalDist()
-    return chance * (normal.inv_cdf(judge.bar(number)) + normal.inv_cdf(DETECTED))
+    return chance * needed(number)
+
+
+def needed(number) -> float:
+    """Work out how many standard deviations of chance an improvement must be to be detected.
+
+    Parameters
+    ----------
+    number : float
+        The number the idea would be judged as: the try count plus one.
+
+    Returns
+    -------
+    float
+        The improvement that the judge's t-test keeps 80% of the time, over the standard
+        deviation of the MAE change.
+    """
+    freedom = judge.BLOCKS - 1
+    t = stats.t.ppf(judge.bar(number), freedom)
+    # With a true improvement the t value follows the "noncentral" t distribution
+    return float(optimize.brentq(lambda size: stats.nct.sf(t, freedom, size) - DETECTED, 0, 100))
 
 
 def carry_over(old, new) -> float:
     """Measure how much one week's difference between two models says about the next week's.
 
-    The judge treats the weeks as separate. When they are not, it is fooled by chance more often
-    than its confidence level says.
+    The estimate treats the weeks as separate. When they are not, it is too small.
 
     Parameters
     ----------
@@ -140,8 +162,8 @@ def main() -> None:
     print(f"  one week's difference and the next one's: correlation {carried:+.2f}")
     if carried > CARRY_OVER_LIMIT:
         print(
-            f"  That is above {CARRY_OVER_LIMIT}. If it holds in other years, the judge keeps models that are"
-            " no better\n  more often than its confidence level says, and the sizes below are too small."
+            f"  That is above {CARRY_OVER_LIMIT}. If it holds in other years, the sizes below are too small:"
+            " with weeks linked\n  as on TEPCO, the true ones are about twice as large (finding 14)."
         )
     print(f"Smallest improvement kept {DETECTED:.0%} of the time (% of the first model's MAE):")
     print(f"{'validation':<14}" + "".join(f"{f'try {number}':>18}" for number in NUMBERS))

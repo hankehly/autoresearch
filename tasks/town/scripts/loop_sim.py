@@ -45,11 +45,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "judge"))
 import judge
 import ledger
 import make_data  # its town() is the recipe: the simulated towns use it, not a copy of it
-import settings
 
 START_AS_OF = pd.Period("2025-12", "M")  # the as-of date every run starts under: a fresh checkout's
-# The town's period lengths, from its settings file: tasks/town/task.toml, one folder up.
-LENGTHS = settings.lengths(settings.read(Path(__file__).resolve().parents[1]))
+# The town's period lengths until issue #86, which the findings were measured with. Since then
+# the town's settings say 24 months of validation, and the judge is a t-test (docs/adr/0006).
+LENGTHS = {"holdout_months": 6, "validation_months": 12, "practice_months": 12}
 
 
 def first_days(days) -> dict[pd.Period, int]:
@@ -447,9 +447,10 @@ def keep_by_days(old, new, number) -> tuple[bool, float]:
 
 
 def keep_by_weeks(old, new, number) -> tuple[bool, float]:
-    """The judge's rule: re-deal whole weeks; keep if the idea wins bar(number) of the re-deals.
+    """The judge's rule until issue #86: re-deal whole weeks; keep if the idea wins bar(number).
 
-    Both the re-deal and the bar are the judge's own functions.
+    Both the re-deal and the bar are the judge's own functions. Today's judge uses the re-deal
+    on the practice period only, and a t-test for the verdict (docs/adr/0006).
 
     Parameters
     ----------

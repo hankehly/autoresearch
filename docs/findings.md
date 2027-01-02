@@ -569,8 +569,8 @@ the older number back. Finding 11 gives standard errors across seeds, and says s
       of 0.3 that fades week by week could make it at most 1.36 times. Eight-week blocks are
       only 6 in a year, so that is rough too.
     - **What to do:** run `detect.py` before a batch, with two models that differ about as
-      much as the ideas to come. Start no TEPCO batch or confirmation until the judge is
-      changed (finding 14, issue #86).
+      much as the ideas to come. The judge was changed for linked weeks since (finding 14,
+      `docs/adr/0006`), and `detect.py` now estimates for the new one.
     - Limits:
       - The estimate is for one pair of models, and the next idea's may differ: among the
         town's pairs the size varied about 4 times.
@@ -593,7 +593,8 @@ the older number back. Finding 11 gives standard errors across seeds, and says s
     `tasks/town/scripts/linked_sim.py` at commit `403f144`; about 4 minutes on 6 cores).
     **With weeks linked as on TEPCO, today's judge keeps a model that is no better 25% of the
     time on the 1st try, not 5%. No method tried is safe with 12 months of validation. One is
-    with 24: a t-test on 6 equal blocks of weeks.** The judge is not changed yet (issue #86).
+    with 24: a t-test on 6 equal blocks of weeks.** The judge uses it since issue #86
+    (`docs/adr/0006`). "Today's judge" below is the one before that.
 
     First, what TEPCO's link is. The models saved at turns 12 to 40 were measured on 2022-06 to
     2024-05, which are training and practice months only:
@@ -657,7 +658,7 @@ the older number back. Finding 11 gives standard errors across seeds, and says s
 
     - **What to do:** change the judge to this method with 24 months, for every task (issue #86).
       On TEPCO, confirm rarely and only large improvements: each try makes the next one much more
-      expensive. Start no TEPCO batch or confirmation until the judge is changed.
+      expensive.
     - Limits:
       - TEPCO's link was read off 28 models that share one champion, and the first year's models
         had only 14 months of training, which may exaggerate it. So the TEPCO sizes are rough.

@@ -107,17 +107,18 @@ below zero means the new model is better: an MAE change of -0.099 GW is an impro
 _Avoid_: gain, improvement, lift, MAE reduction (it reads positive as better)
 
 **Bootstrap resample**:
-One redrawing of a period's weeks: as many weeks as the period has, drawn at random with
-repeats, and the MAE change measured over them.
+One redrawing of the practice period's weeks: as many weeks as the period has, drawn at random
+with repeats, and the MAE change measured over them.
 _Avoid_: reshuffle, re-deal, dealt year
 
 **Win share**:
-The share of bootstrap resamples in which the new model has the lower MAE. One minus it is
-the one-sided bootstrap p-value.
+The share of bootstrap resamples in which the new model has the lower MAE. It decides whether a
+candidate replaces the challenger. A confirmation has none.
 _Avoid_: win rate, win percentage
 
 **Confidence level**:
-The win share an idea must reach on the validation period to be kept: 1 − 5% ÷ (try count + 1).
+How sure the judge must be that an idea is better before it keeps it: 1 − 5% ÷ (try count + 1).
+It sets the size of the margin of error.
 _Avoid_: bar, keep bar, threshold
 
 **Multiple-testing correction**:
@@ -139,10 +140,15 @@ A model holding several ideas, judged as one try. A challenger that has gathered
 one idea since the champion is one.
 _Avoid_: batch, stack, combination
 
+**Block**:
+One of the 6 equal parts the judge cuts the validation period into, each of whole neighbouring
+weeks. It is meant to be much longer than a spell of linked weeks.
+_Avoid_: fold, chunk, window
+
 **Margin of error**:
 How much of a measured MAE change could be chance, at the idea's confidence level: the
-distance from the MAE change up to the upper bound of its one-sided bootstrap confidence
-interval. An idea is kept exactly when its MAE change plus its margin of error is below
+distance from the MAE change up to the upper bound of its one-sided confidence interval. It is
+read off how much the MAE changes of the blocks differ from one another. An idea is kept exactly when its MAE change plus its margin of error is below
 zero.
 _Avoid_: luck, chance, noise
 

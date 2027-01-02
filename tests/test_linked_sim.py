@@ -58,16 +58,24 @@ def test_blocks_cover_every_week_once(weeks, blocks) -> None:
     assert starts.tolist() == [0, *np.cumsum(sizes)[:-1]]
 
 
-def test_weeks_is_the_judge() -> None:
+def test_weeks_is_the_win_share_the_judge_used_until_issue_86() -> None:
     weekly = draws() - 0.2
     found = L.METHODS["weeks"](weekly)
     for one, upper in zip(weekly, found, strict=True):
         new = np.repeat(one, 7)
         old = np.zeros(len(new))
         for bar, value in zip(L.BARS, upper, strict=True):
-            by_judge = new.mean() + judge.margin_of_error(old, new, bar)
-            assert value == pytest.approx(by_judge, abs=1e-12)
             assert (value < 0) == (judge.win_share(old, new) >= bar)
+
+
+@pytest.mark.parametrize("weeks", [52, 104, 156])
+def test_t_6_blocks_is_the_judge(weeks) -> None:
+    weekly = draws(weeks) - 0.2
+    for one, upper in zip(weekly, L.METHODS["t-6-blocks"](weekly), strict=True):
+        new = np.repeat(one, 7)
+        old = np.zeros(len(new))
+        by_judge = [new.mean() + judge.margin_of_error(old, new, bar) for bar in L.BARS]
+        assert upper == pytest.approx(by_judge)
 
 
 def test_bootstrap_of_blocks_moves_whole_blocks() -> None:

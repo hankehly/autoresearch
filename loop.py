@@ -434,9 +434,9 @@ def agent_months(task, as_of) -> list[str]:
 
 
 def whole_weeks(months) -> int:
-    """Count the whole weeks in some months: the 7-day blocks the judge's bootstrap resamples draw from.
+    """Count the whole weeks in some months: the 7-day pieces the judge cuts a period into.
 
-    weeks() in judge.py numbers the blocks, and gives the days left over to the last one.
+    weeks() in judge.py numbers them, and gives the days left over to the last one.
 
     Parameters
     ----------
@@ -489,7 +489,7 @@ def brief(task, as_of) -> str:
     str
         The text of the two files as one, with each {name} replaced: the first and last
         month of the agent's data and of the practice period, the lengths of the practice
-        and validation periods in months, the weeks the judge's bootstrap resamples draw from, the unit, and the
+        and validation periods in months, the whole weeks of the validation period, the unit, and the
         newest day a model knows when it predicts one (known_until()).
 
     Raises
@@ -1082,7 +1082,6 @@ def confirm(task, judge) -> None:
             idea,
             verdict,
             val_mae=judged["candidate_mae"],
-            win_pct=judged["win_pct"],
             bar_pct=judged["bar_pct"],
             margin=judged["margin"],
             **cells,

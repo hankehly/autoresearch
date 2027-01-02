@@ -49,10 +49,18 @@ def differences(change, days=365, seed=1) -> tuple[np.ndarray, np.ndarray]:
 
 @pytest.mark.parametrize(
     ("number", "by_hand"),
-    [(1, 0.049 * (1.6449 + 0.8416)), (20, 0.049 * (2.8070 + 0.8416))],
+    [(1, 0.049 * 2.905), (10, 0.049 * 5.167), (20, 0.049 * 6.024)],
 )
 def test_estimate_by_hand(number, by_hand) -> None:
-    assert detect.smallest_detectable(0.049, 365, 365, number) == pytest.approx(by_hand, rel=1e-4)
+    assert detect.smallest_detectable(0.049, 365, 365, number) == pytest.approx(by_hand, rel=1e-3)
+
+
+def test_needed_is_what_finding_14s_simulation_measured() -> None:
+    # The smallest detectable improvement of t-6-blocks with no link, over 100,000 series, in
+    # standard deviations of the MAE change. The simulation never calls detect.needed()
+    measured = {1: 2.906, 10: 5.180, 20: 6.033}
+    for number, size in measured.items():
+        assert detect.needed(number) == pytest.approx(size, rel=0.01)
 
 
 def test_four_times_the_validation_halves_it() -> None:
@@ -69,7 +77,10 @@ def test_spread_is_the_chance_in_the_average() -> None:
 def test_the_judge_keeps_an_improvement_of_that_size_4_times_in_5() -> None:
     # The judge itself, on 400 made-up validation periods with that true change
     size = detect.smallest_detectable(0.5 / 365**0.5, 365, 365, 1)
-    kept = [judge.win_share(*differences(-size, seed=seed)) >= judge.bar(1) for seed in range(400)]
+    kept = [
+        new.mean() - old.mean() + judge.margin_of_error(old, new, judge.bar(1)) < 0
+        for old, new in (differences(-size, seed=seed) for seed in range(400))
+    ]
     assert np.mean(kept) == pytest.approx(detect.DETECTED, abs=0.06)
 
 
@@ -82,17 +93,6 @@ def test_carry_over_of_weekly_differences() -> None:
 # --- The simulation's reading of the judge -----------------------------------------------------
 
 
-@pytest.mark.parametrize("number", [1, 4, 10, 20, 100])
-@pytest.mark.parametrize("seed", range(5))
-def test_upper_bound_is_the_judges(number, seed) -> None:
-    old, new = differences(-0.05, seed=seed)
-    bar = judge.bar(number)
-    upper = detect_sim.upper_bound(np.sort(judge.resampled_mae_changes(old, new)), bar)
-    by_judge = new.mean() - old.mean() + judge.margin_of_error(old, new, bar)
-    assert upper == pytest.approx(by_judge, abs=1e-12)
-    assert (upper < 0) == (judge.win_share(old, new) >= bar)
-
-
 def test_judged_scores_the_first_days_of_the_validation_period() -> None:
     practice, (old, new) = differences(-0.1, seed=1), differences(-0.1, days=3 * 365, seed=2)
     lengths = [365, 2 * 365, 3 * 365]
@@ -102,6 +102,8 @@ def test_judged_scores_the_first_days_of_the_validation_period() -> None:
         days = lengths[detect_sim.LENGTHS.index(months)]
         assert found[c, 0] == new[:days].mean() - old[:days].mean()
         spread = detect.spread(*practice)  # practice alone, never the validation period
+        upper = found[c, 0] + judge.margin_of_error(old[:days], new[:days], judge.bar(number))
+        assert found[c, 1] == upper  # the judge's own margin
         assert found[c, 2] == detect.smallest_detectable(spread, 365, days, number)
 
 

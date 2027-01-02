@@ -3,9 +3,11 @@
     uv run tasks/town/scripts/linked_sim.py --out FOLDER [--series 100000]
     uv run tasks/town/scripts/linked_sim.py --out FOLDER --check METHOD MONTHS [--towns 1000]
 
-The judge treats the weeks of the validation period as separate. On real data they can be
-linked: a model that is better this week tends to be better next week too (finding 13). Then the
-judge keeps models that are no better more often than its confidence level says.
+The judge until issue #86 treated the weeks of the validation period as separate. On real data
+they can be linked: a model that is better this week tends to be better next week too (finding
+13). Then that judge kept models that were no better more often than its confidence level said.
+This simulation chose the judge's method of today, "t-6-blocks" (finding 14, docs/adr/0006).
+"today's" below means the judge of that time, "weeks".
 
 It answers issue #84. The first command judges made-up weekly differences between two equally
 good models with seven methods, and applies the issue's decision rule. The second is the final
@@ -129,7 +131,7 @@ def times_drawn(blocks) -> np.ndarray:
 
 
 def by_bootstrap(weekly, blocks) -> np.ndarray:
-    """Judge series with a bootstrap of blocks. With a block per week it is today's judge.
+    """Judge series with a bootstrap of blocks. With a block per week it is the judge until issue #86.
 
     Parameters
     ----------
@@ -142,12 +144,12 @@ def by_bootstrap(weekly, blocks) -> np.ndarray:
     -------
     np.ndarray
         A row per series and a column per try of NUMBERS: the measured MAE change plus its
-        margin of error. The judge keeps the new model when it is below zero.
+        margin of error. The new model is kept when it is below zero.
     """
     starts, sizes = cut(weekly.shape[1], blocks)
     drawn = times_drawn(blocks)
     changes = drawn @ np.add.reduceat(weekly, starts, axis=1).T / (drawn @ sizes)[:, None]
-    # As judge.margin_of_error(): the fewest resamples that reach the confidence level
+    # The fewest resamples that reach the confidence level, as the judge until issue #86 counted
     shares = np.arange(len(changes) + 1) / len(changes)
     needed = [int(np.argmax(shares >= bar)) - 1 for bar in BARS]
     return np.partition(changes, needed, axis=0)[needed].T

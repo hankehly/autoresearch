@@ -217,7 +217,6 @@ LEDGER = [
         confirmation="1",
         idea=C1,
         val_mae="2.915",
-        win_pct="100.0",
         bar_pct="95.0",
         margin="0.249",
     ),
@@ -242,7 +241,6 @@ LEDGER = [
         confirmation="2",
         idea=C2,
         val_mae="2.893",
-        win_pct="67.91",
         bar_pct="97.5",
         margin="0.087",
     ),
@@ -394,11 +392,11 @@ def test_add_gives_a_new_ledger_its_header_line_and_its_first_row_together(tmp_p
     )
     assert path.read_text().splitlines() == [
         "\t".join(ledger.COLUMNS),
-        "0\t2025-12\tbaseline\t-\t5.656\t-\t5.782\t-\t-\tstart\t-\t-\t-\tstart\t-\t-",
+        "0\t2025-12\tbaseline\t-\t5.656\t-\t5.782\t-\tstart\t-\t-\t-\tstart\t-\t-",
     ]
 
 
-def test_a_new_ledgers_header_line_names_the_sixteen_columns(tmp_path):
+def test_a_new_ledgers_header_line_names_the_fifteen_columns(tmp_path):
     path = tmp_path / "ledger.tsv"
     ledger.add(path, 0, "2025-12", "baseline", "start")
     assert path.read_text().splitlines()[0].split("\t") == [
@@ -409,7 +407,6 @@ def test_a_new_ledgers_header_line_names_the_sixteen_columns(tmp_path):
         "practice",
         "practice_wins",
         "val_mae",
-        "win_pct",
         "bar_pct",
         "verdict",
         "lesson",
@@ -517,9 +514,9 @@ def test_the_agents_copy_has_no_validation_column():
 
 
 def test_the_agents_copy_holds_no_number_from_the_validation_period():
-    # every val_mae, win_pct, bar_pct and margin in LEDGER that is not also a practice number
+    # every val_mae, bar_pct and margin in LEDGER that is not also a practice number
     validation_numbers = [
-        *["2.915", "2.893", "67.91", "97.5", "95.0"],
+        *["2.915", "2.893", "97.5", "95.0"],
         *["0.249", "0.087"],  # the two margins of error
     ]
     assert [number for number in validation_numbers if number in "\n".join(AGENTS_COPY)] == []
@@ -600,7 +597,6 @@ CONFIRMED = [
         confirmation="1",
         idea="confirmation 1: the challenger (turn 3) against the champion (turn 0)",
         val_mae="2.811",
-        win_pct="99.87",
         bar_pct="95.0",
         margin="0.123",
     ),
@@ -628,7 +624,7 @@ def test_the_agents_copy_shows_a_confirmations_two_rows_with_their_verdicts():
 
 def test_the_agents_copy_holds_no_validation_number_from_a_confirmation():
     copy = "\n".join(CONFIRMED_COPY)
-    assert [number for number in ("2.811", "99.87", "95.0", "0.123") if number in copy] == []
+    assert [number for number in ("2.811", "95.0", "0.123") if number in copy] == []
 
 
 def test_after_a_kept_confirmation_the_agents_copy_still_gives_the_challengers_practice_mae():

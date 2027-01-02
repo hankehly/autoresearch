@@ -300,7 +300,7 @@ def test_the_search_itself_finds_a_year_a_month_beside_a_year_and_two_months_sid
 
 @pytest.fixture(scope="module")
 def made(task) -> subprocess.CompletedProcess:
-    """Run make_data.py on the test file's task, as a person does once after a fresh checkout.
+    """Run make_data.py on the test file's task, from 2023-01, as the scores here expect.
 
     Parameters
     ----------
@@ -312,7 +312,7 @@ def made(task) -> subprocess.CompletedProcess:
     subprocess.CompletedProcess
         The finished run. The task's store then holds 2023-01 to 2025-12.
     """
-    return run(task, "tasks/town/scripts/make_data.py")
+    return run(task, "tasks/town/scripts/make_data.py", "--start", "2023-01")
 
 
 @pytest.fixture(scope="module")
@@ -417,7 +417,7 @@ def test_the_judge_stops_with_one_line_if_the_store_has_no_month_before_the_prac
 # --- A stand-in for the agent, and what the tests read of the task -------------------------
 
 PRACTICE = ("practice_against", "practice", "practice_wins")
-VALIDATION = ("val_mae", "win_pct", "bar_pct")
+VALIDATION = ("val_mae", "bar_pct")
 
 
 def play(task, model_code) -> tuple[dict[str, str], str]:
@@ -618,7 +618,7 @@ def test_the_brief_in_the_workspace_has_its_dates_filled_in(turn_1):
     assert "practice period, 2023-07 to 2024-06" in brief
     assert "/data/month=2023-01/part.parquet" in brief
     assert "on the 12 months after your data ends" in brief
-    assert "of their 52 weeks" in brief
+    assert "their 52 weeks into 6 blocks" in brief
     assert [line for line in brief.splitlines() if "{" in line] == []  # no {name} is left unfilled
 
 
@@ -839,7 +839,7 @@ def test_advance_the_row_holds_the_challengers_mae_on_the_new_practice_period(
 
 def test_advance_the_row_has_no_validation_number(advanced_to_2026_06):
     row = advanced_to_2026_06["rows"][-1]
-    assert cells(row, "val_mae", "win_pct", "bar_pct", "margin") == ["-", "-", "-", "-"]
+    assert cells(row, "val_mae", "bar_pct", "margin") == ["-", "-", "-"]
 
 
 def test_advance_asks_the_judge_nothing_on_the_validation_period(
@@ -958,7 +958,6 @@ def test_that_turn_the_loop_measured_the_same_practice_numbers_as_practice_py_to
         "2.922",
         "86.18",
         "dropped on practice",
-        "-",
         "-",
         "-",
     ]
@@ -1122,7 +1121,7 @@ def test_that_turn_scored_nothing_on_the_validation_period_and_no_turn_was_a_try
     advanced_to_2026_07, task
 ):
     # the try count fading after an advance is in tests/test_ledger.py's table
-    assert cells(advanced_to_2026_07["row"], *VALIDATION) == ["-", "-", "-"]
+    assert cells(advanced_to_2026_07["row"], *VALIDATION) == ["-", "-"]
     assert ledger.try_count(ledger.read(task.ledger), "2026-07", 12) == 0
 
 

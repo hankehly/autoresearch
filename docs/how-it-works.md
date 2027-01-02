@@ -66,7 +66,7 @@ cited by number are in `docs/findings.md`.
   | 2. Ask `ready` | The judge's new question, which scores nothing: Docker answers and the model sandbox's image is there. The judge has already checked that the store has the target and reaches the as-of date | Stop with one line. Nothing is written, no try spent |
   | 3. Write `started` | `event` `confirm`, `turn` the challenger's, `against` the champion's, `confirmation` the next number (`next_confirmation()` in `ledger.py`), flushed to disk (`os.fsync`) before step 4 | - |
   | 4. Compare | `judge.py compare` on the two history files, as number "the try count, this `started` row included" | An error is the verdict `crashed`. Ctrl-C or a timeout stops here, with the `started` row kept |
-  | 5. Write the outcome | A second row with the same `turn`, `against` and `confirmation`: `KEPT`, `thrown away` or `crashed`, with the validation MAE, win share, confidence level and margin. On `KEPT` the challenger is copied over the champion | Cut short, the champion and both ledgers are put back as they were after step 3 |
+  | 5. Write the outcome | A second row with the same `turn`, `against` and `confirmation`: `KEPT`, `thrown away` or `crashed`, with the validation MAE, confidence level and margin. On `KEPT` the challenger is copied over the champion | Cut short, the champion and both ledgers are put back as they were after step 3 |
   | 6. Print | `MAE change -0.500 ± 0.100 MWh at a 95.0% confidence level: KEPT` (the keep rule, below) | - |
 
   The challenger stays as it is whatever the verdict, so exploring carries on from it. A
@@ -204,14 +204,14 @@ cited by number are in `docs/findings.md`.
   `confirm()`, `advance()` and `holdout()` each read it once (`read_as_of()`) and hand the date to every
   function they call. Inside the judge, `periods()` is a plain function of the date, the
   store's months and the three lengths, and the scoring functions are handed the months to
-  score, not a period's name. The table is the town's, whose lengths are 6, 12 and 12 months:
+  score, not a period's name. The table is the town's, whose lengths are 6, 24 and 12 months:
 
   | Period | Rule | As-of date 2025-12 (a fresh checkout) | As-of date 2026-06 |
   |---|---|---|---|
   | Holdout, scored once at the end | The 6 months ending at the as-of date | 2025-07 to 2025-12 | 2026-01 to 2026-06 |
-  | Validation, the agent never has it | The 12 months before that | 2024-07 to 2025-06 | 2025-01 to 2025-12 |
-  | Practice, the agent's own | The 12 months before that | 2023-07 to 2024-06 | 2024-01 to 2024-12 |
-  | Training | Every earlier month in the store | 2023-01 to 2023-06 | 2023-01 to 2023-12 |
+  | Validation, the agent never has it | The 24 months before that | 2023-07 to 2025-06 | 2024-01 to 2025-12 |
+  | Practice, the agent's own | The 12 months before that | 2022-07 to 2023-06 | 2023-01 to 2023-12 |
+  | Training | Every earlier month in the store | 2022-01 to 2022-06 | 2022-01 to 2022-12 |
 
   The judge stops if the store does not reach the as-of date or has no month before the
   practice period. That month is the only minimum on training.
@@ -229,15 +229,13 @@ cited by number are in `docs/findings.md`.
   The period lengths are fixed for a ledger. `start()` records them in the task's
   `state/period_lengths.json` with the ledger's first row. `explore`, `confirm`, `advance`
   and `holdout` stop with one line naming `reset` if the settings give other lengths, and `reset` deletes
-  the record with the ledgers. A ledger started before the loop kept this record, such as
-  the town's, gets one the first time one of those commands checks it: the lengths its
-  settings give then. For the town those are 6, 12 and 12 months, the only lengths the code
-  allowed before settings files.
+  the record with the ledgers. A ledger started before the loop kept this record gets one
+  the first time one of those commands checks it: the lengths its settings give then.
+  `validation_months` must be at least 2, so that the judge can cut it into 6 blocks of weeks.
 
-  The 7-day blocks the judge's bootstrap resamples draw from follow the scored period's
-  length (`weeks()` in the judge): as many as it has whole weeks, the last taking the days
-  left over. Any 12 months make 52, and their bootstrap resamples are the ones the judge
-  drew when every period was 12 months long. 18 months make 78.
+  The judge counts a period in whole weeks (`weeks()` in the judge), the last taking the days
+  left over: 52 for any 12 months, 104 for any 24. The practice period's bootstrap resamples draw
+  from them, and the validation period's 6 blocks are made of them.
 - The reveal lag (`reveal_lag` in `task.toml`, in days; issue #28). When a model predicts a
   day, the newest day in the history it is handed is that many days before. It must be a
   whole number, 1 or more: anything else stops a command with one line.
@@ -316,10 +314,10 @@ cited by number are in `docs/findings.md`.
   the champion and the challenger, and leaves the store alone.
   `loop.py holdout` prints the holdout MAE of the baseline and of each kept model, and no
   validation MAE.
-- Keep rule: draw 10,000 bootstrap resamples of the scored weeks (52 in 12 months). An idea
-  must reach a win share of at least 1 - 5% / (try count + 1), its confidence level (95% for
-  the 1st idea, 99.5% for the 10th, 99.95% for the 100th), which keeps the expected number
-  of false positives under one for a 300-idea batch.
+- Keep rule (`docs/adr/0006`): a one-sided t-test on 6 blocks of the validation period. An idea
+  is kept exactly when its MAE change plus its margin of error is below zero, at the confidence
+  level 1 - 5% / (try count + 1) (95% for the 1st idea, 99.5% for the 10th, 99.95% for the
+  100th), which keeps the expected number of false positives under one for a 300-idea batch.
 - Margin of error (issue #32; `margin_of_error()` in `judge/judge.py`; the word is in
   `GLOSSARY.md`). The verdict says kept or thrown away. The margin of error says how close
   the idea came, and whether the validation period is long enough for the task. For each
@@ -331,7 +329,7 @@ cited by number are in `docs/findings.md`.
   |---|---|
   | `-0.068` | The MAE change: the idea's MAE on the validation period, minus the champion's. Below zero means the idea is better |
   | `0.141` | The margin of error of the MAE change: how much of it could be chance, at this idea's confidence level. It is the gap up to the upper confidence bound |
-  | `99.69%` | The confidence level: the win share this idea must reach (the keep rule, above) |
+  | `99.69%` | The confidence level: how sure the judge must be (the keep rule, above) |
 
   | What the line shows | Verdict |
   |---|---|
@@ -342,44 +340,29 @@ cited by number are in `docs/findings.md`.
   had been asked. This one says how far the MAE change could move if other weeks had been
   scored.
 
-  How it is worked out: the judge already draws 10,000 bootstrap resamples of the scored
-  weeks to count wins. Each resample has an MAE change of its own. Line the 10,000 MAE
-  changes up, smallest first, and take the one that the confidence level's share of them are
-  at or below: at a 95% confidence level, the MAE change that 9,500 resamples are at or below
-  and 500 lie above. The margin of error is that one minus the measured MAE change.
+  How it is worked out (`block_changes()` and `margin_of_error()`): cut the period's whole weeks
+  into 6 blocks, work out the MAE change in each, and see how much the 6 differ. Their standard
+  deviation over the square root of 6 is the standard error. The margin is the standard error
+  times Student's t value for 5 degrees of freedom at the confidence level.
 
-  Example, turn 33 of the town's first run (README, "The example run"; its record is in git
-  at commit `addd403`) at a 95% confidence level. Its measured MAE change is -0.068
-  MWh. Of the 10,000 bootstrap resamples, 9,500 have an MAE change of +0.019 MWh or less.
-  The margin of error is 0.019 - (-0.068) = 0.087 MWh. The MAE change plus its margin is
-  +0.019, above zero, so at a 95% confidence level turn 33 is thrown away: in more than 5% of
-  the resamples it does not lower the MAE.
+  | Judged as | Confidence level | t value |
+  |---|---|---|
+  | The 1st idea | 95% | 2.015 |
+  | The 10th | 99.5% | 4.032 |
+  | The 20th | 99.75% | 4.773 |
 
-  The verdict still comes from comparing the win share with the confidence level. The margin
-  is a second reading of the same resamples, so the two never disagree: an MAE change plus
-  its margin is below zero exactly when the MAE change that the confidence level's share of
-  resamples are at or below is itself below zero, which is when the idea wins that share of
-  them.
-  `margin_of_error()` finds that resample with the comparison `compare()` makes, a share
-  against the confidence level, so both stand on one count.
-  The printed numbers are rounded to three decimals, so a call closer than that can print
-  the same number twice: turn 19 at a 95% confidence level is `-0.015 ± 0.015` and kept,
-  with a win share of 95.36%. The rounding can make the change plus its margin show as zero,
-  never put it on the wrong side of zero. One exception is known, found with made-up errors
-  in review: an idea whose changes on three days cancel exactly (0.1 and 0.2 better, 0.3
-  worse). In a resample that draws only those changes its MAE change is zero, but the
-  computer's arithmetic leaves about -0.000000000000000001, which counts as a win. Adding so
-  small a number to the measured MAE change changes nothing, so the idea can be kept with an
-  MAE change and a margin that add up to exactly zero.
+  Example: the 6 blocks change the MAE by -0.3, -0.1, -0.2, -0.4, -0.2 and 0.0 MWh. The MAE change
+  is -0.2. The standard deviation is 0.141, so the standard error is 0.058. As the 1st idea the
+  margin is 0.116 and the idea is kept: -0.084 is below zero. As the 10th the margin is 0.233 and
+  it is thrown away. Think of six referees: it is not enough that their average is good, they
+  must also roughly agree. An idea that wins -1.2 in one block and nothing in the other five has
+  the same average, and is thrown away even as the 1st.
 
-  The town's turns 33, 19 and 3, each against the champion on the validation period under
-  as-of date 2025-12 (measured again on 2026-12-05; the same numbers as in issue #32):
+  The printed numbers are rounded to three decimals, so a close call can print the same number
+  twice. The verdict is taken before rounding.
 
-  | Idea | MAE change | Win share | Margin at a 90% confidence level | At 95% | At 99.5% | At 99.7% |
-  |---|---|---|---|---|---|---|
-  | Turn 33 | -0.068 | 89.75% | 0.069 | 0.087 | 0.135 | 0.141 |
-  | Turn 19 | -0.015 | 95.36% | 0.011 | 0.015 | 0.023 | 0.024 |
-  | Turn 3 | -0.022 | 67.91% | 0.057 | 0.073 | 0.109 | 0.118 |
+  Until issue #86 the margin was read off 10,000 bootstrap resamples of single weeks. The margins
+  in findings 1 to 12 are of that kind, with 12 months of validation.
 
   The margin grows with the confidence level, so an MAE change that would be kept as the 1st
   idea can be thrown away as the 16th. After a short batch, compare the margins in the full
@@ -390,13 +373,8 @@ cited by number are in `docs/findings.md`.
   | No bigger than that drop in MAE | Long enough |
   | Bigger than that drop in MAE | Too short. `reset`, and start again with a longer one: a period 4 times as long halves the margin (finding 5) |
 
-  Example: turn 3 is truly better by 0.039 MWh (finding 4), and its margin as the 10th
-  idea is 0.109 MWh, 2.8 times as big. To keep a drop in MAE that size the validation period
-  would have to be about 2.8 x 2.8 = 8 times as long. That is worked out, not measured.
-
-  The margin is read off one validation period, so it is rough itself. For these three
-  ideas the MAE changes of the bootstrap resamples spread by 0.053, 0.009 and 0.045 MWh
-  (standard deviations), where 100 made-up towns gave 0.039, 0.011 and 0.028 to 0.034 (issue #25).
+  The margin is read off 6 numbers, so it is rough itself: by chance alone it is often a third
+  too large or too small. The t value allows for that.
 
   The margin of error is validation information. It goes to the full ledger's `margin`
   column and to the terminal, and never to the agent's ledger or a turn's workspace. The
@@ -406,23 +384,23 @@ cited by number are in `docs/findings.md`.
   is not a second try, and no exploration turn, start or advance is one. A confirmation is judged as number "the try count, its own `started` row included": the
   1st confirmation of a fresh ledger is number 1, at a 95% confidence level, as the 1st
   judged turn was. A try counts in proportion to how many of the months it was judged on are still in the
-  validation period: for each judged row, `(12 - months between its as-of date and the
-  current one) / 12`, never below zero, with the task's validation length for the 12. In
+  validation period: for each judged row, `(24 - months between its as-of date and the
+  current one) / 24`, never below zero, with the task's validation length for the 24. In
   plain words: an old try is worth less the more the validation period has moved on since.
   It is a whole number until an advance follows a try, so without an advance every
   confidence level is what it was before this rule.
 
   | Months advanced since 8 tries | Each try counts | Try count | Confidence level for the next idea |
   |---|---|---|---|
-  | 0 | 12/12 | 8.00 | 99.44% |
-  | 1 | 11/12 | 7.33 | 99.40% |
-  | 6 | 6/12 | 4.00 | 99.00% |
-  | 12 or more | 0 | 0.00 | 95.00% |
+  | 0 | 24/24 | 8.00 | 99.44% |
+  | 1 | 23/24 | 7.67 | 99.42% |
+  | 12 | 12/24 | 4.00 | 99.00% |
+  | 24 or more | 0 | 0.00 | 95.00% |
 
   The judge's `bar` and `compare` commands take the idea's number (try count plus one),
   which need not be whole.
 - The town's scripts (`tasks/town/scripts/`). `answer_key.py` is the recipe that made the
-  data (validation 2.83, holdout 2.77 MWh). It is
+  data (2.83 MWh on 2024-07 to 2025-06, holdout 2.77). It is
   close to the best possible but not a hard floor: adding yesterday's temperatures beats it
   slightly, because that sharpens the estimate of today's actual temperature. A real project
   has no answer key, so the loop never runs it; measure its MAE with
@@ -436,7 +414,8 @@ cited by number are in `docs/findings.md`.
   spends the 300 ideas over 12 batches with a one-month advance between them, under three
   rules for the try count (finding 8). Only the walk is a copy there (`errors()`): if you
   change the judge's walk, change it to match, because no test compares the two. The other
-  rules are the originals: the simulation calls the judge's own `periods()`, `win_share()`
+  rules are the originals: the simulation calls the judge's own `periods()`, `win_share()` (the
+  verdict until issue #86, which the simulation keeps, with 12 months of validation)
   and `bar()`, and `ledger.faded_count()`, the function `ledger.try_count()` itself uses.
 - `tasks/town/scripts/bundle_sim.py` tests whether small changes add up (finding 6):
   `uv run tasks/town/scripts/bundle_sim.py`, about 30 seconds.
@@ -456,8 +435,9 @@ schedules and validation lengths was #74's (finding 12).
     uv run tasks/town/scripts/research_sim.py run --out FOLDER [options]   # a batch of runs
     uv run tasks/town/scripts/research_sim.py lags                         # the lags' true effects
 
-`run --help` lists the options. Every one has a default, and the period lengths and
-`challenge_pct` default to the town's `task.toml`.
+`run --help` lists the options. Every one has a default, and `challenge_pct`
+defaults to the town's `task.toml`. The period lengths default to 6, 12 and 12 months, the town's
+until issue #86.
 
 ### What one run does
 
@@ -482,7 +462,7 @@ started from is `no change` and passes no gate.
 | This challenger was already confirmed against this champion | Both accumulations | `need_new_pair()` |
 | This candidate was already judged under this as-of date | `direct` | The old brief's rule 2. The agent obeyed it; the framework never enforced it, so this simulates an agent that obeys |
 
-A confirmation is judged as production's: the judge's `win_share()` on the research town's
+A confirmation is judged as production's was until issue #86: the judge's `win_share()` on the research town's
 validation period against `bar()` of the try count, this try included. Kept, the challenger
 becomes the champion; thrown away, the challenger stays, or goes back to the champion in
 `accumulation-with-reset`. A refused confirmation never resets it, and a reset takes no try
@@ -724,11 +704,12 @@ period that came out unlucky.
 
 `detect.py` estimates it before any try. It measures two models on the task's practice period
 in the model sandbox, takes the standard deviation of their MAE change over the judge's own
-bootstrap resamples, scales it to the validation period's length, and multiplies it by the
-confidence level's z plus 0.84. It never measures the validation or holdout period, writes
+bootstrap resamples, scales it to the validation period's length, and multiplies it by what the
+judge's t-test needs: 2.9 standard deviations as the 1st try, 5.2 as the 10th and 6.0 as the
+20th (`needed()`, from the noncentral t distribution). It never measures the validation or holdout period, writes
 nothing and uses no try (`docs/adr/0005`). It also prints the correlation between one week's
-average difference and the next one's, and warns above 0.1. The judge resamples single weeks,
-which assumes that correlation is about zero.
+average difference and the next one's, and warns above 0.1. The estimate assumes that
+correlation is about zero. With weeks linked as on TEPCO the true size is about twice as large.
 
 `detect_sim.py` checks the estimate where the answer is known, in two parts (finding 13):
 
@@ -742,13 +723,22 @@ noise as it was. So the measured answer is the drop that 80% of the towns keep, 
 false-positive rate is the share that keep a drop of zero. The folder gets `config.json`,
 `pairs.csv`, `checks.csv` and `carry_over.csv`, the same each time the command is run.
 
+Run again on 2027-01-02 for today's judge, all nine cells of the towns passed issue #75's checks:
+the median estimate was 0.92 to 0.99 of the measured answer, and at least 92% of single estimates
+were within a third of it. The smallest detectable improvement in the town with 24 months, in MWh:
+
+| | 1st try | 10th try | 20th try |
+|---|---|---|---|
+| The middle pair | 0.095 | 0.171 | 0.199 |
+| The lowest and highest pair | 0.046 to 0.171 | 0.084 to 0.315 | 0.098 to 0.372 |
+
 ## Judging linked weeks
 
     uv run tasks/town/scripts/linked_sim.py --out FOLDER                           # choose a method
     uv run tasks/town/scripts/linked_sim.py --out FOLDER --check t-6-blocks 24     # its final check
 
-On TEPCO the weeks are linked, and the judge assumes they are not. `linked_sim.py` compares
-today's judge with six other methods on made-up weekly differences between two equally good
+On TEPCO the weeks are linked, and the judge until issue #86 assumed they were not.
+`linked_sim.py` compares that judge with six other methods on made-up weekly differences between two equally good
 models (finding 14). Each method turns a series into an upper bound: the measured MAE change
 plus a margin of error. The model is kept when that is below zero, so the share kept is the
 false-positive rate, and the smallest detectable improvement is read off as in `detect_sim.py`.
@@ -759,5 +749,5 @@ false-positive rate, and the smallest detectable improvement is read off as in `
 | Chosen | At the shortest of 12, 24 and 36 months where a method is safe: the safe one with the smallest detectable improvement, and within 2% of it the one listed first |
 | Final check | That method and length only, on new series and on `detect_sim.py`'s towns |
 
-The judge itself does not use any of these methods yet (issue #86). The folder gets
+The judge uses the method it chose, `t-6-blocks`, since issue #86 (`docs/adr/0006`). The folder gets
 `config.json`, `results.csv` and, from the final check, `towns.csv`.

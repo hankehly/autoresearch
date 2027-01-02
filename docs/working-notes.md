@@ -181,22 +181,17 @@ checks in full. `CLAUDE.md` has the short version.
   Docker stopped. It holds the try count's table (8 tries, then 1, 6, 12 and 13 months on),
   checked from rows typed into the test, and the try rule: a row is a try only when it says
   `started`.
-- If you change the judge's bootstrap resampling (`resampled_mae_changes()`, `win_share()` or
-  `margin_of_error()` in `judge/judge.py`), run `tests/test_margin.py` first: about a
-  second, with no data store, and it passes with Docker stopped. On daily absolute errors
-  made up in the test, it checks that an idea is kept exactly when its MAE change plus its
-  margin of error is below zero: at a confidence level the idea just reaches, at one
-  higher by a single resample in 10,000, and for 36 ideas at six confidence levels each.
-  `tests/test_loop.py` asks the real judge for turn 3's margins at confidence levels of 95%
-  and 99.5%, and expects the 0.073 and 0.109 of issue #32's table. The other 13 numbers of
-  that table are in no test. They were measured by hand on 2026-12-05, by calling
-  `margin_of_error()` with each confidence level on the daily absolute errors of the town's
-  `state/history/turn_33.py`, `turn_19.py` and `turn_3.py` against `turn_1.py`. The town
-  was reset on 2026-12-13, so those files are only in git, at commit `addd403`: get one
-  with `git show addd403:tasks/town/state/history/turn_33.py`. Then
-  `uv run judge/judge.py compare turn_1.py turn_33.py 16 --as-of 2025-12
-  --task tasks/town` gives turn 33's MAE change of -0.068 and margin of 0.141 at its own
-  confidence level, 99.69%.
+- If you change the judge's verdict (`block_changes()`, `margin_of_error()` or `compare()` in
+  `judge/judge.py`), run `tests/test_margin.py` first: about a second, with no data store, and it
+  passes with Docker stopped. On daily absolute errors made up in the test, it checks the blocks,
+  the margin by hand and against scipy's t-test, and that an idea is kept exactly when its MAE
+  change plus its margin of error is below zero. `tests/test_linked_sim.py` checks the judge
+  against the simulation that chose the method, and `tests/test_loop.py` asks the real judge for
+  the margins of two known models at confidence levels of 95% and 99.5%. Then run
+  `tests/test_detect.py`: `detect.py` rests on the verdict. `win_share()` and
+  `resampled_mae_changes()` serve the practice period only, and `agent/practice.py` holds a copy.
+- The tests' own tasks keep 12 months of validation (`towns_settings()` in `tests/conftest.py`),
+  and their stores start at 2023-01, because the scores they expect were measured on those months.
 - If you change `turn()`, `explore()`, `log()` or the reply schema, run `tests/test_loop.py`
   (about 1 minute; a stand-in agent, no token needed). `turn()` and `explore()` are handed
   their agent and their judge. In that file, turn 1 (a new challenger) and turn 10 (a crash
@@ -299,7 +294,7 @@ checks in full. `CLAUDE.md` has the short version.
   `detect.py` on a task: do that by hand, with Docker running.
 - If you change `tasks/town/scripts/linked_sim.py`, run `tests/test_linked_sim.py` (about 1 s,
   Docker stopped). It checks that each made-up link is as strong as it says, that `weeks` gives
-  the judge's own verdicts and margins, that the t-test is scipy's, and issue #84's decision
+  the old judge's win share and `t-6-blocks` today's judge's margins, that the t-test is scipy's, and issue #84's decision
   rule at its edges. The final check uses `town_misses()` of `detect_sim.py`.
 - A model gets its `history` without a copy being made (pandas copy-on-write, switched on
   in `runner.py` and `agent/practice.py`). Writing to `history` is safe: the
