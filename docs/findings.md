@@ -674,6 +674,7 @@ the older number back. Finding 11 gives standard errors across seeds, and says s
 
     The runs, and the scripts that measured TEPCO's link, are in
     `scratch/2027-01-02-84-linked-weeks/`, which is not in git.
+
 15. TEPCO: a short training window beat a long one, so the store does not need older months
     (2027-01-02, issue #88, in GW). TEPCO's files and a 48-hour-old temperature forecast reach
     back to 2016-04, five years before the store starts. The question was whether those years
@@ -704,6 +705,11 @@ the older number back. Finding 11 gives standard errors across seeds, and says s
       validation leave 14 months for training when the practice period starts. That is enough
       for a window of 12. The months grow as the judge walks on, and the validation period
       would start with 26 known.
+    - **But the amount of data is not the only question.** Under 2025-11, 24 months of validation
+      would run from 2023-06 to 2025-05. The first 12 are the practice period used here: 40
+      turns chose ideas on them, and so did this finding and the brief's new idea. The judge
+      would test ideas on months that helped to choose them. The earliest as-of date that keeps
+      those months out of the validation period is 2026-11, and it leaves 26 months for training.
     - **No steady temperature forecast reaches back to 2016.** The one that does, JMA's global
       model (GSM), gave daily highs 0.4 to 1.4 C too low until 2025 and then about right,
       compared with ERA5, a record of past weather made the same way for every year. So do
