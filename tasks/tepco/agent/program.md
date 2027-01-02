@@ -37,3 +37,5 @@ forecasts, never what was measured afterwards.
 - Temperature: air conditioners in the heat, heaters in the cold.
 - Recent days' peaks. The newest one the model has is from two days before.
 - Quiet days that are not public holidays: the first days of January and the middle of August.
+- How far back to learn from: demand has changed over the years, so a model fitted on only the
+  newest months, such as the last 12, may do better than one fitted on all of them.

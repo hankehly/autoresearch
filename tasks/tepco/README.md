@@ -8,7 +8,7 @@ adds tries to the ledger, so starting one is Hank's decision.
 | Part | Where | What it is |
 |---|---|---|
 | Settings | `task.toml` | The target is `peak`, in GW. The holdout, validation and practice periods are 6, 12 and 12 months. The reveal lag is 2 days |
-| Brief | `agent/program.md` | What the agent is told: what is predicted, the columns, what a model knows when it predicts, and four ideas worth trying |
+| Brief | `agent/program.md` | What the agent is told: what is predicted, the columns, what a model knows when it predicts, and five ideas worth trying |
 | Baseline | `agent/model.py` | The average of the last 7 peaks a model knows. The newest of them is from two days before the predicted day |
 | As-of date | `state/as_of.txt` | 2025-11, twelve months short of the store's newest month (below) |
 | Data | `data/`, not in git | The store, and TEPCO's own forecast beside it. `scripts/fetch.py` builds both (below) |
@@ -198,8 +198,11 @@ Facts about the files, checked on 2026-12-05:
 - Open-Meteo counts a request for more than two weeks as several calls: the first build's
   one request for 2,070 days counts as about 150.
 - Open-Meteo's documentation says most weather models are archived from 2024-01, and one
-  (GFS) from 2021-03. So the temperatures of the store's first years may come from a
-  different weather model than the later ones. No hour had a gap.
+  (GFS) from 2021-03. Checked on 2027-01-02, the store's temperatures match
+  GFS up to 2022-06 and the local model of Japan's weather agency (MSM) from early 2022-07.
+  No hour had a gap.
+- Why the store starts at 2021-04 although TEPCO's files reach back further: older months made
+  a simple model worse (finding 15).
 - TEPCO answers "404 Not Found" for a month it has not published (asked for 2027-01).
   The command then stops with one line and keeps nothing.
 - The store built that day holds 2,070 days, 2021-04-01 to 2026-11-30, with no day missing

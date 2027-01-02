@@ -1,7 +1,7 @@
 # What we learned
 
 The project started in a Claude chat (2026-11-05 to 2026-11-08). These findings carry
-over what was learned there and in the work since (through 2027-01-02, finding 13).
+over what was learned there and in the work since (through 2027-01-02, finding 15).
 Other files cite them by number.
 
 Numbers are in MWh per day, except finding 10's, which are in GW (the TEPCO task). A margin
@@ -674,3 +674,44 @@ the older number back. Finding 11 gives standard errors across seeds, and says s
 
     The runs, and the scripts that measured TEPCO's link, are in
     `scratch/2027-01-02-84-linked-weeks/`, which is not in git.
+15. TEPCO: a short training window beat a long one, so the store does not need older months
+    (2027-01-02, issue #88, in GW). TEPCO's files and a 48-hour-old temperature forecast reach
+    back to 2016-04, five years before the store starts. The question was whether those years
+    help a model.
+
+    One simple model was fixed before the first run: least squares on the day of the week, the
+    holiday flag, degrees above 22 C and below 15 C, the newest known peak and the average of
+    the last 7. It was measured on the practice period, 2023-06 to 2024-05, under the as-of
+    date 2025-11, each time learning from a different stretch of history. A training window of
+    12 months means that each fit uses only the newest 12 months known by then.
+
+    | Learns from | Practice MAE | Against today's store |
+    |---|---|---|
+    | The newest 12 months | 1.639 | 9.1% lower |
+    | The newest 24 months | 1.735 | 3.8% lower |
+    | The newest 36 months | 1.785 | 1.0% lower |
+    | Everything from 2021-04, today's store | 1.803 | |
+    | The newest 60 months | 1.811 | 0.4% higher |
+    | Everything from 2016-04 | 1.862 | 3.3% higher |
+
+    - **Likely reason: demand has changed.** Fitted on each stretch alone, the model's starting
+      level for a working day was 1.5 to 2.3 GW higher before 2021-04 than after. A model that
+      learns from both lands in between, too high for a recent year. It is like guessing this
+      year's rent from a ten-year average.
+    - **What was done:** the store still starts at 2021-04, and the TEPCO brief now names a
+      training window as an idea worth trying. A model sets its own, in `fit()`.
+    - **For a longer validation period (issue #86):** under the as-of date 2025-11, 24 months of
+      validation leave 14 months for training when the practice period starts. That is enough
+      for a window of 12. The months grow as the judge walks on, and the validation period
+      would start with 26 known.
+    - **No steady temperature forecast reaches back to 2016.** The one that does, JMA's global
+      model (GSM), gave daily highs 0.4 to 1.4 C too low until 2025 and then about right,
+      compared with ERA5, a record of past weather made the same way for every year. So do
+      not use it for the months that are scored.
+    - Limits: one model and one year. A model that allows for change over time may still gain
+      from older months. 12 months was the shortest window tried, so the best may be shorter. The
+      windows were compared after the older months had failed a check agreed beforehand (at most
+      2% higher). No validation or holdout month was measured.
+
+    The model, the runs and the code that fetched the older months are in
+    `scratch/2027-01-02-88-older-months/`, which is not in git.
