@@ -62,12 +62,16 @@ Your shell runs Python only: `python script.py` or `python -c "..."`.
 1. Read `ledger.tsv`, then `model.py`.
 2. Copy `model.py` to `challenger.py`, so you can compare your change with it.
 3. Find where the challenger does worst. Measure its error on each day of the practice
-   period, and group the days by the columns in your data and by anything you can work out
-   from them. Look for groups with a large average error, or where the predictions are mostly
-   too high or mostly too low. `daily_misses()` in `practice.py` shows how to predict each day
-   from only what was known before it. It returns the size of each error, not its direction.
-4. Pick one idea that targets one of those groups (see Rules and Ideas below) and change
-   `model.py`.
+   period, and group the days by what a model knows when it predicts them: the day's other
+   columns, earlier days, and anything you can work out from those. Look for groups with a
+   large average error, or where the predictions are mostly too high or mostly too low.
+   Don't group the days by the value you are predicting: even a very good model is too low
+   on the days that turn out highest, and too high on those that turn out lowest.
+   `daily_misses()` in `practice.py` shows how to predict each day from only what was known
+   before it. It returns the size of each error, not its direction.
+4. Pick one idea (see Rules and Ideas below), using what you found, and change `model.py`.
+   An idea for all days alike, such as how far back to learn from, is fine too: its group
+   is all days.
 5. Run `python practice.py challenger.py model.py`. If `model.py` crashes there, the run
    stops and prints its error: fix it and run `practice.py` again. If its win share falls
    short of the share on the second line of `ledger.tsv`, you may rework the idea once and

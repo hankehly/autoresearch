@@ -222,7 +222,7 @@ checks in full. `CLAUDE.md` has the short version.
   either file of the brief, run `tests/test_task.py` (about 10 s). It runs every command with
   no task, with a folder that is not there, with a folder that has no `task.toml` and with a
   missing or misspelt setting, a reveal lag that is not a whole number of 1 or more, or a
-  `challenge_pct` above 100, and it holds the SHA-256 of the town's brief as issue #60 wrote
+  `challenge_pct` above 100, and it holds the SHA-256 of the town's brief as we last read
   it: a change to either file of the brief that is meant puts the new number there, which
   the test's failure prints. It checks the brief has no `submit`, no confidence level, no
   try count and no 60-line limit. It also reads every Python file git holds outside

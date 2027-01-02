@@ -183,7 +183,7 @@ def test_build_is_the_one_command_of_the_loop_that_takes_no_task():
     assert built.returncode == 0, built.stderr[-300:]
 
 
-# --- The brief is two files, and joined they are the brief issue #60 wrote ------------------------
+# --- The brief is two files, and joined they are the brief we last read ---------------------------
 # The town's description is tasks/town/agent/program.md, and the loop's rules are
 # agent/rules.md. Issue #60 rewrote the rules for exploration (docs/adr/0005): the agent beats
 # the challenger on practice and never submits. Issue #86 changed what they say of the judge, and
@@ -193,7 +193,7 @@ def test_build_is_the_one_command_of_the_loop_that_takes_no_task():
 # `git show 90dedb9:tests/test_task.py`. This is the SHA-256 of the brief the two make now,
 # with the dates of the as-of date 2025-12 filled in. A change to either file changes it: if
 # the change was meant, put the new number here, which the test's failure prints.
-BRIEF_SHA256 = "8c5811c0e3301a3a1d49ed1d03ad5ecaa4f30f834d83203d13d4b9b5acfcd5c1"
+BRIEF_SHA256 = "e017ed887fc352507cb195f892ef8c9531d1ab4a9b0a3976eb60f4ccc666287c"
 
 
 def test_the_towns_brief_with_the_loops_rules_put_in_is_the_brief_we_last_read(task, filled_store):
@@ -229,13 +229,16 @@ def test_the_brief_says_model_py_is_the_challenger_and_how_to_compare_with_it(br
 def test_the_brief_asks_where_the_challenger_does_worst_before_an_idea_is_picked(brief):
     steps = brief.split("## Each turn, step by step\n")[1].split("\n## ")[0]
     assert "3. Find where the challenger does worst." in steps
-    assert "4. Pick one idea that targets one of those groups" in steps
+    assert "Don't group the days by the value you are predicting" in steps
+    assert "4. Pick one idea (see Rules and Ideas below), using what you found" in steps
+    assert "An idea for all days alike" in steps
     assert "name the group you\n   targeted and its average error before and after" in steps
 
 
 def test_the_loops_rules_name_no_tasks_own_data():
     rules = (ROOT / "agent" / "rules.md").read_text().lower()
-    own = ("temperature", "weather", "holiday", "season", "electricity", "demand", "load", "peak")
+    own = ("temp_", "temperature", "weather", "holiday", "weekend", "season")
+    own += ("electricity", "demand", "load", "peak")
     assert [word for word in own if word in rules] == []
 
 
