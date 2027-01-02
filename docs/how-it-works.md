@@ -116,8 +116,9 @@ cited by number are in `docs/findings.md`.
   the groups of practice days where the challenger's error is largest, and its lesson names
   the group it targeted, or the worst group if the idea was for all days alike. An exact
   repeat of an idea in the ledger is ruled out, and a variation is allowed.
-  Once small changes to one kind of model stop helping, the brief suggests another kind, alone
-  or with the challenger: in TEPCO's turns 61 to 80 scikit-learn and LightGBM were allowed and
+  The brief also tells the agent to try another kind of model, alone or joined with the
+  challenger's, if most of the last 10 ideas changed the same kind and at most 1 of the 10
+  became the challenger: in TEPCO's turns 61 to 80 scikit-learn and LightGBM were allowed and
   no turn used either. `rules.md` names no task's own columns: those belong in the task's
   brief. The brief never names the try count or the confidence level, so the judge's numbers
   can't steer the agent (finding 10), and it tells the agent that a challenger thrown away
