@@ -61,14 +61,21 @@ Your shell runs Python only: `python script.py` or `python -c "..."`.
 
 1. Read `ledger.tsv`, then `model.py`.
 2. Copy `model.py` to `challenger.py`, so you can compare your change with it.
-3. Pick one idea (see Rules and Ideas below) and change `model.py`.
-4. Run `python practice.py challenger.py model.py`. If `model.py` crashes there, the run
+3. Find where the challenger does worst. Measure its error on each day of the practice
+   period, and group the days by the columns in your data and by anything you can work out
+   from them. Look for groups with a large average error, or where the predictions are mostly
+   too high or mostly too low. `daily_misses()` in `practice.py` shows how to predict each day
+   from only what was known before it. It returns the size of each error, not its direction.
+4. Pick one idea that targets one of those groups (see Rules and Ideas below) and change
+   `model.py`.
+5. Run `python practice.py challenger.py model.py`. If `model.py` crashes there, the run
    stops and prints its error: fix it and run `practice.py` again. If its win share falls
    short of the share on the second line of `ledger.tsv`, you may rework the idea once and
    run `practice.py` again. Leave your last version in `model.py` either way: the loop
    measures it itself after your turn and logs it. Don't copy `challenger.py` back.
-5. Finish with the structured reply: the idea you tried, one lesson, and the three numbers
-   `practice.py` printed for your final `model.py`.
+6. Finish with the structured reply: the idea you tried, one lesson, and the three numbers
+   `practice.py` printed for your final `model.py`. In the lesson, name the group you
+   targeted and its average error before and after your change.
 
 ## Rules
 1. One idea per turn, so we learn what helped.

@@ -186,12 +186,14 @@ def test_build_is_the_one_command_of_the_loop_that_takes_no_task():
 # --- The brief is two files, and joined they are the brief issue #60 wrote ------------------------
 # The town's description is tasks/town/agent/program.md, and the loop's rules are
 # agent/rules.md. Issue #60 rewrote the rules for exploration (docs/adr/0005): the agent beats
-# the challenger on practice and never submits. Issue #86 changed what they say of the judge. Until then a test here undid each change made
-# since the two files were one and compared the result with that file: see it with
+# the challenger on practice and never submits. Issue #86 changed what they say of the judge, and
+# a later change added the step that looks for the challenger's largest errors. Until issue
+# #60 a test here undid each change made since the two files were one and compared the result
+# with that file: see it with
 # `git show 90dedb9:tests/test_task.py`. This is the SHA-256 of the brief the two make now,
 # with the dates of the as-of date 2025-12 filled in. A change to either file changes it: if
 # the change was meant, put the new number here, which the test's failure prints.
-BRIEF_SHA256 = "12060e12e1dce729fae4896ca5fc63c9d8746d9de0be28ca8722f8c1166441df"
+BRIEF_SHA256 = "8c5811c0e3301a3a1d49ed1d03ad5ecaa4f30f834d83203d13d4b9b5acfcd5c1"
 
 
 def test_the_towns_brief_with_the_loops_rules_put_in_is_the_brief_we_last_read(task, filled_store):
@@ -221,7 +223,20 @@ def brief(task, filled_store) -> str:
 def test_the_brief_says_model_py_is_the_challenger_and_how_to_compare_with_it(brief):
     assert "- `model.py`: the challenger, the model each turn starts from." in brief
     assert "2. Copy `model.py` to `challenger.py`" in brief
-    assert "4. Run `python practice.py challenger.py model.py`" in brief
+    assert "5. Run `python practice.py challenger.py model.py`" in brief
+
+
+def test_the_brief_asks_where_the_challenger_does_worst_before_an_idea_is_picked(brief):
+    steps = brief.split("## Each turn, step by step\n")[1].split("\n## ")[0]
+    assert "3. Find where the challenger does worst." in steps
+    assert "4. Pick one idea that targets one of those groups" in steps
+    assert "name the group you\n   targeted and its average error before and after" in steps
+
+
+def test_the_loops_rules_name_no_tasks_own_data():
+    rules = (ROOT / "agent" / "rules.md").read_text().lower()
+    own = ("temperature", "weather", "holiday", "season", "electricity", "demand", "load", "peak")
+    assert [word for word in own if word in rules] == []
 
 
 def test_the_brief_asks_the_agent_to_beat_the_challenger_on_practice(brief):
