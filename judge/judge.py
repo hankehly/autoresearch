@@ -160,7 +160,7 @@ def open_model_sandbox(store_folder, model_path, before) -> subprocess.Popen:
         "--read-only", "--tmpfs", "/tmp",                            # can't change any file; /tmp vanishes afterwards
         "--user", "65534:65534",                                     # runs as "nobody", not as you
         "--cap-drop", "ALL", "--security-opt", "no-new-privileges",  # can't give itself extra powers
-        "--pids-limit", "256",                                       # can't start processes without end (no cap on processors, memory or time)
+        "--pids-limit", "256",                                       # can't start processes without end (no cap on processors or memory)
         "-v", f"{Path(model_path).resolve()}:/sandbox/model.py:ro",  # its one file of code, read-only
         *store.mounts(store_folder, [month for month in store.months(store_folder) if month < before]),  # its history, read-only at /data
         SANDBOX_IMAGE,

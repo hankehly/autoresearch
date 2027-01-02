@@ -571,8 +571,11 @@ def agent_sandbox(task, work, as_of) -> list[str]:
         "-e", f"HTTPS_PROXY=http://{PROXY}:3128",            # so Claude Code sends its requests to the proxy
         "-e", "CLAUDE_CODE_OAUTH_TOKEN",                     # your login token, passed on by name from your shell
         "-e", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1",  # no update checks or error reports
-        "-e", "BASH_DEFAULT_TIMEOUT_MS=1500000",             # a command of the agent's may run for 25 minutes, not 2: some
-        "-e", "BASH_MAX_TIMEOUT_MS=1500000",                 # models take long to fit, and practice.py fits two
+        # One command of the agent's may run for 10 minutes. So a slow model is stopped in the
+        # agent's own practice run, before the judge's 30 minutes (docker/model-sandbox) could
+        # stop it in a confirmation and cost a try: the validation period is the longer one.
+        "-e", "BASH_DEFAULT_TIMEOUT_MS=600000",
+        "-e", "BASH_MAX_TIMEOUT_MS=600000",
         "-v", f"{work}:/work",                               # the turn's workspace: the only folder it can change
         *store.mounts(task.store, agent_months(task, as_of)),  # the agent's months, read-only at /data
         "autoresearch-agent-sandbox",

@@ -196,11 +196,19 @@ cited by number are in `docs/findings.md`.
   the target, and `reveal` hands over a day, its target included, only after the guess, or
   later if the task's reveal lag is above 1 (below). Both sandboxes hold the same versions of
   numpy, pandas, scipy, scikit-learn and LightGBM for the models, and a model may use all the
-  processors and as long as it needs: the judge stops none for being slow. A turn has one time
-  limit: 30 minutes for the whole of it, and 25 for one command of the agent's. Under such a lag the sandbox also
+  processors. The time limits are in the table below. Under a lag above 1 the sandbox also
   starts with fewer months, so that no day held back is in its files. The months a
   sandbox can see are exactly the month folders mounted into it. `tests/test_sandboxes.py`
   proves the isolation holds.
+
+  | What is limited | Limit | Where it is set | When it is reached |
+  |---|---|---|---|
+  | One command the agent runs, such as `practice.py` | 10 minutes | `agent_sandbox()` in `loop.py` | The command stops, and the agent carries on |
+  | The agent's whole turn | 30 minutes | `AGENT` in `loop.py` | The turn ends as `invalid reply`, and the next one starts |
+  | One model in the model sandbox, over the whole period it is scored on | 30 minutes | `docker/model-sandbox/Dockerfile` | The model has crashed. In a confirmation the try is spent |
+
+  The first is shorter than the last on purpose: the validation period is twice as long as the practice
+  period, so a model too slow for it should be stopped in the agent's own practice run.
 - Periods and the as-of date (issue #4; words in `GLOSSARY.md`, reasons in `docs/adr/0001`).
   Every MAE is measured walking forward a month at a time, training on everything before it.
   No period is written down as dates: the task's `state/as_of.txt` holds one month, the

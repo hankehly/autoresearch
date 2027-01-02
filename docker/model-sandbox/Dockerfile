@@ -7,4 +7,5 @@ RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 && rm 
 RUN pip install --no-cache-dir numpy==2.2.3 pandas==2.2.3 pyarrow==26.0.1 \
     scipy==1.15.2 scikit-learn==1.10.0 lightgbm==4.7.0
 COPY runner.py /sandbox/runner.py
-ENTRYPOINT ["python", "/sandbox/runner.py"]
+# A model that runs for 30 minutes is stopped, and the judge reports a crash.
+ENTRYPOINT ["timeout", "1800", "python", "/sandbox/runner.py"]
