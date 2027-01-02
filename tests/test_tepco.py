@@ -498,6 +498,8 @@ class Sites:
     forecasts_end : str, optional
         The last day Open-Meteo's stand-in has forecasts for, written like "2021-04-29".
         Left out, it has every day it is asked for.
+    weather_ends : str, optional
+        The same for the other weather alone.
 
     Attributes
     ----------
@@ -505,8 +507,9 @@ class Sites:
         Every address download() was asked for, in order.
     """
 
-    def __init__(self, zips, forecasts_end=None) -> None:
+    def __init__(self, zips, forecasts_end=None, weather_ends=None) -> None:
         self.zips = zips
+        self.weather_ends = weather_ends
         self.forecasts_end = forecasts_end
         self.asked = []
 
@@ -534,7 +537,7 @@ class Sites:
             end = self.forecasts_end or query["end_date"][0]
             days = pd.date_range(query["start_date"][0], end)
             if query["hourly"] == [",".join(OTHER_WEATHER)]:
-                return weather_file(days)
+                return weather_file(days[days <= (self.weather_ends or end)])
             assert query["hourly"] == ["temperature_2m_previous_day2"]
             return forecast_file(
                 {f"{day:%Y-%m-%d}": MILD_DAY if day.day % 2 else COLD_DAY for day in days}
@@ -837,6 +840,11 @@ def test_the_first_run_of_a_new_year_asks_for_the_list_of_holidays_again(next_ye
     assert "syukujitsu-2023.csv" in next_year["downloads"]
 
 
+def test_a_run_after_the_other_weather_starts_asks_for_its_own_months_only(next_year):
+    (weather,) = [url for url in next_year["asked"] if "humidity" in url]
+    assert "&start_date=2022-09-01&end_date=2022-12-31&" in weather
+
+
 def test_a_month_with_a_day_that_has_no_forecast_is_not_written_and_the_day_is_named(
     tmp_path_factory,
 ):
@@ -853,6 +861,29 @@ def test_a_month_with_a_day_that_has_no_forecast_is_not_written_and_the_day_is_n
     later = Sites({})
     assert fetch.build(task, pd.Timestamp("2021-05-15"), later.download) == ["2021-04"]
     assert [url for url in later.asked if url.startswith(OPEN_METEO)] != []
+
+
+def test_a_month_whose_other_weather_stops_short_is_not_written_and_the_reply_is_not_kept(
+    tmp_path_factory,
+):
+    # the temperatures are whole, and the other weather stops a day before 2022-08 does
+    task = empty_task(tmp_path_factory.mktemp("short_weather"))
+    months = [f"{month}" for month in pd.period_range("2022-04", "2022-08", freq="M")]
+    zips = {month: monthly_zip(month) for month in months}
+    sites = Sites(zips, weather_ends="2022-08-30")
+    with pytest.raises(ValueError, match="no forecast for 2022-08-31"):
+        fetch.build(task, pd.Timestamp("2022-09-15"), sites.download)
+    assert store.months(store.of(task)) == []
+    kept = sorted(files(store.of(task).parent / "downloads"))
+    assert kept == ["open-meteo_2021-04_2022-08.json", "syukujitsu-2022.csv"]
+
+
+def test_a_reply_kept_from_before_a_value_was_asked_for_is_refused_and_the_value_named():
+    asked = pd.date_range("2022-07-04", "2022-07-05")
+    old = json.loads(weather_file(asked))
+    del old["hourly"]["cloud_cover_previous_day2"]
+    with pytest.raises(ValueError, match="the reply has no cloud_cover_previous_day2"):
+        fetch.read_weather(json.dumps(old).encode(), asked)
 
 
 # --- The task's folder: its settings, and what stays out of git ----------------------------------

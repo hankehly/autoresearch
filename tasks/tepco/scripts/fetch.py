@@ -290,10 +290,14 @@ def hours_by_day(raw, names, days) -> pd.api.typing.DataFrameGroupBy:
     Raises
     ------
     ValueError
-        If a day does not have a forecast of each value for each of its 24 hours, or a day
-        that was asked for is not in the reply. The line names the day.
+        If the reply lacks one of the values, a day does not have a forecast of each value
+        for each of its 24 hours, or a day that was asked for is not in the reply. The line
+        names the value or the day.
     """
     hourly = json.loads(raw)["hourly"]
+    for name in names:
+        if name not in hourly:  # a file kept from before this value was asked for
+            raise ValueError(f"the reply has no {name}")
     hours = pd.DataFrame({name: hourly[name] for name in names}, dtype=float)
     date = pd.Series(pd.to_datetime(hourly["time"]), name="date").dt.normalize()
     by_day = hours.groupby(date)

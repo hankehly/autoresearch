@@ -34,8 +34,8 @@ Every column but `peak` is known when the prediction is made. The weather column
 forecasts, never what was measured afterwards.
 
 The humidity, solar, cloud and rain columns are empty (NaN) on the oldest days of your data: no
-such forecasts were kept for them. The history a model is handed can hold some of those days,
-so a model that uses these columns must leave out or fill the empty cells. Otherwise its
+such forecasts were kept for them. The history a model is handed starts with those days, so
+a model that uses these columns must leave out or fill the empty cells. Otherwise its
 predictions can become NaN, which counts as a crash.
 
 {rules}

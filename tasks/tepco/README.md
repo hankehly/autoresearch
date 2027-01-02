@@ -63,7 +63,8 @@ From the repo root:
   | A month's file from TEPCO | The months before that one | Not kept, so the next run asks for it again |
   | Either of Open-Meteo's replies: a day asked for is not in it, or one of a day's hours has no forecast | None | Not kept, so the next run asks for it again |
 - To add a column to a store that is already built, move `store/` and `reference/` aside and run
-  it again. What is in `downloads/` is used again, and only files it lacks are asked for. The
+  it again. What is in `downloads/` is used again, and only files it lacks are asked for. If
+  the run stops because a file there has not got the new value, move that file aside too. The
   temperatures are asked for again if no file there covers the same months, and Open-Meteo may
   have changed a few since: on 2027-01-02, 3 of 2,101 days differed, by at most
   0.06 C in the average and 0.2 C in the lowest.
@@ -218,7 +219,7 @@ Facts about the files, checked on 2026-12-05:
   they give the same peak. The store takes 2021-04 to 2022-03 from the yearly files
   and every later month from the zips.
 - Open-Meteo counts a request for more than two weeks as several calls: the first build's
-  one request for 2,070 days counts as about 150.
+  request for 2,070 days of temperatures counted as about 150. The other weather is one request more.
 - Open-Meteo's documentation says most weather models are archived from 2024-01, and one
   (GFS) from 2021-03. Checked on 2027-01-02, the store's temperatures match
   GFS up to 2022-06 and the local model of Japan's weather agency (MSM) from early 2022-07.
