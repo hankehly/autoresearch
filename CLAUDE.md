@@ -11,7 +11,7 @@ new detail goes into one of them.
 | `docs/open-threads.md` | What is undecided or unproven | Before proposing new work |
 | `docs/working-notes.md` | Setup, the token, the proxy's log, each test file and what it guards, the code checks in full | Setting up, running the loop, or when a test or a check fails |
 | `docs/research.md` | Published work on agent research loops, with sources | Design questions about leakage, overfitting or reward hacking |
-| `GLOSSARY.md`, `docs/adr/` | The project's words, and the reasons behind five decisions | Naming something, or revisiting a decision |
+| `GLOSSARY.md`, `docs/adr/` | The project's words, and the reasons behind six decisions | Naming something, or revisiting a decision |
 
 ## Goal
 Hank wants AI agents to run the iterative research and model-building for predictive
@@ -69,7 +69,7 @@ The lessons are meant to carry over to real problems like these.
   `cp` that puts it back (issue #61). A command cut short puts back the files it wrote.
 - The task's `state/as_of.txt` holds the as-of date, and only `loop.py` reads it. The judge is told the date
   and counts the periods back from it with the task's lengths (the town's: holdout 6 months,
-  validation 12, practice 12), and training every earlier month. A ledger's lengths are
+  validation 24, practice 12), and training every earlier month. A ledger's lengths are
   fixed: the loop refuses others until `reset`. `loop.py advance` moves the date, by hand,
   between batches.
 - Reveal lag: a task's setting, in days. When a model predicts a day, the newest day in its
@@ -77,20 +77,21 @@ The lessons are meant to carry over to real problems like these.
   and `practice.py` each follow it, and a day held back is never in the model sandbox.
 - A task's data is reached only through `store.py`, whose functions are handed the store's folder. No sandbox is shown a month after the as-of
   date.
-- Keep rule: an idea is kept when its win share over 10,000 bootstrap resamples of the scored
-  weeks (52 in 12 months) reaches the confidence level 1 - 5% / (try count + 1): 95% for the
-  1st idea, 99.5% for the 10th. This is a multiple-testing correction.
+- Keep rule (`docs/adr/0006`): a one-sided t-test. The judge cuts the validation period into 6
+  blocks of neighbouring weeks and works out the MAE change in each. An idea is kept exactly when
+  its MAE change plus its margin of error is below zero, at the confidence level
+  1 - 5% / (try count + 1): 95% for the 1st idea, 99.5% for the 10th. This is a multiple-testing
+  correction. A confirmation has no win share: only the practice period is resampled.
 - MAE change: the idea's MAE minus the champion's, so below zero is better. Margin of error:
-  how much of a judged idea's MAE change could be chance at its confidence level, read off the
-  same bootstrap resamples. An idea is kept exactly when its MAE change plus its margin is
-  below zero. The loop prints both, and the margin goes to the full ledger's last column,
-  never to the agent.
-
+  how much of a judged idea's MAE change could be chance at its confidence level, read off how
+  much the 6 blocks differ. The loop prints both, and the margin goes to the full ledger, never
+  to the agent.
 - `detect.py CHAMPION.py OTHER.py --task TASK`, before a batch: estimates from the practice
   period how small a drop in MAE the task's judge keeps 80% of the time. On TEPCO's practice
-  period the weeks are linked, which the judge's bootstrap does not see: it would keep a model
-  that is no better about 25% of the time on the 1st try, not 5% (finding 14). Start no TEPCO
-  batch or confirmation until the judge is changed (issue #86).
+  period the weeks are linked, so the true sizes there are about twice its estimates (finding 14).
+- Before TEPCO's next batch, move its as-of date to 2026-11
+  (`uv run loop.py advance --to 2026-11 --task tasks/tepco`, Hank's decision). Under 2025-11 its
+  24 months of validation would take in the practice period that earlier ideas were chosen on.
 
 ## Rules for changing code
 - Run everything with `uv run` (for example `uv run loop.py explore 5 --task tasks/town`), not `python3`, and add
@@ -110,7 +111,7 @@ The lessons are meant to carry over to real problems like these.
   |---|---|---|
   | `ledger.py` | `tests/test_ledger.py` | Under 1 s, no Docker |
   | `periods()` in the judge, or its command line | `tests/test_periods.py` | Under 1 s, no Docker |
-  | The judge's bootstrap: `resampled_mae_changes()`, `win_share()` or `margin_of_error()` | `tests/test_margin.py` | About 1 s, no Docker |
+  | The judge's verdict: `block_changes()`, `margin_of_error()` or `compare()` | `tests/test_margin.py` | About 1 s, no Docker |
   | `turn()`, `explore()`, `log()` or the reply schema | `tests/test_loop.py` | About 1 min |
   | The periods, `advance`, `reset`, `holdout` or the brief's template | `tests/test_as_of.py` | About 1 min |
   | The check of the model files against the ledger (`need_in_step()`), `put_back()` or what a command writes | `tests/test_model_files.py` | About 10 s |
@@ -121,7 +122,7 @@ The lessons are meant to carry over to real problems like these.
   | `settings.py`, or a place that uses a setting: the target, the unit, a period length, the reveal lag or `challenge_pct` | `tests/test_settings.py` | About 1.5 min |
   | `tasks/tepco/scripts/fetch.py`, `check_store()` or `reference_miss()` in `tasks/tepco/scripts/check.py`, or the TEPCO task's brief | `tests/test_tepco.py` | About 2 s, no network, no Docker |
   | The decisions or the engine (`simulate()`) in `tasks/town/scripts/research_sim.py` | `tests/test_research_sim.py` | About 1 s, no Docker |
-  | `detect.py`, or the checks in `tasks/town/scripts/detect_sim.py` | `tests/test_detect.py` | About 3 s, no Docker |
+  | `detect.py` (after a change to the judge's verdict too), or the checks in `tasks/town/scripts/detect_sim.py` | `tests/test_detect.py` | About 3 s, no Docker |
   | `tasks/town/scripts/linked_sim.py`: its methods, its links or issue #84's decision rule | `tests/test_linked_sim.py` | About 1 s, no Docker |
   | `tasks/town/scripts/compare_settings.py`, the decision rules of issues #71 and #74 | `tests/test_compare_settings.py` | About 1 s, no Docker |
 
@@ -129,7 +130,7 @@ The lessons are meant to carry over to real problems like these.
 
   | If you change | Change with it |
   |---|---|
-  | The judge's walk or bootstrap | `docker/model-sandbox/runner.py` and `agent/practice.py` (tests compare them) and `predictions()` in `tasks/town/scripts/loop_sim.py`, which its `errors()` and `research_sim.py` use (no test compares it, and it walks under the town's reveal lag of 1 only) |
+  | The judge's walk or the practice period's bootstrap | `docker/model-sandbox/runner.py` and `agent/practice.py` (tests compare them) and `predictions()` in `tasks/town/scripts/loop_sim.py`, which its `errors()` and `research_sim.py` use (no test compares it, and it walks under the town's reveal lag of 1 only) |
   | How the judge cuts a period into weeks (`weeks()`) | `whole_weeks()` in `loop.py`, which gives the brief its week count (`tests/test_periods.py` compares them) |
   | The numpy, pandas or pyarrow version | `pyproject.toml` and both sandbox Dockerfiles |
 

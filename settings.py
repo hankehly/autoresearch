@@ -117,6 +117,8 @@ def read(named) -> dict:
         # type(), not isinstance(): TOML's true and false are bools, which Python counts as ints
         if type(found[name]) is not int or found[name] < 1:
             sys.exit(f"{path}: {name} must be a whole number of months, not {found[name]!r}.")
+    if found["validation_months"] < 2:  # the judge cuts the period into 6 blocks of whole weeks
+        sys.exit(f"{path}: validation_months must be at least 2, and 24 is the tested length.")
     if type(found["reveal_lag"]) is not int or found["reveal_lag"] < 1:
         sys.exit(
             f"{path}: reveal_lag must be a whole number of days, 1 or more, "

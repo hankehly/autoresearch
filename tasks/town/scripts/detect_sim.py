@@ -2,8 +2,9 @@
 
     uv run tasks/town/scripts/detect_sim.py --out FOLDER [--towns 1000] [--series 10000]
 
-It answers issue #75 in two parts, each judged with the judge's own bootstrap, with 12, 24 and
-36 months of validation, as the 1st, 10th and 20th try:
+It answers issue #75 in two parts, each judged with the judge's own verdict, with 12, 24 and
+36 months of validation, as the 1st, 10th and 20th try. Finding 13 was measured with the judge
+before issue #86, at the commit it names:
 
 - towns: 12 pairs of models on 1,000 made-up towns. Each town is one chance for the judge to
   keep the better model of the pair.
@@ -76,26 +77,6 @@ NEAR, NEAR_SHARE = 1 / 3, 0.80  # this share of single estimates must be this ne
 FOOLED = 1.5  # the false-positive rate may be this many times the nominal one
 
 
-def upper_bound(changes, bar) -> float:
-    """Read off the MAE change plus its margin of error: the idea is kept when it is below zero.
-
-    Parameters
-    ----------
-    changes : np.ndarray
-        The resampled MAE changes, smallest first.
-    bar : float
-        The confidence level.
-
-    Returns
-    -------
-    float
-        The same number as the measured MAE change plus judge.margin_of_error(). The judge's
-        function draws the resamples again for each confidence level, which is too slow here.
-    """
-    needed = int(np.argmax(np.arange(len(changes) + 1) / len(changes) >= bar))
-    return float(changes[needed - 1])
-
-
 def judged(practice, validation, lengths) -> np.ndarray:
     """Judge one pair in one town in every cell, and estimate the answer from practice.
 
@@ -118,12 +99,11 @@ def judged(practice, validation, lengths) -> np.ndarray:
     rows = []
     for days in lengths:
         old, new = (errors[:days] for errors in validation)
-        changes = np.sort(judge.resampled_mae_changes(old, new))
+        change = new.mean() - old.mean()
         for number in NUMBERS:
             estimate = detect.smallest_detectable(spread, len(practice[0]), days, number)
-            rows.append(
-                [new.mean() - old.mean(), upper_bound(changes, judge.bar(number)), estimate]
-            )
+            upper = change + judge.margin_of_error(old, new, judge.bar(number))  # kept below zero
+            rows.append([change, upper, estimate])
     return np.array(rows)
 
 
@@ -201,8 +181,8 @@ def weekly(correlation, weeks, rng) -> np.ndarray:
 def judge_series(job) -> np.ndarray:
     """Judge one made-up series of differences with no true change.
 
-    The judge resamples whole weeks, so only each week's average matters to it, and every day
-    of a week gets the same difference.
+    The judge cuts a period into whole weeks, so only each week's average matters to it, and
+    every day of a week gets the same difference.
 
     Parameters
     ----------
@@ -321,12 +301,13 @@ def table(found, names, column, truths=None) -> tuple[pd.DataFrame, pd.DataFrame
 
 
 def keep_resamples() -> None:
-    """Let this process draw the judge's resamples once per period length, not once per judgement.
+    """Let this process draw the practice period's resamples once, not once per estimate.
 
     They come from a fixed seed, so they are the same every time. Only the processes of the
     pool do this.
     """
     judge.re_deals = functools.cache(judge.re_deals)
+    detect.needed = functools.cache(detect.needed)  # the same few try numbers every time
 
 
 def main() -> None:

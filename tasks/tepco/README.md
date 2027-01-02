@@ -2,15 +2,16 @@
 
 The second task, and the first on real data. Two batches have been run on it, turns 1 to
 40 (finding 10 in `docs/findings.md`). On 2026-12-10 the task was reset to its baseline and
-the as-of date 2025-11, so the next batch starts again from turn 1. A batch costs money and
+the as-of date 2025-11, so the next batch starts again from turn 1. **Move the as-of date to
+2026-11 before that** (below). A batch costs money and
 adds tries to the ledger, so starting one is Hank's decision.
 
 | Part | Where | What it is |
 |---|---|---|
-| Settings | `task.toml` | The target is `peak`, in GW. The holdout, validation and practice periods are 6, 12 and 12 months. The reveal lag is 2 days |
+| Settings | `task.toml` | The target is `peak`, in GW. The holdout, validation and practice periods are 6, 24 and 12 months. The reveal lag is 2 days |
 | Brief | `agent/program.md` | What the agent is told: what is predicted, the columns, what a model knows when it predicts, and five ideas worth trying |
 | Baseline | `agent/model.py` | The average of the last 7 peaks a model knows. The newest of them is from two days before the predicted day |
-| As-of date | `state/as_of.txt` | 2025-11, twelve months short of the store's newest month (below) |
+| As-of date | `state/as_of.txt` | 2025-11. It must move to 2026-11 before the next batch (below) |
 | Data | `data/`, not in git | The store, and TEPCO's own forecast beside it. `scripts/fetch.py` builds both (below) |
 | By-hand check | `scripts/check.py` | Checks the store and gives the baseline's MAE beside that of TEPCO's own forecast (below) |
 
@@ -19,23 +20,27 @@ The loop writes the task's record, `state/ledger.tsv`, `state/history/` and
 it is not in it yet. The first two batches' record, and turn 12's champion, were copied to
 `scratch/2026-12-10-tepco-record-before-reset/` before the reset.
 
-Under the as-of date 2025-11 the periods are:
+The judge needs 24 months of validation since issue #86 (`docs/adr/0006`). The periods, under
+today's as-of date and under the one to move to:
 
-| Period | Months | What it is for |
-|---|---|---|
-| Training | 2021-04 to 2023-05 | Every earlier month in the store: a model learns from these. 26 months, so each season twice |
-| Practice | 2023-06 to 2024-05 | The agent measures its ideas' MAE here |
-| Validation | 2024-06 to 2025-05 | The judge decides here what is kept |
-| Holdout | 2025-06 to 2025-11 | Its MAE is measured once, at the end |
-| Not spent yet | 2025-12 to 2026-11 | In the store, and shown to no sandbox until an advance moves into them |
+| Period | Under 2025-11 | Under 2026-11 | What it is for |
+|---|---|---|---|
+| Training | 2021-04 to 2022-05 (14 months) | 2021-04 to 2023-05 (26 months) | Every earlier month in the store: a model learns from these |
+| Practice | 2022-06 to 2023-05 | 2023-06 to 2024-05 | The agent measures its ideas' MAE here |
+| Validation | 2023-06 to 2025-05 | 2024-06 to 2026-05 | The judge decides here what is kept |
+| Holdout | 2025-06 to 2025-11 | 2026-06 to 2026-11 | Its MAE is measured once, at the end |
+| Not spent yet | 2025-12 to 2026-12 | 2026-12, and each month TEPCO publishes after it | In the store, and shown to no sandbox until an advance moves into them |
 
-Why the as-of date starts a year short of the store's newest month: every idea judged on
-one validation period raises the confidence level for the next, and an advance eases it by replacing
-some of the validation months (the try count, `docs/how-it-works.md`). Starting at the
-store's newest month would leave nothing to advance into until TEPCO publishes a new month.
-Twelve unspent months can replace the whole validation period once, a few at a time, with
-`uv run loop.py advance --to MONTH --task tasks/tepco`. The cost is 12 fewer months to learn
-from at the start: 26 instead of 38. `reset` returns to 2025-11.
+**Before the next batch, move the as-of date to 2026-11:**
+
+    uv run loop.py advance --to 2026-11 --task tasks/tepco
+
+Under 2025-11 the first 12 months of validation would be the practice period that 40 turns and
+finding 15 chose ideas on, so the judge would test ideas on months that helped to choose them.
+2026-11 is the earliest date that avoids it. The cost is that only 2026-12 is left unspent: a later
+advance can ease the confidence level only as new months are published. `reset` returns to 2025-11,
+so advance again after one. Of the new validation period, 2024-06 to 2025-05 was already used for
+most of the earlier 14 tries.
 
 ## Build the store
 
@@ -87,7 +92,8 @@ period once, at the end.
 
 Measured on 2026-12-06 with the command above, under the as-of date 2025-11. The command
 then scored the validation period too. It no longer does (`docs/adr/0005`), so it now
-prints the practice row alone. Each number is
+prints the practice row alone, and since issue #86 the practice period under that date is a year
+earlier. Each number is
 an MAE in GW, and lower is better.
 
 | Period | Months | Days | Baseline | TEPCO's forecast |

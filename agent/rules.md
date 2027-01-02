@@ -43,9 +43,11 @@ Your aim is to beat the challenger on the practice period. Each turn, the loop m
 turn.
 
 Now and then a person confirms the challenger: a judge you can't see compares it with the
-champion on the {validation_months} months after your data ends, which you will never see,
-over 10,000 bootstrap resamples of their {validation_weeks} weeks. The judge runs each model
-one month at a time. `predict()` is called once per day, with
+champion on the {validation_months} months after your data ends, which you will never see.
+It cuts their {validation_weeks} weeks into 6 blocks, and keeps the challenger only if the
+blocks together show a lower MAE that chance is unlikely to explain. So an improvement that
+holds all through the period counts for more than one that helps for a few weeks. The judge
+runs each model one month at a time. `predict()` is called once per day, with
 the history up to {known_until} and no later day, whatever the column. `fit()` is called
 before each month's first day, with that day's history.
 The score is the MAE, mean absolute error, in {unit} (lower is better).

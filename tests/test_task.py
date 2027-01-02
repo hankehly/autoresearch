@@ -116,6 +116,11 @@ BROKEN = {
         TOWNS_SETTINGS.replace("challenge_pct = 90", "challenge_pc = 90"),
         "challenge_pc",
     ),
+    # the judge cuts the period into 6 blocks of whole weeks, and a month has 4
+    "a validation period of 1 month": (
+        TOWNS_SETTINGS.replace("validation_months = 24", "validation_months = 1"),
+        "validation_months",
+    ),
     # a win share is a share of resamples: above 100% none could reach it
     "a challenge_pct above 100": (
         TOWNS_SETTINGS.replace("challenge_pct = 90", "challenge_pct = 101"),
@@ -124,13 +129,13 @@ BROKEN = {
 }
 
 
-def test_the_towns_settings_are_load_in_mwh_periods_of_6_12_and_12_months_a_reveal_lag_of_1_and_a_challenge_pct_of_90():
+def test_the_towns_settings_are_load_in_mwh_periods_of_6_24_and_12_months_a_reveal_lag_of_1_and_a_challenge_pct_of_90():
     # what the judge and the practice script had typed in before tasks had settings files
     assert settings.read(ROOT / "tasks" / "town") == {
         "target": "load",
         "unit": "MWh",
         "holdout_months": 6,
-        "validation_months": 12,
+        "validation_months": 24,
         "practice_months": 12,
         "reveal_lag": 1,
         "challenge_pct": 90,
@@ -181,17 +186,15 @@ def test_build_is_the_one_command_of_the_loop_that_takes_no_task():
 # --- The brief is two files, and joined they are the brief issue #60 wrote ------------------------
 # The town's description is tasks/town/agent/program.md, and the loop's rules are
 # agent/rules.md. Issue #60 rewrote the rules for exploration (docs/adr/0005): the agent beats
-# the challenger on practice and never submits. Until then a test here undid each change made
+# the challenger on practice and never submits. Issue #86 changed what they say of the judge. Until then a test here undid each change made
 # since the two files were one and compared the result with that file: see it with
 # `git show 90dedb9:tests/test_task.py`. This is the SHA-256 of the brief the two make now,
 # with the dates of the as-of date 2025-12 filled in. A change to either file changes it: if
 # the change was meant, put the new number here, which the test's failure prints.
-BRIEF_SHA256 = "fb67da3c9cbd94d4397d287c355be9bc5e7a71f27eeabc37fcf255c06f76ed31"
+BRIEF_SHA256 = "12060e12e1dce729fae4896ca5fc63c9d8746d9de0be28ca8722f8c1166441df"
 
 
-def test_the_towns_brief_with_the_loops_rules_put_in_is_the_brief_issue_60_wrote(
-    task, filled_store
-):
+def test_the_towns_brief_with_the_loops_rules_put_in_is_the_brief_we_last_read(task, filled_store):
     brief = loop.brief(task, "2025-12")  # the test file's task holds a copy of the town's brief
     assert hashlib.sha256(brief.encode()).hexdigest() == BRIEF_SHA256
 

@@ -166,7 +166,10 @@ def gate(old, new, challenge_pct) -> tuple[bool, float]:
 
 
 def judge_validation(old, new, number) -> tuple[bool, float, float]:
-    """Give the judge's verdict on validation: whether the win share reaches the confidence level.
+    """Give the verdict of the judge until issue #86: whether the win share reaches the level.
+
+    Today's judge is a t-test on 6 blocks (docs/adr/0006). Findings 11 and 12 were measured
+    with this one.
 
     Parameters
     ----------
@@ -1183,7 +1186,7 @@ def measure_lags(asked) -> None:
     """
     months = {
         "training_months": TRAINING_MONTHS,
-        **settings.lengths(settings.read(TASK)),
+        **S.LENGTHS,
     }
     run_layout = layout(months)
     lab = TownLab(0, make_bank(asked.bank, asked.towns, truth_days()), run_layout)
@@ -1209,7 +1212,7 @@ def arguments() -> argparse.Namespace:
         The command, "run" or "lags", and its options.
     """
     task = settings.read(TASK)
-    lengths = settings.lengths(task)
+    lengths = S.LENGTHS  # those of the findings, not the town's settings of today
     parser = argparse.ArgumentParser(
         description="Simulate the research loop over thousands of turns."
     )

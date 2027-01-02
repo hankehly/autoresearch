@@ -44,7 +44,7 @@ def towns_settings(**changes) -> str:
     ----------
     **changes
         The settings to change, by name, each with its new value: for example
-        `target="demand"`. With none, the text is the town's file as it is.
+        `target="demand"`. With none, only the validation period is set, to 12 months.
 
     Returns
     -------
@@ -52,6 +52,9 @@ def towns_settings(**changes) -> str:
         The text, its comments kept. Each changed setting keeps its line, with the new value.
     """
     text = (TOWN / "task.toml").read_text()
+    # The scores the tests expect were measured on these months of the town's data, so a task of
+    # the tests keeps 12 months of validation whatever the town's own settings say
+    changes = {"validation_months": 12, **changes}
     for name, value in changes.items():
         # json.dumps writes text in double quotes and a number as it is, as TOML does
         text, found = re.subn(rf"^{name} = .*$", f"{name} = {json.dumps(value)}", text, flags=re.M)
@@ -93,7 +96,11 @@ def fill(task) -> None:
         The task.
     """
     subprocess.run(
-        [sys.executable, "tasks/town/scripts/make_data.py", "--task", str(task.folder)],
+        [
+            sys.executable,
+            "tasks/town/scripts/make_data.py",
+            *("--task", str(task.folder), "--start", "2023-01"),
+        ],
         cwd=ROOT,
         check=True,
         capture_output=True,

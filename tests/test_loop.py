@@ -189,7 +189,7 @@ def test_the_judge_names_the_bar_for_an_idea_whose_number_is_not_whole(task):
     assert loop.judge(task, "bar", 8 * 11 / 12 + 1) == {"bar_pct": 99.4}
 
 
-def test_the_judges_validation_verdict_is_unchanged(task, models):
+def test_the_judges_validation_verdict(task, models):
     # turn 3 of the example run
     still = loop.judge(
         task, "compare", models["regression"], models["yesterday"], 3, "--as-of", "2025-12"
@@ -198,8 +198,7 @@ def test_the_judges_validation_verdict_is_unchanged(task, models):
         "champion_mae": 2.915,
         "candidate_mae": 2.893,
         "mae_change": -0.022,
-        "margin": 0.092,  # between the 0.073 of a 95% bar and the 0.109 of a 99.5% bar
-        "win_pct": 67.91,
+        "margin": 0.155,  # between the 0.107 of a 95% bar and the 0.215 of a 99.5% bar
         "bar_pct": 98.33,
         "keep": False,
     }
@@ -214,8 +213,7 @@ def test_the_judge_gives_a_verdict_on_an_idea_whose_number_is_not_whole(task, mo
         "champion_mae": 2.915,
         "candidate_mae": 2.893,
         "mae_change": -0.022,
-        "margin": 0.081,  # between the 0.073 of a 95% bar and the 0.109 of a 99.5% bar
-        "win_pct": 67.91,
+        "margin": 0.125,  # between the 0.107 of a 95% bar and the 0.215 of a 99.5% bar
         "bar_pct": 96.67,
         "keep": False,
     }
@@ -223,14 +221,14 @@ def test_the_judge_gives_a_verdict_on_an_idea_whose_number_is_not_whole(task, mo
 
 # --- The judge reports each MAE change with its margin of error (issue #32) -----------------
 # The margin of error is how much of the measured MAE change could be chance, at the
-# confidence level the idea is judged against. The numbers are turn 3's row in issue #32's
-# table, measured while planning: an MAE change of -0.022 MWh, with a margin of 0.073 at a
-# 95% confidence level and 0.109 at 99.5%.
+# confidence level the idea is judged against. The two models are turn 3's of issue #32: an
+# MAE change of -0.022 MWh. The margins, 0.107 at a 95% confidence level and 0.215 at 99.5%,
+# were worked out from the daily errors with numpy and scipy, without the judge's own function.
 
 
 @pytest.mark.parametrize(
     "number, bar_pct, margin",
-    [(1, 95.0, 0.073), (10, 99.5, 0.109)],
+    [(1, 95.0, 0.107), (10, 99.5, 0.215)],
     ids=["as the 1st idea", "as the 10th idea"],
 )
 def test_the_judge_reports_the_mae_change_and_its_margin_of_error_at_the_ideas_bar(
@@ -245,7 +243,7 @@ def test_the_judge_reports_the_mae_change_and_its_margin_of_error_at_the_ideas_b
 
 
 def test_a_kept_ideas_mae_change_stays_below_zero_after_its_margin_of_error(task, models):
-    # turn 1 of the example run: 5.782 -> 2.915 MWh, which wins every re-deal
+    # turn 1 of the example run: 5.782 -> 2.915 MWh
     judged = loop.judge(
         task, "compare", models["baseline"], models["regression"], 1, "--as-of", "2025-12"
     )
@@ -699,7 +697,7 @@ def cells(row, *names) -> list[str]:
 
 
 PRACTICE = ("practice_against", "practice", "practice_wins")
-VALIDATION = ("val_mae", "win_pct", "bar_pct", "margin")
+VALIDATION = ("val_mae", "bar_pct", "margin")
 THRESHOLD = (
     "# To replace the challenger, a candidate needs a win share of at least 90%"
     " over the practice bootstrap resamples."
@@ -720,7 +718,6 @@ def test_start_the_full_ledger_has_the_columns_issue_1_lists_issue_4s_as_of_32s_
         "practice",
         "practice_wins",
         "val_mae",
-        "win_pct",
         "bar_pct",
         "verdict",
         "lesson",
@@ -746,7 +743,7 @@ def test_start_the_baseline_row_has_its_as_of_date_and_its_practice_score(starte
 
 
 def test_start_the_baseline_row_has_no_validation_number(started):
-    assert cells(started.row, *VALIDATION) == ["-", "-", "-", "-"]
+    assert cells(started.row, *VALIDATION) == ["-", "-", "-"]
 
 
 def test_start_asks_the_judge_nothing_on_the_validation_period(started, on_validation):
@@ -822,7 +819,7 @@ def test_turn_1_the_judge_is_asked_about_the_practice_period_alone(task, turns):
 
 
 def test_turn_1_the_full_ledger_has_no_validation_number(turns):
-    assert cells(turns[1].row, *VALIDATION) == ["-", "-", "-", "-"]
+    assert cells(turns[1].row, *VALIDATION) == ["-", "-", "-"]
 
 
 def test_turn_1_the_loop_prints_no_validation_number(turns):
@@ -920,7 +917,9 @@ def test_tampering_with_settings_json_in_the_workspace_changes_nothing_the_loop_
     # loop measures with the task's own settings, so turn 1 has the example run's numbers
     assert cells(turns[1].row, *PRACTICE) == ["5.656", "3.036", "100.0"]
     # the task's settings file is as it was, and the next turn's workspace has its values again
-    assert task.settings_file.read_text() == (ROOT / "tasks" / "town" / "task.toml").read_text()
+    towns = (ROOT / "tasks" / "town" / "task.toml").read_text()
+    as_made = towns.replace("validation_months = 24", "validation_months = 12")  # conftest.py
+    assert task.settings_file.read_text() == as_made
     assert turns[2].workspace_settings == turns[1].workspace_settings != TAMPERED_SETTINGS
 
 
@@ -949,7 +948,7 @@ def test_turn_3_the_whole_response_is_saved_in_history_so_the_reason_isnt_lost(t
 
 @pytest.mark.parametrize("number", [4, 5, 6, 7, 8], ids=list(BAD_REPLIES))
 def test_turns_4_to_8_a_reply_the_schema_refuses_is_an_invalid_reply(number, turns):
-    assert cells(turns[number].row, "verdict", *VALIDATION) == ["invalid reply", "-", "-", "-", "-"]
+    assert cells(turns[number].row, "verdict", *VALIDATION) == ["invalid reply", "-", "-", "-"]
 
 
 def test_turns_4_to_8_leave_the_challenger_as_it_was(turns):
@@ -964,7 +963,7 @@ def test_turn_9_an_unchanged_model_py_is_no_change(turns):
 
 
 def test_turn_9_nothing_is_measured(turns):
-    assert cells(turns[9].row, *PRACTICE, *VALIDATION) == ["-"] * 7
+    assert cells(turns[9].row, *PRACTICE, *VALIDATION) == ["-"] * 6
     assert turns[9].asked == []
 
 
@@ -980,7 +979,7 @@ def test_turn_9_an_idea_with_tabs_and_new_lines_stays_one_cell(turns):
 
 
 def test_turn_10_a_model_py_that_fails_the_loops_practice_run_is_crashed(turns):
-    assert cells(turns[10].row, "verdict", *PRACTICE, *VALIDATION) == ["crashed"] + ["-"] * 7
+    assert cells(turns[10].row, "verdict", *PRACTICE, *VALIDATION) == ["crashed"] + ["-"] * 6
 
 
 def test_turn_10_it_leaves_both_files_as_they_were(turns):
@@ -997,7 +996,7 @@ def test_turn_10_the_ledgers_show_only_the_word_crashed_never_the_error_text(tur
 
 
 def test_turn_11_a_missing_model_py_is_no_change_too(turns):
-    assert cells(turns[11].row, "verdict", *VALIDATION) == ["no change", "-", "-", "-", "-"]
+    assert cells(turns[11].row, "verdict", *VALIDATION) == ["no change", "-", "-", "-"]
     assert turns[11].challenger == REGRESSION
 
 

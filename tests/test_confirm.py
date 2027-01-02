@@ -54,11 +54,10 @@ KEEP = {
     "candidate_mae": 4.5,
     "mae_change": -0.5,
     "margin": 0.1,
-    "win_pct": 99.12,
     "bar_pct": 95.0,
     "keep": True,
 }
-THROW_AWAY = KEEP | {"candidate_mae": 4.95, "mae_change": -0.05, "win_pct": 61.3, "keep": False}
+THROW_AWAY = KEEP | {"candidate_mae": 4.95, "mae_change": -0.05, "keep": False}
 THROW_AWAY |= {"margin": 0.2}
 FAILS = {"error": "model.py crashed or ran out of time"}
 
@@ -275,9 +274,9 @@ def test_a_kept_confirmations_outcome_row_holds_the_validation_numbers_and_its_s
 ):
     quietly(loop.confirm, task, stand_in_judge([], KEEP))
     started, kept = ledger.read(task.ledger)[-2:]
-    validation = ("val_mae", "win_pct", "bar_pct", "margin")
-    assert [started[column] for column in validation] == ["-", "-", "-", "-"]
-    assert [kept[column] for column in validation] == ["4.5", "99.12", "95.0", "0.1"]
+    validation = ("val_mae", "bar_pct", "margin")
+    assert [started[column] for column in validation] == ["-", "-", "-"]
+    assert [kept[column] for column in validation] == ["4.5", "95.0", "0.1"]
 
 
 def test_a_confirmation_prints_the_mae_change_its_margin_the_confidence_level_and_the_verdict(
@@ -325,8 +324,7 @@ def test_a_confirmation_whose_judge_errors_leaves_started_and_crashed_and_counts
         ("started", "1"),
         ("crashed", "1"),
     ]
-    assert [rows[-1][column] for column in ("val_mae", "win_pct", "bar_pct", "margin")] == [
-        "-",
+    assert [rows[-1][column] for column in ("val_mae", "bar_pct", "margin")] == [
         "-",
         "-",
         "-",

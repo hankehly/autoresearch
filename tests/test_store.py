@@ -26,6 +26,9 @@ from typing import Any
 import pandas as pd
 import pytest
 
+import judge
+import make_data
+import settings
 import store
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -205,7 +208,7 @@ def test_without_a_store_the_command_stops_with_one_line_that_says_to_run_make_d
 
 @pytest.fixture(scope="module")
 def made(task, baseline) -> dict:
-    """Step 1: run make_data.py with its usual settings, and record what it made.
+    """Step 1: run make_data.py with --start 2023-01, the town's first days, and record what it made.
 
     Parameters
     ----------
@@ -222,7 +225,7 @@ def made(task, baseline) -> dict:
         is there. "days": the store's days, one row per day. "january_2026": that month of
         the pretend future. "scores": the judge's validation scores for the two known models.
     """
-    finished = run(task.folder, "tasks/town/scripts/make_data.py")
+    finished = run(task.folder, "tasks/town/scripts/make_data.py", "--start", "2023-01")
     return {
         "run": finished,
         "future_months": store.months(future(task)),
@@ -447,6 +450,13 @@ def test_a_write_that_fails_over_a_month_the_store_has_leaves_that_month_as_it_w
 
 def test_after_that_failed_write_the_whole_folder_still_reads_as_one_table(writes_failed):
     assert writes_failed["days_in_whole_folder"] == writes_failed["days_before"]
+
+
+def test_by_default_the_store_has_months_to_train_on_before_the_towns_three_periods():
+    # no store is built: 2022-01 to 2025-12 are 48 months, and the town's periods take 42
+    months = [str(month) for month in pd.period_range(make_data.START, "2025-12", freq="M")]
+    lengths = settings.lengths(settings.read(ROOT / "tasks" / "town"))
+    assert len(judge.periods("2025-12", months, **lengths)["training"]) == 6
 
 
 # --- make_data.py with other settings: 2023-01 to 2025-12 are still the same days -----------

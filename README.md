@@ -47,7 +47,7 @@ batch has been run on it yet (`tasks/tepco/README.md`).
                   linked_sim.py  compares ways of judging when one week's result is linked to the next's
       tepco/    each day's peak electricity demand in the Tokyo area:
         task.toml  its settings: the target column (peak), its unit (GW), periods of
-                   6, 12 and 12 months and a reveal lag of 2 days
+                   6, 24 and 12 months and a reveal lag of 2 days
         README.md  how its store is built, what each column holds, where the data
                    comes from, and its first results
         agent/  what this task's agent is shown:
@@ -116,9 +116,9 @@ batch has been run on it yet (`tasks/tepco/README.md`).
                                    it is told, for the town's lengths and others, from dates
                                    typed into the test (under a second; it passes with Docker
                                    stopped)
-                test_margin.py     proves an idea is kept exactly when its MAE change plus
-                                   its margin of error is below zero, from errors made up in
-                                   the test (about a second; it passes with Docker stopped)
+                test_margin.py     proves the judge's verdict, a t-test on 6 blocks of weeks,
+                                   against scipy and numbers worked out by hand, from errors
+                                   made up in the test (about a second; it passes with Docker stopped)
                 test_detect.py     proves the estimate of the smallest drop in MAE the judge
                                    detects, from errors made up in the test (about 3 seconds;
                                    it passes with Docker stopped)
@@ -166,7 +166,7 @@ sets (see "The keep rule"). Each confirmation spends exactly one try.
 
 | What the judge finds | Verdict | The champion | The challenger |
 |---|---|---|---|
-| The challenger's win share reaches the confidence level | `KEPT` | Becomes the challenger | Stays as it is |
+| The challenger's MAE change plus its margin of error is below zero | `KEPT` | Becomes the challenger | Stays as it is |
 | It falls short | `thrown away` | Unchanged | Stays as it is, so exploring carries on from it |
 | A model fails in the judge's run | `crashed` | Unchanged | Stays as it is |
 
@@ -194,9 +194,9 @@ prints them):
 
     period      rule                                    as-of date 2025-12   as-of date 2026-06
     holdout     the 6 months ending at the as-of date   2025-07 to 2025-12   2026-01 to 2026-06
-    validation  the 12 months before that               2024-07 to 2025-06   2025-01 to 2025-12
-    practice    the 12 months before that               2023-07 to 2024-06   2024-01 to 2024-12
-    training    every earlier month in the store        2023-01 to 2023-06   2023-01 to 2023-12
+    validation  the 24 months before that               2023-07 to 2025-06   2024-01 to 2025-12
+    practice    the 12 months before that               2022-07 to 2023-06   2023-01 to 2023-12
+    training    every earlier month in the store        2022-01 to 2022-06   2022-01 to 2022-12
 
 The agent has the training and practice periods. It never sees the validation period, where
 the judge decides what is kept, and the holdout MAE is measured once, at the end. The
@@ -327,14 +327,16 @@ validation period by itself, so each was a try.
     8     add squared heating/cooling degrees     3.21   2%      -      -      -       dropped on practice
           answer key (not part of the run)                       2.83                                       2.77
 
-Every row was measured under the as-of date 2025-12: the practice period is 2023-07 to
+This run was judged by the rule before issue #86: a win share on a validation period of 12
+months (`docs/adr/0006`). Every row was measured under the as-of date 2025-12: the practice period is 2023-07 to
 2024-06, the validation period 2024-07 to 2025-06 and the holdout period 2025-07 to 2025-12.
 "Won" is the win share: the share of 10,000 bootstrap resamples of the year's weeks in which
 the idea had a lower MAE than the champion of the time. The practice columns were measured
 afterwards, for turns 0-6.
 The answer key is the recipe that made the data, which a real project doesn't have. The
 loop never runs it; `tasks/town/scripts/loop_sim.py` prints its MAEs, and
-`uv run judge/judge.py score val tasks/town/scripts/answer_key.py --as-of 2025-12 --task tasks/town` gives the same.
+`uv run judge/judge.py score val tasks/town/scripts/answer_key.py --as-of 2025-12 --task tasks/town` gave the same while
+the validation period was 12 months.
 
 Checked afterwards on 50 parallel towns: turns 2, 4 and 5 were truly no better, so the
 judge was right. Turn 3 was truly better by 0.04 MWh, but one scored year was too small
@@ -361,7 +363,7 @@ every row without the validation columns
 (`ledger.py` holds both formats, and one table of the verdicts and what each one means):
 
     full ledger    turn, as_of, idea, practice_against, practice, practice_wins,
-                   val_mae, win_pct, bar_pct, verdict, lesson, reply_check, margin,
+                   val_mae, bar_pct, verdict, lesson, reply_check, margin,
                    event, against, confirmation
     agent's copy   turn, event, as_of, idea, against, practice_against, practice,
                    practice_wins, verdict, lesson
@@ -478,15 +480,18 @@ thrown away under an older as-of date. The brief allows this, and a retry counts
 
 ## The keep rule
 
-The judge draws 10,000 bootstrap resamples of the scored weeks (some weeks twice, some not at
-all) and keeps a change only if it has the lower MAE in nearly all of them. The town's
-validation period, 12 months, has 52 weeks.
-The confidence level rises with the try count, a multiple-testing correction: the next idea's
-win share must reach 1 - 5% / (try count + 1). So the 1st idea must reach 95%, the 10th
-99.5%, the 100th 99.95%.
-Added up over a batch of 300 ideas, that keeps the expected number of false positives below
-one.
-Whole weeks are resampled together because neighbouring days share weather.
+The judge cuts the validation period into 6 blocks of neighbouring weeks and works out the MAE
+change in each. The town's 24 months are 104 weeks, so a block is 17 or 18 weeks. It keeps the
+challenger only if the 6 blocks together show a lower MAE that chance is unlikely to explain: a
+one-sided t-test.
+The confidence level rises with the try count, a multiple-testing correction: it is
+1 - 5% / (try count + 1). So it is 95% for the 1st idea, 99.5% for the 10th and 99.95% for the
+100th. Added up over a batch of 300 ideas, that keeps the expected number of false positives
+below one.
+The blocks are long because weeks can be linked: on real data a model that is better this week
+tends to be better next week too. Until issue #86 the judge resampled single weeks, and with
+weeks linked as on TEPCO it would have kept a model that was no better 25% of the time on the
+1st try (`docs/adr/0006`, finding 14).
 
 For each confirmation the loop prints how close the challenger came:
 
@@ -500,14 +505,13 @@ could move if other people had been asked. This one says how far the MAE change 
 if other weeks had been scored. An idea is kept exactly when its MAE change plus its margin
 of error is still below zero.
 
-The margin is read off the same 10,000 bootstrap resamples. Find the MAE change that the
-confidence level's share of the resamples reach or beat (are at or below): that is the upper
-confidence bound. The margin is that bound minus the measured MAE change. Turn 33 of the
-town's first run (under "The example run"), at a 95% confidence level: the MAE change is -0.068 MWh, and in 9,500 of the
-resamples the MAE change is +0.019 MWh or less, so the margin is 0.019 + 0.068 = 0.087 MWh.
-The change plus its margin is above zero, so even at 95% it is thrown away. At its own
-confidence level, 99.69%, the margin is 0.141. The margin goes into the full ledger. If good ideas keep losing to margins
-far bigger than their drop in MAE, the validation period is too short for the task (`docs/how-it-works.md` has the rule and the town's numbers).
+The margin is read off how much the 6 blocks differ from one another. Example: they change the
+MAE by -0.3, -0.1, -0.2, -0.4, -0.2 and 0.0 MWh. The average is -0.2. Their standard deviation is
+0.141, and divided by the square root of 6 that gives a standard error of 0.058. As the 1st idea
+the margin is 2.015 x 0.058 = 0.116, so the idea is kept: -0.2 + 0.116 is below zero. As the 10th
+it is 4.032 x 0.058 = 0.233, and the same idea is thrown away. The margin goes into the full
+ledger. If good ideas keep losing to margins far bigger than their drop in MAE, the validation
+period is too short for the task (`docs/how-it-works.md`).
 
 A try counts 1 until the next advance. An advance replaces some of the validation months
 the try was judged on, and from then on the try counts for the share of them that is left
@@ -515,14 +519,14 @@ the try was judged on, and from then on the try counts for the share of them tha
 less the more the validation period has moved on since. With 8 tries in the ledger:
 
     months advanced since the 8 tries   each try counts   try count   confidence level for the next idea
-    0                                   12/12             8.00        99.44%
-    1                                   11/12             7.33        99.40%
-    6                                   6/12              4.00        99.00%
-    12 or more                          0                 0.00        95.00%
+    0                                   24/24             8.00        99.44%
+    1                                   23/24             7.67        99.42%
+    12                                  12/24             4.00        99.00%
+    24 or more                          0                 0.00        95.00%
 
-It is like a reference letter that mentions twelve projects. Each month one project is
+It is like a reference letter that mentions 24 projects. Each month one project is
 swapped for a new one, so the letter says a little less about the current work, and after
-a year it says nothing. `confirm` prints the try count, its own try included, when it
+two years it says nothing. `confirm` prints the try count, its own try included, when it
 writes the `started` row.
 
 ## Three guards against overfitting

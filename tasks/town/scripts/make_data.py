@@ -39,6 +39,7 @@ import settings
 import store
 from ingest import as_month, future, ingest
 
+START = "2022-01"  # the first month, unless --start says another: the periods need 42 months
 STORE_THROUGH = (
     "2025-12"  # the store's newest month on a fresh checkout. The pretend future runs on to 2042-12
 )
@@ -138,7 +139,7 @@ if __name__ == "__main__":
     )
     parser.add_argument("--task", metavar="TASK", help="the task's folder: tasks/town")
     parser.add_argument(
-        "--start", type=as_month, default="2023-01", help="the first month (default 2023-01)"
+        "--start", type=as_month, default=START, help=f"the first month (default {START})"
     )
     parser.add_argument(
         "--filler", type=int, default=0, help="extra input columns of random numbers (default 0)"

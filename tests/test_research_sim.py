@@ -162,8 +162,7 @@ def test_checkpoints_fall_every_checkpoint_every_turns_and_at_the_named_turns():
 
 
 def test_the_truth_is_measured_on_the_default_validation_and_holdout_months():
-    lengths = R.settings.lengths(R.settings.read(R.TASK))
-    run = R.layout({"training_months": R.TRAINING_MONTHS, **lengths})
+    run = R.layout({"training_months": R.TRAINING_MONTHS, **R.S.LENGTHS})
     measured = R.truth_periods()
     assert measured == {name: run.periods[name] for name in ("val", "holdout")}
     ends = [str(month) for months in measured.values() for month in (months[0], months[-1])]

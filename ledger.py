@@ -45,14 +45,13 @@ COLUMNS = [
     "practice",
     "practice_wins",
     "val_mae",
-    "win_pct",
     "bar_pct",
     "verdict",
     "lesson",
     "reply_check",
     # The margin of error of a confirmation's MAE change, at its confidence level
     # (margin_of_error() in judge.py). It is measured on the validation period, like
-    # val_mae, win_pct and bar_pct
+    # val_mae and bar_pct
     "margin",
     # What the row records (docs/adr/0005): START, EXPLORE, CONFIRM or ADVANCE, below.
     "event",
@@ -63,7 +62,7 @@ COLUMNS = [
     # ledger. "-" on every other row.
     "confirmation",
 ]
-# The agent's ledger: the same rows without the four validation columns, reply_check and
+# The agent's ledger: the same rows without the three validation columns, reply_check and
 # confirmation, in an order that puts what a row records next to its turn.
 AGENT_COLUMNS = [
     "turn",

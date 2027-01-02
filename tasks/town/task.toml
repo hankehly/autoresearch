@@ -13,7 +13,7 @@ unit = "MWh"
 # the store is the training period. They are fixed once the ledger is started: to change
 # them, run `uv run loop.py reset --task tasks/town` first.
 holdout_months = 6
-validation_months = 12
+validation_months = 24
 practice_months = 12
 
 # The reveal lag, in days: when a model predicts a day, the newest day in the history it is

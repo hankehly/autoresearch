@@ -11,7 +11,7 @@ unit = "GW"
 # How long each period is, in months, counted back from the as-of date as for every task
 # (docs/how-it-works.md). They are fixed once the ledger is started.
 holdout_months = 6
-validation_months = 12
+validation_months = 24
 practice_months = 12
 
 # The reveal lag, in days: when a model predicts a day, the newest day in the history it is

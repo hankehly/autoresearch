@@ -38,9 +38,8 @@ What is undecided or unproven. The findings cited by number are in `docs/finding
 - The TEPCO task (`tasks/tepco`) has had two batches, turns 1 to 40 (finding 10), and was
   then reset to its baseline on 2026-12-10. Starting another is Hank's decision. Undecided
   or unproven:
-  - How fast to spend its 12 unspent months (2025-12 to 2026-11, `tasks/tepco/README.md`):
-    how many ideas to judge before each `advance --to`, and how many months each moves.
-    The more ideas judged for each month moved, the higher the confidence level settles.
+  - How often to confirm once the as-of date is 2026-11 and only 2026-12 is left unspent. The more
+    ideas judged for each new month, the higher the confidence level settles.
   - Whether 12 months of validation are enough. For an MAE change of about -0.04 GW they are not
     (finding 10), and the store has too few months for a period long enough to certify it. A
     judge that is safe on linked weeks needs about -0.28 GW with 24 months (finding 14).
@@ -53,14 +52,15 @@ What is undecided or unproven. The findings cited by number are in `docs/finding
   - Whether its ledgers and history go into git once a batch has run. The town's do, and
     this repo is public.
   - TEPCO's and the Cabinet Office's terms of use have not been read.
-- The judge on linked weeks (finding 14, issue #86). On TEPCO one week's difference between two
-  models says something about the next weeks', and with weeks linked that way today's judge
-  keeps models that are no better 25% of the time on the 1st try, not 5%. A t-test on 6 equal
-  blocks with 24 months of validation was safe in simulation. Undecided: where the 12 extra
-  months come from in each task (on TEPCO the training period can probably spare them, finding
-  15), and what replaces the win share in a confirmation. Start no
-  TEPCO batch or confirmation until the judge is changed. Not examined: the practice gate,
-  which resamples single weeks too.
+- Linked weeks (finding 14, `docs/adr/0006`). The judge is now a t-test on 6 blocks of 24 months
+  of validation. Undecided or unproven:
+  - How to see, before a task's first confirmation, that its spells are short enough for the
+    blocks. `detect.py` compares each week only with the next one (issue #86).
+  - TEPCO's as-of date must move to 2026-11 before its next batch (`tasks/tepco/README.md`). On
+    amount alone its training period could probably spare the months (finding 15), but under
+    2025-11 the validation period would take in its old practice period.
+  - The practice gate still resamples single weeks. It promises no false-positive rate, so it was
+    left as it is, but linked weeks let more useless candidates through it.
 - The reveal lag (issue #28) is not fixed for a ledger. The period lengths are: the loop
   refuses to run if they change under a ledger that has rows. A reveal lag changed by hand
   in `task.toml` is not refused, and the rows before and after would be measured under
