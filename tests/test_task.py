@@ -193,7 +193,7 @@ def test_build_is_the_one_command_of_the_loop_that_takes_no_task():
 # `git show 90dedb9:tests/test_task.py`. This is the SHA-256 of the brief the two make now,
 # with the dates of the as-of date 2025-12 filled in. A change to either file changes it: if
 # the change was meant, put the new number here, which the test's failure prints.
-BRIEF_SHA256 = "83e3efdd93f88ecb651b051ea3a9d77bd1a35439e90aef25beb094e257c72214"
+BRIEF_SHA256 = "3675a7a8e129827dc8640e7fc5b3c36744f7803915358b5458be59d814072f3a"
 
 
 def test_the_towns_brief_with_the_loops_rules_put_in_is_the_brief_we_last_read(task, filled_store):
@@ -235,6 +235,12 @@ def test_the_brief_asks_where_the_challenger_does_worst_before_an_idea_is_picked
     assert "An idea for all days alike" in steps
     assert "name the group with the largest average error instead" in steps
     assert "name the group you\n   targeted and its average error before and after" in steps
+
+
+def test_the_brief_suggests_another_kind_of_model_once_small_changes_stop_helping(brief):
+    steps = brief.split("## Each turn, step by step\n")[1].split("\n## ")[0]
+    assert "few of them helped, try a different kind" in steps
+    assert "correct its errors, or be averaged with it" in steps
 
 
 def test_the_loops_rules_name_no_tasks_own_data():

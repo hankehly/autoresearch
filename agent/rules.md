@@ -73,6 +73,10 @@ Your shell runs Python only: `python script.py` or `python -c "..."`.
    before it. It returns the size of each error, not its direction.
 4. Pick one idea (see Rules and Ideas below), using what you found, and change `model.py`.
    An idea for all days alike, such as how far back to learn from, is fine too.
+   If the last several ideas in `ledger.tsv` were small changes to the same kind of model and
+   few of them helped, try a different kind. For example, use boosted trees, a random forest
+   or a regularised regression from the packages in Rule 2. It can replace the challenger,
+   correct its errors, or be averaged with it. That counts as one idea.
 5. Run `python practice.py challenger.py model.py`. If `model.py` crashes there, the run
    stops and prints its error: fix it and run `practice.py` again. If its win share falls
    short of the share on the second line of `ledger.tsv`, you may rework the idea once and
