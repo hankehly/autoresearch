@@ -7,7 +7,7 @@ new detail goes into one of them.
 | File | What is in it | Read it when |
 |---|---|---|
 | `docs/how-it-works.md` | The loop, the two ledgers, the data store, the sandboxes, periods and the as-of date, the settings, `advance`, the keep rule, the margin of error, the try count, the simulations | Changing `loop.py`, `ledger.py`, `judge/`, `store.py`, `settings.py`, `docker/` or a task's `scripts/` |
-| `docs/findings.md` | Findings 1 to 12. Other files cite them by number | A question about what was learned, or a design choice that rests on a finding |
+| `docs/findings.md` | Findings 1 to 13. Other files cite them by number | A question about what was learned, or a design choice that rests on a finding |
 | `docs/open-threads.md` | What is undecided or unproven | Before proposing new work |
 | `docs/working-notes.md` | Setup, the token, the proxy's log, each test file and what it guards, the code checks in full | Setting up, running the loop, or when a test or a check fails |
 | `docs/research.md` | Published work on agent research loops, with sources | Design questions about leakage, overfitting or reward hacking |
@@ -26,7 +26,7 @@ The lessons are meant to carry over to real problems like these.
   A folder is a task when it has `task.toml`: its target column, unit, period lengths and
   reveal lag (`settings.py`). It also holds its own `agent/` (its brief `program.md`, the champion
   `model.py`, the agent's ledger), `state/`, `data/` and `scripts/` (the town's:
-  `make_data.py`, `ingest.py`, `answer_key.py` and the three simulations). The top-level
+  `make_data.py`, `ingest.py`, `answer_key.py` and the simulations). The top-level
   `agent/` holds what every task shares: `practice.py` and `rules.md`.
 - The town is for development: reset it freely and commit none of its runs. What a run
   teaches goes to `docs/findings.md`. Its first run is in git at commit `addd403`.
@@ -58,7 +58,7 @@ The lessons are meant to carry over to real problems like these.
   champion.
 - On a task's data, only judging an idea may measure the validation period (`docs/adr/0005`):
   `confirm` alone does. `start`, `explore`, `advance` and the TEPCO check measure practice
-  only, `holdout` the holdout only. `advance` measures the challenger. `docs/how-it-works.md` has the table of
+  only, and so does `detect.py`, `holdout` the holdout only. `advance` measures the challenger. `docs/how-it-works.md` has the table of
   what each command measures.
 - Two ledgers (`ledger.py`), both in the task's folder: `state/ledger.tsv` is the full record.
   `agent/ledger.tsv` is the agent's copy, with no number from the validation period.
@@ -85,6 +85,11 @@ The lessons are meant to carry over to real problems like these.
   same bootstrap resamples. An idea is kept exactly when its MAE change plus its margin is
   below zero. The loop prints both, and the margin goes to the full ledger's last column,
   never to the agent.
+
+- `detect.py CHAMPION.py OTHER.py --task TASK`, before a batch: estimates from the practice
+  period how small a drop in MAE the task's judge keeps 80% of the time. On TEPCO's practice
+  period the weeks are linked, which the judge's bootstrap does not see, so start no TEPCO
+  batch or confirmation until that is examined (finding 13, issue #84).
 
 ## Rules for changing code
 - Run everything with `uv run` (for example `uv run loop.py explore 5 --task tasks/town`), not `python3`, and add
@@ -115,6 +120,7 @@ The lessons are meant to carry over to real problems like these.
   | `settings.py`, or a place that uses a setting: the target, the unit, a period length, the reveal lag or `challenge_pct` | `tests/test_settings.py` | About 1.5 min |
   | `tasks/tepco/scripts/fetch.py`, `check_store()` or `reference_miss()` in `tasks/tepco/scripts/check.py`, or the TEPCO task's brief | `tests/test_tepco.py` | About 2 s, no network, no Docker |
   | The decisions or the engine (`simulate()`) in `tasks/town/scripts/research_sim.py` | `tests/test_research_sim.py` | About 1 s, no Docker |
+  | `detect.py`, or the checks in `tasks/town/scripts/detect_sim.py` | `tests/test_detect.py` | About 3 s, no Docker |
   | `tasks/town/scripts/compare_settings.py`, the decision rules of issues #71 and #74 | `tests/test_compare_settings.py` | About 1 s, no Docker |
 
 - Copies that are kept in step by hand:

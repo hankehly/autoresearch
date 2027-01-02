@@ -42,6 +42,8 @@ batch has been run on it yet (`tasks/tepco/README.md`).
                   research_sim.py  simulates today's challenger loop, the same with a reset, and the loop before #60
                                  over thousands of turns, and checks every decision against the truth
                   compare_settings.py  applies issue #71's or #74's decision rule to research_sim.py's batches
+                  detect_sim.py  measures how small a drop in MAE the judge reliably detects, and
+                                 checks detect.py's estimate of it
       tepco/    each day's peak electricity demand in the Tokyo area:
         task.toml  its settings: the target column (peak), its unit (GW), periods of
                    6, 12 and 12 months and a reveal lag of 2 days
@@ -74,6 +76,8 @@ batch has been run on it yet (`tasks/tepco/README.md`).
     judge/      the frozen judge. It works out the four periods from the as-of date, which
                 it is told with every question (`--as-of 2025-12`). Of a task it reads the
                 settings and the data store, and nothing else
+    detect.py   by hand, before a batch: estimates from the practice period how small a drop in
+                MAE a task's judge can reliably detect. It writes nothing and uses no try
     settings.py the task's settings file, task.toml: it reads it, and stops with one line
                 if a setting is missing, misspelt or of the wrong kind
     store.py    the data store's functions: where a task's store is, list months, read
@@ -114,6 +118,9 @@ batch has been run on it yet (`tasks/tepco/README.md`).
                 test_margin.py     proves an idea is kept exactly when its MAE change plus
                                    its margin of error is below zero, from errors made up in
                                    the test (about a second; it passes with Docker stopped)
+                test_detect.py     proves the estimate of the smallest drop in MAE the judge
+                                   detects, from errors made up in the test (about 3 seconds;
+                                   it passes with Docker stopped)
                 test_sandboxes.py  proves the isolation holds (about 30 seconds)
                 test_ledger.py     proves the ledger's rules from rows typed into the test: what
                                    each verdict means, and that old tries count for less after
@@ -263,11 +270,13 @@ Needs Docker Desktop (running), Claude Code and [uv](https://docs.astral.sh/uv/)
     uv run tasks/town/scripts/loop_sim.py advance   # the same 300 ideas over 12 batches with advances (about 16 minutes)
     uv run tasks/town/scripts/bundle_sim.py         # whether ten small changes add up when submitted together (about 30 seconds)
     uv run tasks/town/scripts/research_sim.py run --out scratch/FOLDER --turns 100 --seeds 2 --towns 10   # the research simulator's smoke test (about 10 seconds)
+    uv run tasks/town/scripts/detect_sim.py --out scratch/FOLDER --towns 20 --series 100   # how small a drop in MAE the judge detects, at a tiny size (about 5 seconds)
+    uv run detect.py CHAMPION.py OTHER.py --task tasks/tepco   # the same, estimated for a real task from its practice period (about 10 seconds)
     uv run tasks/tepco/scripts/fetch.py --task tasks/tepco   # build the TEPCO task's store from published files, or add the months that have ended since (about 60 downloads the first time)
     uv run tasks/tepco/scripts/check.py --task tasks/tepco   # check the TEPCO task by hand: its store, and its champion's practice MAE beside TEPCO's own forecast's (about 10 seconds)
 
 Every command that works on a task stops with one line if `--task` is left out, or names a
-folder that is not there. `build` and the three simulations work on no task: the simulations
+folder that is not there. `build` and the simulations work on no task: the simulations
 are the town's own, in its `scripts/` folder, and make their own towns.
 
 The town is for development: it starts with no ledger, and no run of it is kept in git. What

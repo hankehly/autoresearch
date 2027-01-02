@@ -1,7 +1,7 @@
 # What we learned
 
 The project started in a Claude chat (2026-11-05 to 2026-11-08). These findings carry
-over what was learned there and in the work since (through 2027-01-02, finding 12).
+over what was learned there and in the work since (through 2027-01-02, finding 13).
 Other files cite them by number.
 
 Numbers are in MWh per day, except finding 10's, which are in GW (the TEPCO task). A margin
@@ -488,3 +488,100 @@ the older number back. Finding 11 gives standard errors across seeds, and says s
         uv run tasks/town/scripts/research_sim.py run --out FOLDER --bank verification-2 \
             --strategies accumulation-with-reset --practice-months 36 --validation-months 36 \
             --first-seed 120 --seeds 40 --turns 1000
+
+13. How small a drop in MAE a judge can reliably detect, known before any try is spent
+    (issue #75, run on 2027-01-02 with `tasks/town/scripts/detect_sim.py`, a few minutes on a
+    10-core Mac). The **smallest detectable improvement** is the true drop in MAE that the
+    judge keeps 80% of the time. `detect.py` estimates it from the practice period alone, and
+    the estimate is right in the town. On the TEPCO task the same work found a likely fault:
+    **there one week's result carries over to the next, and the judge's bootstrap assumes it
+    does not.**
+
+    How it was measured: 12 pairs of models whose true MAE changes run from -0.02 to -0.33,
+    each judged on 1,000 made-up towns, with 12, 24 and 36 months of validation, as the 1st,
+    10th and 20th try (9 cells). The checks were fixed in the issue before any run. The
+    estimate is the standard deviation of the practice MAE change over the judge's bootstrap
+    resamples, scaled by the square root of the lengths, times (the confidence level's z +
+    0.84). For a standard deviation of 0.049 and a 1st try that is 0.049 x (1.645 + 0.84) =
+    0.12.
+
+    | Check, over the 12 pairs | Needed in every cell | Worst cell |
+    |---|---|---|
+    | The median of estimate / measured answer | 0.8 to 1.25 | 0.98 |
+    | Single-town estimates within a third of the answer | At least 80% | 92% |
+    | False positives with no true change | At most 1.5 times the nominal rate | 1.1 times |
+
+    The smallest detectable improvement in the town, in MWh: the middle pair, and the lowest
+    and highest pair in brackets. The size depends as much on the two models as on the
+    validation period:
+
+    | Validation | 1st try | 10th try | 20th try |
+    |---|---|---|---|
+    | 12 months | 0.114 (0.055 to 0.204) | 0.160 (0.079 to 0.282) | 0.171 (0.084 to 0.301) |
+    | 24 months | 0.082 (0.040 to 0.147) | 0.114 (0.056 to 0.203) | 0.121 (0.060 to 0.216) |
+    | 36 months | 0.067 (0.032 to 0.123) | 0.092 (0.045 to 0.167) | 0.098 (0.048 to 0.177) |
+
+    The share of true drops kept, averaged over the pairs, with 12 months:
+
+    | True drop in MAE | 1st try | 10th try | 20th try |
+    |---|---|---|---|
+    | 0.02 | 13% | 2% | 1% |
+    | 0.05 | 38% | 15% | 11% |
+    | 0.10 | 70% | 48% | 43% |
+    | 0.15 | 87% | 70% | 65% |
+    | 0.20 | 95% | 84% | 81% |
+    | 0.30 | 100% | 97% | 96% |
+
+    - **On the TEPCO task**, from its practice period only (2023-06 to 2024-05), turn 12's
+      champion (practice MAE 1.808) against each of the 28 models saved after it. The middle
+      of the 28, in GW, and as a share of the champion's MAE:
+
+      | Validation | 1st try | 10th try | 20th try |
+      |---|---|---|---|
+      | 12 months | 0.159 (9%) | 0.218 (12%) | 0.233 (13%) |
+      | 24 months | 0.112 (6%) | 0.154 (9%) | 0.165 (9%) |
+      | 36 months | 0.092 (5%) | 0.126 (7%) | 0.134 (7%) |
+
+      So its 12 months usually miss a drop of a few percent, as finding 10 saw. These sizes
+      are too small themselves, for the reason below.
+    - **TEPCO's weeks are linked.** The correlation between one week's average difference and
+      the next one's was 0.30 for the middle of the 28 models, and above 0.1 for all of them.
+      In the town it is 0.02. With made-up differences linked that way, and 12 months of
+      validation, the judge kept models that were no better this often:
+
+      | Correlation between weeks | 1st try (nominal 5%) | 10th try (0.5%) | 20th try (0.25%) | Estimate / measured answer |
+      |---|---|---|---|---|
+      | 0 | 5.2% | 0.6% | 0.3% | 0.99 |
+      | 0.1 | 7.6% | 1.4% | 0.8% | 0.95 to 0.96 |
+      | 0.2 | 9.6% | 2.0% | 1.4% | 0.92 to 0.94 |
+      | 0.3 | 12.3% | 3.7% | 2.6% | 0.89 to 0.92 |
+      | 0.5 | 17.8% | 7.7% | 6.1% | 0.79 to 0.84 |
+
+      Longer validation does not help: 24 and 36 months gave nearly the same rates. Linked
+      weeks hold less evidence than the same number of separate ones, and resampling single
+      weeks does not see that.
+    - **How sure this is.** It is a warning and not a proof. The 28 comparisons share one
+      champion and one year, so they are not 28 pieces of evidence, and a correlation over 52
+      weeks is rough by about 0.3 either way. It shows no past verdict to be wrong. It may also
+      be worse than the table: on the same practice year, resampling blocks of 2, 4 and 8 weeks
+      made the middle standard deviation 1.2, 1.4 and 1.8 times as large, where a correlation
+      of 0.3 that fades week by week could make it at most 1.36 times. Eight-week blocks are
+      only 6 in a year, so that is rough too.
+    - **What to do:** run `detect.py` before a batch, with two models that differ about as
+      much as the ideas to come. Start no TEPCO batch or confirmation until the judge's
+      bootstrap has been examined on linked weeks (issue #84).
+    - Limits:
+      - The estimate is for one pair of models, and the next idea's may differ: among the
+        town's pairs the size varied about 4 times.
+      - Adding the same amount to every day's difference gives a pair its true changes. A real
+        improvement may help on some days only.
+      - It assumes the validation period is as noisy as the practice period.
+      - The made-up linked weeks are one simple pattern. Real ones may fade more slowly.
+
+    The same commands write the same results:
+
+        uv run tasks/town/scripts/detect_sim.py --out FOLDER
+        uv run detect.py CHAMPION.py OTHER.py --task tasks/tepco
+
+    The full run, the TEPCO numbers and the scripts that made them are in
+    `scratch/2027-01-02-75-detectable-change/`, which is not in git.
