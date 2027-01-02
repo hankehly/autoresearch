@@ -4,7 +4,7 @@ What is undecided or unproven. The findings cited by number are in `docs/finding
 
 - The judge's limit (finding 9): under as-of date 2025-12 it can certify no drop in MAE
   that is left in this town. Measure the smallest drop in MAE a judge can certify before
-  running batches, here and on the real data. In simulation a longer validation period kept
+  running batches, here and on the real data: `detect.py` estimates it (finding 13). In simulation a longer validation period kept
   more of the good changes, but the final model was not clearly better (finding 12). Since
   issue #32 the loop prints and records each judged idea's margin of error, which is that
   measurement for one idea at its own confidence level. The town's old run had none (its 16 judged rows were written
@@ -52,6 +52,12 @@ What is undecided or unproven. The findings cited by number are in `docs/finding
   - Whether its ledgers and history go into git once a batch has run. The town's do, and
     this repo is public.
   - TEPCO's and the Cabinet Office's terms of use have not been read.
+- The judge's bootstrap on linked weeks (finding 13, issue #84). It resamples single weeks, as
+  if each were separate. On TEPCO's practice period one week's difference between two models
+  says something about the next one's (a correlation of about 0.3), and with weeks linked that
+  way the judge keeps models that are no better 12% of the time on the 1st try, not 5%. Undecided:
+  how long the resampled blocks should be, and what that costs in missed improvements. Start
+  no TEPCO batch or confirmation until it is settled.
 - The reveal lag (issue #28) is not fixed for a ledger. The period lengths are: the loop
   refuses to run if they change under a ledger that has rows. A reveal lag changed by hand
   in `task.toml` is not refused, and the rows before and after would be measured under

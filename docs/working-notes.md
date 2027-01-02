@@ -50,11 +50,12 @@ checks in full. `CLAUDE.md` has the short version.
   | `loop_sim.py` | `uv run tasks/town/scripts/loop_sim.py` (about 5 minutes), or the same with `advance` (about 16 minutes) | None: it makes its own towns |
   | `bundle_sim.py` | `uv run tasks/town/scripts/bundle_sim.py` (about 30 seconds) | None: it makes its own towns |
   | `research_sim.py` | The smoke test: `uv run tasks/town/scripts/research_sim.py run --out scratch/<date>-smoke --turns 100 --seeds 2 --towns 10` (about 10 seconds). The long batch: `uv run tasks/town/scripts/research_sim.py run --out scratch/<date>-long --strategies accumulation direct --turns 5000 --seeds 30 --towns 100` (more than a day: an accumulation run alone takes 2 to 7 hours; `docs/how-it-works.md` has the times). The lags' true effects: `uv run tasks/town/scripts/research_sim.py lags` (about 6 seconds) | None: it makes its own towns |
+  | `detect_sim.py` | At a tiny size: `uv run tasks/town/scripts/detect_sim.py --out scratch/<date>-detect --towns 20 --series 100` (about 5 seconds). In full, without the last two options: about 2 minutes | None: it makes its own towns |
 
   A task's scripts may import the framework: the town's put the repo root on Python's path,
   three folders up from their own file. The framework imports nothing from a task. No test
   runs the simulations (they are too slow), so after moving or renaming anything they
-  import (`judge.py`, `ledger.py`, `make_data.py`, `loop_sim.py`), run all three by hand.
+  import (`judge.py`, `ledger.py`, `make_data.py`, `loop_sim.py`), run them all by hand.
   `research_sim.py`'s smoke test, run twice into two folders, must write the same
   `config.json`, `turns.csv`, `checkpoints.csv` and `confirmations.csv` both times.
 - `tests/` holds the tests, which run with pytest. One command from the repo root runs them all:
@@ -290,6 +291,11 @@ checks in full. `CLAUDE.md` has the short version.
   of issues #71 and #74 on made-up batches: the three conditions at their edges, the
   false-positive counts the rule was agreed on, which winner goes forward, batches split by
   seed, the settings that never win, and the batches that are refused.
+- If you change `detect.py` or `tasks/town/scripts/detect_sim.py`, run `tests/test_detect.py`
+  (about 3 s, Docker stopped). It checks the estimate by hand and against the judge's own
+  verdicts on made-up errors, that the simulation's upper bound is the judge's, that the
+  estimate reads practice alone, and issue #75's three checks at their edges. No test runs
+  `detect.py` on a task: do that by hand, with Docker running.
 - A model gets its `history` without a copy being made (pandas copy-on-write, switched on
   in `runner.py` and `agent/practice.py`). Writing to `history` is safe: the
   next call still sees the original table. Known cost that stays: the runner rebuilds its

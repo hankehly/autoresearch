@@ -146,6 +146,16 @@ interval. An idea is kept exactly when its MAE change plus its margin of error i
 zero.
 _Avoid_: luck, chance, noise
 
+**Smallest detectable improvement**:
+The true drop in MAE that the judge keeps 80% of the time. It depends on the two models, the
+length of the validation period and the try count. It is written above zero.
+_Avoid_: minimum detectable effect, sensitivity
+
+**Linked weeks**:
+Weeks in which one week's difference between two models says something about the next week's.
+They hold less evidence than the same number of separate weeks.
+_Avoid_: autocorrelation
+
 **False positive**:
 An idea the judge kept that is not truly better than the champion it replaced. In a
 simulation: one that is truly worse than the champion or equivalent to it.

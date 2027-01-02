@@ -18,7 +18,7 @@ cited by number are in `docs/findings.md`.
   | `agent/ledger.tsv` | The agent's copy of the ledger | The loop, each turn |
   | `state/` | The as-of date, the full ledger, the period lengths it was started under, the history | The loop only |
   | `data/store/` | The data store, not in git | The loop, the judge and the task's scripts, through `store.py` |
-  | `scripts/` | The task's own programs. The town's: the data maker, the ingest script, the answer key and the three simulations | A person or a test, which runs them from the repo root. The framework imports none of them |
+  | `scripts/` | The task's own programs. The town's: the data maker, the ingest script, the answer key and the simulations | A person or a test, which runs them from the repo root. The framework imports none of them |
 
   The top-level `agent/` holds what is the same for every task: `practice.py` and
   `rules.md`. In `loop.py`, `Task` names each of these paths, and every function that works
@@ -711,3 +711,33 @@ The direct strategy and other training lengths are shown for information and nev
 setting may be split over folders by seed. Batches that differ in anything else the
 comparison rests on, such as the parallel towns or the months the truth is measured on, are
 refused, and so are a run that is there twice and seeds that the reference was not run on.
+
+## The smallest detectable improvement
+
+    uv run detect.py CHAMPION.py OTHER.py --task tasks/tepco     # a real task, practice only
+    uv run tasks/town/scripts/detect_sim.py --out FOLDER         # the check of it, in the town
+
+An idea is kept when its MAE change plus its margin of error is below zero. So a true drop in
+MAE no larger than the margin is kept about half the time at best. The **smallest detectable
+improvement** is the true drop kept 80% of the time: the margin, plus room for a validation
+period that came out unlucky.
+
+`detect.py` estimates it before any try. It measures two models on the task's practice period
+in the model sandbox, takes the standard deviation of their MAE change over the judge's own
+bootstrap resamples, scales it to the validation period's length, and multiplies it by the
+confidence level's z plus 0.84. It never measures the validation or holdout period, writes
+nothing and uses no try (`docs/adr/0005`). It also prints the correlation between one week's
+average difference and the next one's, and warns above 0.1. The judge resamples single weeks,
+which assumes that correlation is about zero.
+
+`detect_sim.py` checks the estimate where the answer is known, in two parts (finding 13):
+
+| Part | What is judged |
+|---|---|
+| Towns | 12 pairs of models on 1,000 towns of the development bank's generators. The months are 24 of training, 12 of practice and up to 36 of validation, ending at 2025-12 |
+| Carry-over | 10,000 made-up series of weekly differences for each correlation from 0 to 0.5, with no true change |
+
+Adding the same amount to every day's difference moves a pair's true change and leaves its
+noise as it was. So the measured answer is the drop that 80% of the towns keep, and the
+false-positive rate is the share that keep a drop of zero. The folder gets `config.json`,
+`pairs.csv`, `checks.csv` and `carry_over.csv`, the same each time the command is run.
