@@ -57,7 +57,8 @@ What is undecided or unproven. The findings cited by number are in `docs/finding
   models says something about the next weeks', and with weeks linked that way today's judge
   keeps models that are no better 25% of the time on the 1st try, not 5%. A t-test on 6 equal
   blocks with 24 months of validation was safe in simulation. Undecided: where the 12 extra
-  months come from in each task (on TEPCO the training period can probably spare them, finding
+  months come from in each task (on TEPCO the training period can probably spare them, but under
+  the as-of date 2025-11 the validation period would take in today's practice period, finding
   15), and what replaces the win share in a confirmation. Start no
   TEPCO batch or confirmation until the judge is changed. Not examined: the practice gate,
   which resamples single weeks too.
