@@ -18,7 +18,7 @@ stands detect.py's estimate, made from that town's 12 months of practice alone.
 FOLDER gets config.json, pairs.csv (a row per pair and cell), checks.csv (a row per cell) and
 carry_over.csv (a row per
 amount of carry-over and cell). A cell is one validation length and one try number. Two runs of
-the same command write the same files. It takes a few minutes on 10 cores.
+the same command write the same files. It takes about 2 minutes on 10 cores.
 """
 
 import argparse

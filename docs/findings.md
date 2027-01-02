@@ -490,8 +490,8 @@ the older number back. Finding 11 gives standard errors across seeds, and says s
             --first-seed 120 --seeds 40 --turns 1000
 
 13. How small a drop in MAE a judge can reliably detect, known before any try is spent
-    (issue #75, run on 2027-01-02 with `tasks/town/scripts/detect_sim.py`, a few minutes on a
-    10-core Mac). The **smallest detectable improvement** is the true drop in MAE that the
+    (issue #75, run on 2027-01-02 with `tasks/town/scripts/detect_sim.py` at commit
+    `761383c`; about 2 minutes on a 10-core Mac). The **smallest detectable improvement** is the true drop in MAE that the
     judge keeps 80% of the time. `detect.py` estimates it from the practice period alone, and
     the estimate is right in the town. On the TEPCO task the same work found a likely fault:
     **there one week's result carries over to the next, and the judge's bootstrap assumes it
